@@ -2565,6 +2565,16 @@ namespace mvu_test_hooks
 		return v;
 	}
 } // namespace mvu_test_hooks
+#elif defined(PCSX2_RECOMPILER_TESTS)
+namespace mvu_test_hooks
+{
+	void EnableVu1InstructionCount(bool) {}
+	void GetVu1InstructionCount(u64& instructions, u64& dispatches)
+	{
+		instructions = 0;
+		dispatches = 0;
+	}
+} // namespace mvu_test_hooks
 #endif
 
 void recMicroVU1::Execute(u32 cycles)
