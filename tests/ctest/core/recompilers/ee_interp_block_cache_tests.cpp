@@ -140,8 +140,8 @@ private:
 // pass by falling back to execI()).
 bool IsBlockCacheActive(u32 probe_pc)
 {
-	return NoJITImprovements::ExecuteEEBlock(
-		probe_pc, [](u32, u32, const R5900::OPCODE&) { return false; });
+	return NoJITImprovements::IsCacheEnabledForTest() &&
+		NoJITImprovements::LookupOrBuildEEBlock(probe_pc) != nullptr;
 }
 
 void LoadWords(u32 base_pc, const std::vector<u32>& words)
