@@ -276,3 +276,21 @@ target_link_libraries(mvu_progcache_versioning_tests PUBLIC
 	PCSX2
 	common
 )
+
+# Standalone synthetic benchmark harness for the JIT-less interpreters (EE,
+# VU1, VU0, IOP). Intentionally not registered with ctest.
+add_executable(pcsx2-jitless-bench
+	jitless_bench.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/../StubHost.cpp
+	harness/RecompilerTestEnvironment.cpp
+)
+target_include_directories(pcsx2-jitless-bench PRIVATE
+	${CMAKE_CURRENT_SOURCE_DIR}
+	${CMAKE_CURRENT_SOURCE_DIR}/..
+	${CMAKE_SOURCE_DIR}/pcsx2
+)
+target_link_libraries(pcsx2-jitless-bench PRIVATE
+	PCSX2_FLAGS
+	PCSX2
+	common
+)

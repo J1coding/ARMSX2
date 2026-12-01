@@ -83,12 +83,17 @@ namespace NoJITImprovements
 			return true;
 		}
 
+#ifdef PCSX2_RECOMPILER_TESTS
+		static bool s_allow_cache_for_test = false;
+#endif
+
 		static bool IsCacheEnabled()
 		{
-#if defined(PCSX2_DEVBUILD) || defined(PCSX2_RECOMPILER_TESTS)
-			// Debug stepping and the interpreter oracle require the original
-			// one-instruction fetch path.
+#if defined(PCSX2_DEVBUILD)
+			// Debug stepping requires the original one-instruction fetch path.
 			return false;
+#elif defined(PCSX2_RECOMPILER_TESTS)
+			return s_allow_cache_for_test && !CHECK_EEREC && !CHECK_CACHE;
 #else
 			// EE cache emulation can intentionally expose instruction bytes
 			// which differ from RAM, so side-effect-free RAM validation cannot
@@ -170,4 +175,13 @@ namespace NoJITImprovements
 			}
 		}
 	}
+
+#ifdef PCSX2_RECOMPILER_TESTS
+	bool SetBlockCacheAllowedForTest(bool allowed)
+	{
+		const bool prev = s_allow_cache_for_test;
+		s_allow_cache_for_test = allowed;
+		return prev;
+	}
+#endif
 }

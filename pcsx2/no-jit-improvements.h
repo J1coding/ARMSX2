@@ -25,4 +25,8 @@ namespace NoJITImprovements
 	// validated before every reuse, so this is an eager optimization rather
 	// than the sole self-modifying-code correctness mechanism.
 	void InvalidateEEBlockCache(u32 address, u32 size_in_words);
+
+#ifdef PCSX2_RECOMPILER_TESTS
+	bool SetBlockCacheAllowedForTest(bool allowed);
+#endif
 }

@@ -812,6 +812,31 @@ static void intStep()
 	execI();
 }
 
+#ifdef PCSX2_RECOMPILER_TESTS
+static u64 intEeExecuteCachedLoopForTest(u32 park_pc, u32 max_iters)
+{
+	volatile u64 iters = 0;
+	if (fastjmp_set(&intJmpBuf) != 0)
+		return iters;
+
+	while (cpuRegs.pc != park_pc && iters < max_iters)
+	{
+		if (!NoJITImprovements::ExecuteEEBlock(cpuRegs.pc, execCachedI))
+			execI();
+		iters = iters + 1;
+	}
+	return iters;
+}
+
+u64 intEeExecuteCachedForTest(u32 park_pc, u32 max_iters)
+{
+	const bool prev = NoJITImprovements::SetBlockCacheAllowedForTest(true);
+	const u64 iters = intEeExecuteCachedLoopForTest(park_pc, max_iters);
+	NoJITImprovements::SetBlockCacheAllowedForTest(prev);
+	return iters;
+}
+#endif
+
 static void intClear(u32 Addr, u32 Size)
 {
 	NoJITImprovements::InvalidateEEBlockCache(Addr, Size);
