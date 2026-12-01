@@ -1,0 +1,595 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+// Conformance tests for the EE cached interpreter block path and its hoisted
+// R5900 issue-model cycle accounting. Every test runs the same program through
+// step-by-step intCpu.Step() (oracle) and through intEeExecuteCachedForTest()
+// (cold build + warm reuse), requiring identical architectural state (DiffEe),
+// identical cpuRegs.cycle, and identical CP0.Count.
+
+#include "harness/MipsEncode.h"
+#include "harness/RecompilerTestEnvironment.h"
+#include "harness/StateSnapshot.h"
+
+#include "Config.h"
+#include "Counters.h"
+#include "EECycleRate.h"
+#include "Hw.h"
+#include "Memory.h"
+#include "R3000A.h"
+#include "R5900.h"
+#include "VU.h"
+#include "common/FPControl.h"
+#include "ee_divtrace.h"
+#include "no-jit-improvements.h"
+
+#include <gtest/gtest.h>
+
+#include <cstring>
+#include <functional>
+#include <sstream>
+#include <vector>
+
+extern s32 psxNextDeltaCounter;
+extern u64 psxNextStartCounter;
+extern s32 nextDeltaCounter;
+extern u64 nextStartCounter;
+
+namespace
+{
+
+using namespace recompiler_tests;
+using namespace mips;
+using namespace mips::ee;
+
+constexpr u32 kProgPc = RecompilerTestEnvironment::kProgramPc;
+constexpr u32 kScratch = RecompilerTestEnvironment::kScratchAddr;
+constexpr u32 kParkingPc = RecompilerTestEnvironment::kParkingPc;
+constexpr u32 kTlbVector = 0x80000000;
+constexpr u32 kCommonVector = 0x80000180;
+constexpr u32 kUnmapped = 0x40000000;
+
+constexpr u32 kCp0Count = 9;
+constexpr u32 kCp0Cause = 13;
+constexpr u32 kCp0Epc = 14;
+constexpr u32 kCp0Config = 16;
+
+constexpr u32 kStatusCu0 = 1u << 28;
+constexpr u32 kStatusCu1 = 1u << 29;
+constexpr u32 kStatusCu2 = 1u << 30;
+constexpr u32 kConfigBase = 0x440u;
+constexpr u32 kConfigDie = 1u << 18;
+
+s16 Off(u32 from, u32 to)
+{
+	return static_cast<s16>(static_cast<s32>(to) - static_cast<s32>(from) - 1);
+}
+
+struct ScopedInterpCacheEnv
+{
+	bool enable_ee;
+	bool enable_cache;
+	bool wait_loop;
+	s8 cycle_rate;
+	R5900cpu* saved_cpu;
+	FPControlRegister saved_fpcr;
+	bool saved_divtrace;
+
+	ScopedInterpCacheEnv()
+		: enable_ee(EmuConfig.Cpu.Recompiler.EnableEE)
+		, enable_cache(EmuConfig.Cpu.Recompiler.EnableEECache)
+		, wait_loop(EmuConfig.Speedhacks.WaitLoop)
+		, cycle_rate(EmuConfig.Speedhacks.EECycleRate)
+		, saved_cpu(Cpu)
+		, saved_fpcr(FPControlRegister::GetCurrent())
+		, saved_divtrace(ee_divtrace::g_enabled.load(std::memory_order_relaxed))
+	{
+		EmuConfig.Cpu.Recompiler.EnableEE = false;
+		EmuConfig.Cpu.Recompiler.EnableEECache = false;
+		EmuConfig.Speedhacks.WaitLoop = false;
+		EmuConfig.Speedhacks.EECycleRate = 0;
+		EECycleRate::SyncToConfigured();
+		Cpu = &intCpu;
+		FPControlRegister::SetCurrent(EmuConfig.Cpu.FPUFPCR);
+		ee_divtrace::g_enabled.store(false, std::memory_order_relaxed);
+	}
+
+	~ScopedInterpCacheEnv()
+	{
+		ee_divtrace::g_enabled.store(saved_divtrace, std::memory_order_relaxed);
+		ee_divtrace::Reset();
+		FPControlRegister::SetCurrent(saved_fpcr);
+		Cpu = saved_cpu;
+		EmuConfig.Speedhacks.EECycleRate = cycle_rate;
+		EECycleRate::SyncToConfigured();
+		EmuConfig.Speedhacks.WaitLoop = wait_loop;
+		EmuConfig.Cpu.Recompiler.EnableEECache = enable_cache;
+		EmuConfig.Cpu.Recompiler.EnableEE = enable_ee;
+		nextStartCounter = 0;
+		nextDeltaCounter = 0x7FFFFFFF;
+		psxNextStartCounter = 0;
+		psxNextDeltaCounter = 0x7FFFFFFF;
+	}
+};
+
+class ScopedVectorHandler
+{
+public:
+	ScopedVectorHandler(u32 vector_addr, const std::vector<u32>& words)
+		: vector_addr_(vector_addr)
+		, size_(words.size())
+	{
+		for (size_t i = 0; i < words.size(); ++i)
+			memWrite32(vector_addr_ + static_cast<u32>(i * 4), words[i]);
+	}
+
+	~ScopedVectorHandler()
+	{
+		memWrite32(vector_addr_ + 0, JR(reg::ra));
+		memWrite32(vector_addr_ + 4, NOP);
+		for (size_t i = 2; i < size_; ++i)
+			memWrite32(vector_addr_ + static_cast<u32>(i * 4), NOP);
+	}
+
+private:
+	u32 vector_addr_;
+	size_t size_;
+};
+
+// Probes whether the EE block cache gate is actually active (cannot silently
+// pass by falling back to execI()).
+bool IsBlockCacheActive(u32 probe_pc)
+{
+	return NoJITImprovements::ExecuteEEBlock(
+		probe_pc, [](u32, u32, const R5900::OPCODE&) { return false; });
+}
+
+void LoadWords(u32 base_pc, const std::vector<u32>& words)
+{
+	for (size_t i = 0; i < words.size(); ++i)
+		memWrite32(base_pc + static_cast<u32>(i * 4), words[i]);
+}
+
+struct RunResult
+{
+	EeSnapshot oracle;
+	EeSnapshot cached_cold;
+	EeSnapshot cached_warm;
+	u64 oracle_steps = 0;
+};
+
+void ResetAndSeedBase(u32 entry_pc)
+{
+	std::memset(&cpuRegs, 0, sizeof(cpuRegs));
+	std::memset(&fpuRegs, 0, sizeof(fpuRegs));
+	fpuRegs.fprc[0] = 0x00002e30;
+	cpuRegs.CP0.n.Status.val = kStatusCu0 | kStatusCu1 | kStatusCu2;
+	cpuRegs.CP0.n.Config = kConfigBase | kConfigDie;
+	cpuRegs.GPR.n.ra.UD[0] = static_cast<s64>(static_cast<s32>(kParkingPc));
+	cpuRegs.pc = entry_pc;
+	cpuRegs.branch = 0;
+	psxRegs.pc = kParkingPc;
+	nextStartCounter = 0;
+	nextDeltaCounter = 0x7FFFFFFF;
+	psxNextStartCounter = 0;
+	psxNextDeltaCounter = 0x7FFFFFFF;
+	eeFprSyncSlotFormat();
+}
+
+void DrainBlockCycles()
+{
+	intUpdateCPUCycles();
+}
+
+void AssertSnapshotsEqual(const char* label, const EeSnapshot& got, const EeSnapshot& want)
+{
+	EXPECT_EQ(got.regs.pc, kParkingPc) << label << ": failed to park";
+	const auto diffs = DiffEe(got, want);
+	if (!diffs.empty())
+	{
+		std::ostringstream ss;
+		ss << label << " architectural divergence (" << diffs.size() << "):\n";
+		for (const auto& d : diffs)
+			ss << "  " << d << "\n";
+		ADD_FAILURE() << ss.str();
+	}
+	EXPECT_EQ(got.regs.cycle, want.regs.cycle) << label << ": cpuRegs.cycle mismatch";
+	EXPECT_EQ(got.regs.CP0.n.Count, want.regs.CP0.n.Count) << label << ": CP0.Count mismatch";
+}
+
+RunResult RunAndCompare(u32 entry_pc,
+	const std::vector<u32>& prog,
+	const std::function<void()>& seed_fn = {},
+	const std::function<void()>& per_pass_fn = {},
+	const std::vector<MemWindow>& mem_windows = {},
+	u32 max_iters = 8192)
+{
+	LoadWords(entry_pc, prog);
+	intCpu.Reset();
+
+	EXPECT_TRUE(IsBlockCacheActive(entry_pc))
+		<< "EE block cache must be enabled under PCSX2_RECOMPILER_TESTS when ee_divtrace::g_enabled == false";
+
+	ResetAndSeedBase(entry_pc);
+	if (seed_fn)
+		seed_fn();
+	const EeSnapshot pre = EeSnapshot::Capture(mem_windows);
+
+	RunResult res{};
+
+	// 1. Step-by-step oracle pass (intCpu.Step).
+	intCpu.Reset();
+	DrainBlockCycles();
+	pre.Restore();
+	if (per_pass_fn)
+		per_pass_fn();
+	while (cpuRegs.pc != kParkingPc && res.oracle_steps < max_iters)
+	{
+		intCpu.Step();
+		++res.oracle_steps;
+	}
+	EXPECT_EQ(cpuRegs.pc, kParkingPc) << "oracle failed to park";
+	res.oracle = EeSnapshot::Capture(mem_windows);
+
+	// 2. Cold cached interpreter pass (builds blocks).
+	intCpu.Reset();
+	DrainBlockCycles();
+	pre.Restore();
+	if (per_pass_fn)
+		per_pass_fn();
+	const u64 cold_iters = intEeExecuteCachedForTest(kParkingPc, max_iters);
+	EXPECT_LT(cold_iters, max_iters) << "cold cached pass hit iteration cap";
+	res.cached_cold = EeSnapshot::Capture(mem_windows);
+
+	// 3. Warm cached interpreter pass (reuses populated block cache).
+	DrainBlockCycles();
+	pre.Restore();
+	if (per_pass_fn)
+		per_pass_fn();
+	const u64 warm_iters = intEeExecuteCachedForTest(kParkingPc, max_iters);
+	EXPECT_LT(warm_iters, max_iters) << "warm cached pass hit iteration cap";
+	res.cached_warm = EeSnapshot::Capture(mem_windows);
+
+	AssertSnapshotsEqual("cold cached vs oracle", res.cached_cold, res.oracle);
+	AssertSnapshotsEqual("warm cached vs oracle", res.cached_warm, res.oracle);
+	return res;
+}
+
+} // namespace
+
+TEST(EeInterpBlockCache, StraightLineAndTakenBranchCycleExact)
+{
+	const ScopedInterpCacheEnv env;
+	auto At = [](u32 idx) { return kProgPc + 4 * idx; };
+
+	const std::vector<u32> prog = {
+		MFC0(reg::t0, kCp0Count),                  // 0
+		ADDIU(reg::s0, reg::zero, 4),              // 1: loop count
+		LUI(reg::a0, kScratch >> 16),              // 2
+		ADDIU(reg::t2, reg::zero, 17),             // 3
+		ADDIU(reg::t3, reg::zero, 5),              // 4
+		// Loop head (5): ALU + load + unfinished DIV tail before taken BNE.
+		LW(reg::t4, 0, reg::a0),                   // 5
+		ADDU(reg::t5, reg::t4, reg::t2),           // 6
+		DIV(reg::t2, reg::t3),                     // 7: unfinished tail charged at branch exit
+		ADDIU(reg::s0, reg::s0, -1),               // 8
+		BNE(reg::s0, reg::zero, Off(9, 5)),        // 9: taken 3x, not-taken 1x
+		ADDIU(reg::t2, reg::t2, 1),                // 10: delay slot
+		// Taken BEQ + J + JAL + LW->JALR (+5) + JR.
+		BEQ(reg::zero, reg::zero, Off(11, 14)),    // 11
+		ADDIU(reg::t6, reg::zero, 11),             // 12
+		ADDIU(reg::s7, reg::zero, 0x77),           // 13 (skipped)
+		J(At(17)),                                 // 14
+		ADDIU(reg::t6, reg::t6, 1),                // 15
+		ADDIU(reg::s7, reg::zero, 0x77),           // 16 (skipped)
+		JAL(At(20)),                               // 17
+		ADDIU(reg::t6, reg::t6, 2),                // 18
+		ADDIU(reg::s7, reg::zero, 0x77),           // 19 (skipped)
+		LW(reg::t9, 4, reg::a0),                   // 20: load target for JALR (+5 penalty)
+		JALR(reg::t8, reg::t9),                    // 21
+		ADDIU(reg::t6, reg::t6, 3),                // 22
+		ADDIU(reg::s7, reg::zero, 0x77),           // 23 (skipped)
+		LUI(reg::t9, At(28) >> 16),                // 24 (JALR target)
+		ORI(reg::t9, reg::t9, At(28) & 0xFFFF),    // 25
+		JR(reg::t9),                               // 26: normal +2 JR
+		NOP,                                       // 27
+		MFC0(reg::t1, kCp0Count),                  // 28
+		LUI(reg::ra, kParkingPc >> 16),            // 29
+		JR(reg::ra),                               // 30
+		NOP,                                       // 31
+	};
+
+	memWrite32(kScratch + 0, 0x1234);
+	memWrite32(kScratch + 4, At(24));
+
+	const RunResult res = RunAndCompare(kProgPc, prog);
+	EXPECT_GT(res.cached_cold.regs.cycle, 0u);
+	EXPECT_GT(res.cached_cold.regs.GPR.n.t1.UL[0] - res.cached_cold.regs.GPR.n.t0.UL[0], 0u);
+}
+
+TEST(EeInterpBlockCache, NotTakenAndLikelyBranchCycleExact)
+{
+	const ScopedInterpCacheEnv env;
+	const u32 saved_vpu_stat = vuRegs[0].VI[REG_VPU_STAT].UL;
+
+	const std::vector<u32> prog = {
+		MFC0(reg::t0, kCp0Count),                  // 0
+		ADDIU(reg::t2, reg::zero, 1),              // 1
+		// Non-likely BEQ not-taken (normal offset).
+		BEQ(reg::t2, reg::zero, Off(2, 6)),        // 2: not taken
+		ADDIU(reg::t3, reg::t2, 5),                // 3: delay slot runs
+		// Non-likely BEQ not-taken with self-fallthrough offset=+1 (Target == FallThrough).
+		BEQ(reg::t2, reg::zero, 1),                // 4: not taken, +1 Exit::Taken cost
+		ADDIU(reg::t4, reg::t3, 2),                // 5: delay slot runs
+		// Taken BEQ targeting its own delay slot (offset=0): taken once when t5==0, then falls through.
+		ADDIU(reg::t5, reg::zero, 0),              // 6
+		BEQ(reg::t5, reg::zero, 0),                // 7: taken to 8, executes 8 as delay, then executes 8 again
+		ADDIU(reg::t5, reg::t5, 1),                // 8: delay slot & branch target
+		// BEQL not-taken (nullifies delay slot, +3) and BEQL taken.
+		BEQL(reg::t2, reg::zero, Off(9, 12)),      // 9: not taken
+		ADDIU(reg::s7, reg::zero, 0x77),           // 10: nullified
+		BEQL(reg::t2, reg::t2, Off(11, 14)),       // 11: taken
+		ADDIU(reg::t6, reg::zero, 10),             // 12: delay slot runs
+		ADDIU(reg::s7, reg::zero, 0x77),           // 13: skipped
+		// BNEL not-taken and BNEL taken.
+		BNEL(reg::t2, reg::t2, Off(14, 17)),       // 14: not taken
+		ADDIU(reg::s7, reg::zero, 0x77),           // 15: nullified
+		BNEL(reg::t2, reg::zero, Off(16, 19)),     // 16: taken
+		ADDIU(reg::t6, reg::t6, 20),               // 17: delay slot runs
+		ADDIU(reg::s7, reg::zero, 0x77),           // 18: skipped
+		// BC1T not-taken (FCR31 cond clear), then C.EQ.S sets cond, BC1T taken.
+		BC1T(Off(19, 22)),                         // 19: not taken
+		ADDIU(reg::t6, reg::t6, 1),                // 20
+		C_EQ_S(0, 0),                              // 21: sets FPU cond
+		BC1T(Off(22, 25)),                         // 22: taken
+		ADDIU(reg::t6, reg::t6, 2),                // 23
+		ADDIU(reg::s7, reg::zero, 0x77),           // 24: skipped
+		// BC2F and BC2FL: behavior switches with VPU_STAT bit 8 across the two passes below.
+		BC2F(Off(25, 28)),                         // 25
+		ADDIU(reg::t6, reg::t6, 4),                // 26
+		ADDIU(reg::t7, reg::zero, 1),              // 27: only when BC2F not taken
+		BC2FL(Off(28, 31)),                        // 28
+		ADDIU(reg::t6, reg::t6, 8),                // 29: nullified when BC2FL not taken
+		ADDIU(reg::t7, reg::t7, 2),                // 30: only when BC2FL not taken
+		MFC0(reg::t1, kCp0Count),                  // 31
+		JR(reg::ra),                               // 32
+		NOP,                                       // 33
+	};
+
+	for (const u32 vpu_stat : {0u, 0x100u})
+	{
+		RunAndCompare(
+			kProgPc, prog,
+			[]() {
+				fpuRegs.fpr[0].SetWord(0x3f800000u); // 1.0f
+				fpuRegs.fprc[31] = 0;
+			},
+			[vpu_stat]() {
+				vuRegs[0].VI[REG_VPU_STAT].UL = vpu_stat;
+			});
+	}
+
+	vuRegs[0].VI[REG_VPU_STAT].UL = saved_vpu_stat;
+}
+
+TEST(EeInterpBlockCache, MidBlockExceptionAndSyscallEretCycleExact)
+{
+	const ScopedInterpCacheEnv env;
+
+	// Common exception vector (TEQ, ADD overflow, SYSCALL): advance EPC by 4 and ERET.
+	const std::vector<u32> common_handler = {
+		MFC0(reg::k0, kCp0Epc),
+		ADDIU(reg::k0, reg::k0, 4),
+		MTC0(reg::k0, kCp0Epc),
+		ADDIU(reg::s1, reg::s1, 1),
+		ERET,
+	};
+	// TLB refill vector: if Cause.BD (bit 31) is set, skip branch+delay (+8), else skip load (+4).
+	const std::vector<u32> tlb_handler = {
+		MFC0(reg::k0, kCp0Epc),
+		MFC0(reg::k1, kCp0Cause),
+		BLTZ(reg::k1, Off(2, 6)),     // 2: BD set -> +8
+		ADDIU(reg::k0, reg::k0, 4),   // 3: delay slot (+4 in both arms)
+		J(kTlbVector + 4 * 7),        // 4
+		NOP,                          // 5
+		ADDIU(reg::k0, reg::k0, 4),   // 6: extra +4 when BD set
+		MTC0(reg::k0, kCp0Epc),       // 7
+		ADDIU(reg::s2, reg::s2, 1),   // 8
+		ERET,                         // 9
+	};
+
+	const ScopedVectorHandler common_guard(kCommonVector, common_handler);
+	const ScopedVectorHandler tlb_guard(kTlbVector, tlb_handler);
+
+	const std::vector<u32> prog = {
+		MFC0(reg::t0, kCp0Count),                  // 0
+		ADDIU(reg::t2, reg::zero, 19),             // 1
+		ADDIU(reg::t3, reg::zero, 3),              // 2
+		// Mid-block DIV + TEQ trap.
+		DIV(reg::t2, reg::t3),                     // 3
+		ADDIU(reg::t4, reg::zero, 1),              // 4
+		TEQ(reg::zero, reg::zero),                 // 5: traps -> common_handler -> ERET to 6
+		// Mid-block ADD overflow (0x7FFFFFFF + 1).
+		LUI(reg::t5, 0x7FFF),                      // 6
+		ORI(reg::t5, reg::t5, 0xFFFF),             // 7
+		ADD(reg::t6, reg::t5, reg::t4),            // 8: overflows mid-block -> common_handler -> ERET to 9
+		ADDIU(reg::t7, reg::zero, 42),             // 9
+		// SYSCALL -> handler -> ERET.
+		SYSCALL_(0),                               // 10 -> common_handler -> ERET to 11
+		// LW TLB miss in body.
+		LUI(reg::a0, kUnmapped >> 16),             // 11
+		ADDIU(reg::t8, reg::zero, 7),              // 12
+		LW(reg::v1, 0, reg::a0),                   // 13: TLB miss -> tlb_handler (+4) -> ERET to 14
+		// LW TLB miss in taken-branch delay slot.
+		BEQ(reg::zero, reg::zero, Off(14, 17)),    // 14
+		LW(reg::v1, 0, reg::a0),                   // 15: delay slot TLB miss -> tlb_handler (+8) -> ERET to 16
+		ADDIU(reg::t8, reg::t8, 100),              // 16: runs after BD skip
+		MFC0(reg::t1, kCp0Count),                  // 17
+		JR(reg::ra),                               // 18
+		NOP,                                       // 19
+	};
+
+	const RunResult res = RunAndCompare(kProgPc, prog);
+	EXPECT_EQ(res.cached_cold.regs.GPR.n.s1.UL[0], 3u) << "TEQ + ADD overflow + SYSCALL count";
+	EXPECT_EQ(res.cached_cold.regs.GPR.n.s2.UL[0], 2u) << "body + delay-slot TLB miss count";
+	EXPECT_EQ(res.cached_cold.regs.GPR.n.t8.UL[0], 107u);
+}
+
+TEST(EeInterpBlockCache, ConfigDieToggleAndCop0BoundaryCycleExact)
+{
+	const ScopedInterpCacheEnv env;
+	auto At = [](u32 idx) { return kProgPc + 4 * idx; };
+
+	const std::vector<u32> prog = {
+		MFC0(reg::t0, kCp0Count),                  // 0: starts with DIE=1
+		ADDIU(reg::t2, reg::zero, 1),              // 1
+		ADDIU(reg::t3, reg::zero, 2),              // 2
+		BEQ(reg::zero, reg::zero, Off(3, 5)),      // 3: DIE=1 deferred block
+		ADDU(reg::t4, reg::t2, reg::t3),           // 4
+		// Flip Config.DIE 1 -> 0.
+		ORI(reg::a0, reg::zero, kConfigBase),      // 5: DIE=0
+		MTC0(reg::a0, kCp0Config),                 // 6: flips DIE 1->0
+		ADDIU(reg::t5, reg::zero, 10),             // 7: runs under DIE=0
+		ADDIU(reg::t6, reg::zero, 20),             // 8
+		BEQ(reg::zero, reg::zero, Off(9, 11)),     // 9
+		ADDU(reg::t7, reg::t5, reg::t6),           // 10
+		// Fresh deferred block while DIE=0.
+		ADDIU(reg::t5, reg::t5, 1),                // 11
+		ADDIU(reg::t6, reg::t6, 2),                // 12
+		BEQ(reg::zero, reg::zero, Off(13, 15)),    // 13: DIE=0 deferred block
+		ADDU(reg::t7, reg::t7, reg::t5),           // 14
+		// Flip Config.DIE 0 -> 1.
+		LUI(reg::a1, kConfigDie >> 16),            // 15
+		ORI(reg::a1, reg::a1, kConfigBase),        // 16: DIE=1
+		MTC0(reg::a1, kCp0Config),                 // 17: flips DIE 0->1
+		// MFC0 -> JR across COP0 block boundary (+5 jr_after_load penalty!).
+		MFC0(reg::t9, kCp0Epc),                    // 18: ends block at COP0, sets prev_load_dst=t9
+		JR(reg::t9),                               // 19: next block must see prev_load_dst=t9 (+5)
+		NOP,                                       // 20
+		ADDIU(reg::s7, reg::zero, 0x77),           // 21: skipped
+		MFC0(reg::t1, kCp0Count),                  // 22: EPC jump target
+		JR(reg::ra),                               // 23
+		NOP,                                       // 24
+	};
+
+	const RunResult res = RunAndCompare(
+		kProgPc, prog,
+		[&At]() {
+			cpuRegs.CP0.n.EPC = At(22);
+		});
+	EXPECT_EQ(res.cached_cold.regs.CP0.n.Config & kConfigDie, kConfigDie);
+}
+
+TEST(EeInterpBlockCache, EeCounterReadMidBlockAndPageEdgeCycleExact)
+{
+	const ScopedInterpCacheEnv env;
+
+	// Part A: Mid-block and delay-slot LW from 0x10000000 (T0_COUNT -> intUpdateCPUCycles).
+	{
+		const std::vector<u32> prog = {
+			MFC0(reg::t0, kCp0Count),                  // 0
+			LUI(reg::a0, 0x1000),                      // 1: 0x10000000 = RCNT0_COUNT
+			ADDIU(reg::t2, reg::zero, 99),             // 2
+			ADDIU(reg::t3, reg::zero, 7),              // 3
+			DIV(reg::t2, reg::t3),                     // 4
+			LW(reg::t4, 0, reg::a0),                   // 5: mid-block EE counter read -> intUpdateCPUCycles()
+			ADDIU(reg::t5, reg::t2, 1),                // 6
+			BEQ(reg::zero, reg::zero, Off(7, 10)),     // 7
+			LW(reg::t6, 0, reg::a0),                   // 8: delay-slot EE counter read -> intUpdateCPUCycles()
+			ADDIU(reg::s7, reg::zero, 0x77),           // 9: skipped
+			MFC0(reg::t1, kCp0Count),                  // 10
+			JR(reg::ra),                               // 11
+			NOP,                                       // 12
+		};
+
+		auto reset_timer0 = []() {
+			rcntInit();
+			mem32_t v = 0;
+			rcntWrite32<0x00>(RCNT0_COUNT, v);
+			v = 0x81; // CLKS=bus/16, CUE=1
+			rcntWrite32<0x00>(RCNT0_MODE, v);
+			nextStartCounter = 0;
+			nextDeltaCounter = 0x7FFFFFFF;
+		};
+
+		RunAndCompare(kProgPc, prog, {}, reset_timer0);
+	}
+
+	// Part B: Straight-line and branch-at-0x...FFC crossing 4 KB page boundaries.
+	{
+		constexpr u32 kPageBase = 0x00010FE0; // 8 words before 0x00011000
+		std::vector<u32> prog;
+		// 0..7 -> 0x10FE0..0x10FFC (straight-line crossing into 0x11000).
+		prog.push_back(MFC0(reg::t0, kCp0Count));              // 0: 0x10FE0
+		prog.push_back(ADDIU(reg::t2, reg::zero, 1));          // 1: 0x10FE4
+		prog.push_back(ADDIU(reg::t3, reg::zero, 2));          // 2: 0x10FE8
+		prog.push_back(ADDIU(reg::t4, reg::zero, 3));          // 3: 0x10FEC
+		prog.push_back(DIV(reg::t4, reg::t3));                 // 4: 0x10FF0 (unfinished tail ends at page edge!)
+		prog.push_back(ADDU(reg::t5, reg::t2, reg::t3));       // 5: 0x10FF4
+		prog.push_back(ADDU(reg::t6, reg::t5, reg::t4));       // 6: 0x10FF8
+		prog.push_back(ADDIU(reg::t7, reg::zero, 9));          // 7: 0x10FFC (last word of page)
+		// 8 -> 0x11000 (first word of next page): jump to 0x11FF0 to test branches at 0x11FFC.
+		prog.push_back(J(0x00011FF0));                         // 8: 0x11000
+		prog.push_back(NOP);                                   // 9: 0x11004
+		LoadWords(kPageBase, prog);
+
+		// At 0x11FF0..0x12010:
+		// First pass: t8 == 0 -> BEQ at 0x11FFC NOT taken (delay at 0x12000 runs), loops back with t8=1.
+		// Second pass: t8 == 1 -> BEQ at 0x11FFC TAKEN to 0x1200C (delay at 0x12000 runs), then jumps to 0x12FF8.
+		const std::vector<u32> page_edge_branch = {
+			ADDIU(reg::s0, reg::s0, 1),                        // 0: 0x11FF0
+			ADDIU(reg::s1, reg::zero, 1),                      // 1: 0x11FF4
+			ADDU(reg::s2, reg::s0, reg::s1),                   // 2: 0x11FF8
+			BEQ(reg::t8, reg::s1, Off(3, 7)),                  // 3: 0x11FFC (branch at page edge!)
+			ADDIU(reg::t8, reg::t8, 1),                        // 4: 0x12000 (delay slot on next page)
+			J(0x00011FF0),                                     // 5: 0x12004 (second pass takes BEQ)
+			NOP,                                               // 6: 0x12008
+			// 7: 0x1200C (taken target): also test BEQL not-taken at 0x12FFC.
+			J(0x00012FF8),                                     // 7: 0x1200C
+			NOP,                                               // 8: 0x12010
+		};
+		LoadWords(0x00011FF0, page_edge_branch);
+
+		const std::vector<u32> page_edge_likely = {
+			ADDIU(reg::s3, reg::zero, 5),                      // 0: 0x12FF8
+			BEQL(reg::s3, reg::zero, Off(1, 4)),               // 1: 0x12FFC (likely not-taken at page edge!)
+			ADDIU(reg::s7, reg::zero, 0x77),                   // 2: 0x13000 (nullified on next page)
+			MFC0(reg::t1, kCp0Count),                          // 3: 0x13004
+			JR(reg::ra),                                       // 4: 0x13008
+			NOP,                                               // 5: 0x1300C
+		};
+		LoadWords(0x00012FF8, page_edge_likely);
+
+		const RunResult res = RunAndCompare(kPageBase, prog);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.s0.UL[0], 2u);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.t8.UL[0], 2u);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.s7.UL[0], 0u);
+	}
+
+	// Part C: ee_divtrace::g_enabled=true bypasses cache and captures dense samples.
+	{
+		const std::vector<u32> prog = {
+			ADDIU(reg::t2, reg::zero, 1),
+			ADDIU(reg::t3, reg::zero, 2),
+			ADDU(reg::t4, reg::t2, reg::t3),
+			JR(reg::ra),
+			NOP,
+		};
+		LoadWords(kProgPc, prog);
+		intCpu.Reset();
+
+		ee_divtrace::Reset();
+		ee_divtrace::g_enabled.store(true, std::memory_order_relaxed);
+		EXPECT_FALSE(IsBlockCacheActive(kProgPc))
+			<< "block cache must be disabled while ee_divtrace::g_enabled is true";
+
+		ResetAndSeedBase(kProgPc);
+		intEeExecuteCachedForTest(kParkingPc, 128);
+		ee_divtrace::g_enabled.store(false, std::memory_order_relaxed);
+
+		// 3 ALU + JR (execI for delay NOP + JR itself) = 5 dense retired-instruction samples.
+		EXPECT_EQ(cpuRegs.pc, kParkingPc);
+		EXPECT_EQ(ee_divtrace::g_stream.size(), 5u);
+		ee_divtrace::Reset();
+	}
+}
