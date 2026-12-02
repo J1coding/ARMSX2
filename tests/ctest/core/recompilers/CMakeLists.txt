@@ -242,6 +242,7 @@ add_pcsx2_test(recompiler_tests
 	vu_micro_guard_mask_console_tests.cpp
 	vu_micro_fmac_console_tests.cpp
 	vu_mul_deficit_tests.cpp
+	vu_neon_interp_conformance_tests.cpp
 )
 
 target_include_directories(recompiler_tests PRIVATE
