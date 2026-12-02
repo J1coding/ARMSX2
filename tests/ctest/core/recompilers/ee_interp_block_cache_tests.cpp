@@ -22,6 +22,7 @@
 #include "common/FPControl.h"
 #include "ee_divtrace.h"
 #include "no-jit-improvements.h"
+#include "vtlb.h"
 
 #include <gtest/gtest.h>
 
@@ -591,5 +592,334 @@ TEST(EeInterpBlockCache, EeCounterReadMidBlockAndPageEdgeCycleExact)
 		EXPECT_EQ(cpuRegs.pc, kParkingPc);
 		EXPECT_EQ(ee_divtrace::g_stream.size(), 5u);
 		ee_divtrace::Reset();
+	}
+}
+
+TEST(EeInterpBlockCache, SmcIntraBlockSwPatchesAheadAndDelaySlot)
+{
+	const ScopedInterpCacheEnv env;
+
+	// Part A: >20-insn block spanning SW that patches an instruction 2 words ahead.
+	{
+		const u32 orig_ahead = ADDIU(reg::t6, reg::zero, 1);
+		const u32 patched_ahead = ADDIU(reg::t6, reg::zero, 100);
+
+		const std::vector<u32> prog = {
+			MFC0(reg::t0, kCp0Count),                      // 0
+			LUI(reg::a0, kProgPc >> 16),                   // 1: block start (21 insns -> 21)
+			ADDIU(reg::s0, reg::zero, 1),                  // 2
+			ADDIU(reg::s1, reg::zero, 2),                  // 3
+			ADDU(reg::s2, reg::s0, reg::s1),               // 4
+			ADDU(reg::s3, reg::s2, reg::s0),               // 5
+			ADDU(reg::s4, reg::s3, reg::s1),               // 6
+			ADDU(reg::s5, reg::s4, reg::s2),               // 7
+			LUI(reg::t2, patched_ahead >> 16),             // 8
+			ORI(reg::t2, reg::t2, patched_ahead & 0xFFFF), // 9
+			SW(reg::t2, 12 * 4, reg::a0),                  // 10: patches insn 12 (2 words ahead)
+			ADDIU(reg::s6, reg::s5, 1),                    // 11
+			orig_ahead,                                    // 12: overwritten mid-block
+			ADDIU(reg::s0, reg::s0, 1),                    // 13
+			ADDIU(reg::s1, reg::s1, 1),                    // 14
+			ADDU(reg::s2, reg::s2, reg::s0),               // 15
+			ADDU(reg::s3, reg::s3, reg::s1),               // 16
+			ADDU(reg::s4, reg::s4, reg::s2),               // 17
+			ADDU(reg::s5, reg::s5, reg::s3),               // 18
+			ADDU(reg::s6, reg::s6, reg::s4),               // 19
+			ADDU(reg::t3, reg::t6, reg::s6),               // 20
+			BEQ(reg::zero, reg::zero, Off(21, 23)),        // 21: ends 21-insn block
+			ADDIU(reg::t4, reg::zero, 5),                  // 22: delay slot
+			MFC0(reg::t1, kCp0Count),                      // 23
+			JR(reg::ra),                                   // 24
+			NOP,                                           // 25
+		};
+
+		LoadWords(kProgPc, prog);
+		intCpu.Reset();
+		const auto* const blk = NoJITImprovements::LookupOrBuildEEBlock(kProgPc + 4);
+		ASSERT_NE(blk, nullptr);
+		EXPECT_EQ(blk->instruction_count, 21u) << "block must span SW and exceed 16-insn cap";
+
+		const RunResult res = RunAndCompare(
+			kProgPc, prog, {},
+			[]() { memWrite32(kProgPc + 12 * 4, orig_ahead); });
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.t6.UL[0], 100u);
+		EXPECT_EQ(res.cached_warm.regs.GPR.n.t6.UL[0], 100u);
+	}
+
+	// Part B: SW patches taken and not-taken branches' own delay slots.
+	{
+		const u32 orig_taken_ds = ADDIU(reg::t7, reg::zero, 1);
+		const u32 patched_taken_ds = ADDIU(reg::t7, reg::zero, 77);
+		const u32 orig_nt_ds = ADDIU(reg::t8, reg::zero, 2);
+		const u32 patched_nt_ds = ADDIU(reg::t8, reg::zero, 88);
+
+		const std::vector<u32> prog = {
+			MFC0(reg::t0, kCp0Count),                         // 0
+			LUI(reg::a0, kProgPc >> 16),                      // 1
+			LUI(reg::t2, patched_taken_ds >> 16),             // 2
+			ORI(reg::t2, reg::t2, patched_taken_ds & 0xFFFF), // 3
+			SW(reg::t2, 6 * 4, reg::a0),                      // 4: patches taken BEQ delay slot
+			BEQ(reg::zero, reg::zero, Off(5, 8)),             // 5
+			orig_taken_ds,                                    // 6: delay slot
+			ADDIU(reg::s7, reg::zero, 0x77),                  // 7: skipped
+			LUI(reg::t3, patched_nt_ds >> 16),                // 8
+			ORI(reg::t3, reg::t3, patched_nt_ds & 0xFFFF),    // 9
+			SW(reg::t3, 12 * 4, reg::a0),                     // 10: patches not-taken BNE delay slot
+			BNE(reg::zero, reg::zero, Off(11, 14)),           // 11
+			orig_nt_ds,                                       // 12: delay slot
+			MFC0(reg::t1, kCp0Count),                         // 13
+			JR(reg::ra),                                      // 14
+			NOP,                                              // 15
+		};
+
+		const RunResult res = RunAndCompare(
+			kProgPc, prog, {},
+			[]() {
+				memWrite32(kProgPc + 6 * 4, orig_taken_ds);
+				memWrite32(kProgPc + 12 * 4, orig_nt_ds);
+			});
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.t7.UL[0], 77u);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.t8.UL[0], 88u);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.s7.UL[0], 0u);
+		EXPECT_EQ(res.cached_warm.regs.GPR.n.t7.UL[0], 77u);
+		EXPECT_EQ(res.cached_warm.regs.GPR.n.t8.UL[0], 88u);
+	}
+}
+
+TEST(EeInterpBlockCache, SmcUncachedAliasInvalidatesCachedBlock)
+{
+	const ScopedInterpCacheEnv env;
+
+	// Headless test env has no BIOS TLB setup, so map the 0x20000000 uncached mirror explicitly.
+	struct ScopedUncachedMirror
+	{
+		ScopedUncachedMirror() { vtlb_VMap(0x20000000u | kProgPc, kProgPc, 0x1000); }
+		~ScopedUncachedMirror() { vtlb_VMapUnmap(0x20000000u | kProgPc, 0x1000); }
+	} mirror_guard;
+
+	auto run_cached = [](u32 entry_pc) -> u32 {
+		DrainBlockCycles();
+		ResetAndSeedBase(entry_pc);
+		const u64 iters = intEeExecuteCachedForTest(kParkingPc, 128);
+		EXPECT_LT(iters, 128u);
+		EXPECT_EQ(cpuRegs.pc, kParkingPc);
+		return cpuRegs.GPR.n.v0.UL[0];
+	};
+
+	const std::vector<u32> base_prog = {
+		ADDIU(reg::v0, reg::zero, 1),
+		JR(reg::ra),
+		NOP,
+	};
+
+	u32 val = 10;
+	for (const u32 alias : {0x20000000u, 0x80000000u, 0xA0000000u})
+	{
+		LoadWords(kProgPc, base_prog);
+		intCpu.Reset();
+		EXPECT_EQ(run_cached(kProgPc), 1u);
+
+		// Patch through physical alias without resetting cache.
+		++val;
+		memWrite32(alias | kProgPc, ADDIU(reg::v0, reg::zero, static_cast<s16>(val)));
+		EXPECT_EQ(run_cached(kProgPc), val) << "alias=0x" << std::hex << alias;
+	}
+
+	// Guest SW through KSEG1 alias (0xA0010000) patching cached 0x00010000.
+	const u32 kPatcherPc = 0x00011000;
+	const u32 patched_word = ADDIU(reg::v0, reg::zero, 99);
+	const std::vector<u32> patcher = {
+		LUI(reg::a0, (0xA0000000u | kProgPc) >> 16),
+		LUI(reg::t0, patched_word >> 16),
+		ORI(reg::t0, reg::t0, patched_word & 0xFFFF),
+		SW(reg::t0, 0, reg::a0),
+		J(kProgPc),
+		NOP,
+	};
+	LoadWords(kProgPc, base_prog);
+	LoadWords(kPatcherPc, patcher);
+	intCpu.Reset();
+	EXPECT_EQ(run_cached(kProgPc), 1u);
+	EXPECT_EQ(run_cached(kPatcherPc), 99u);
+}
+
+TEST(EeInterpBlockCache, SmcDmaInvalidateHostRangeClearsCachedBlock)
+{
+	const ScopedInterpCacheEnv env;
+
+	auto run_cached = []() -> u32 {
+		DrainBlockCycles();
+		ResetAndSeedBase(kProgPc);
+		const u64 iters = intEeExecuteCachedForTest(kParkingPc, 128);
+		EXPECT_LT(iters, 128u);
+		EXPECT_EQ(cpuRegs.pc, kParkingPc);
+		return cpuRegs.GPR.n.v0.UL[0];
+	};
+
+	const std::vector<u32> base_prog = {
+		ADDIU(reg::v0, reg::zero, 10),
+		JR(reg::ra),
+		NOP,
+	};
+	LoadWords(kProgPc, base_prog);
+	intCpu.Reset();
+	EXPECT_EQ(run_cached(), 10u);
+
+	// 1. Direct eeMem->Main write + InvalidateHostRange (DMA path).
+	const u32 word20 = ADDIU(reg::v0, reg::zero, 20);
+	std::memcpy(&eeMem->Main[kProgPc], &word20, sizeof(word20));
+	NoJITImprovements::InvalidateHostRange(&eeMem->Main[kProgPc], sizeof(word20));
+	EXPECT_EQ(run_cached(), 20u);
+
+	// 2. vtlb_ramWrite path.
+	const u32 word30 = ADDIU(reg::v0, reg::zero, 30);
+	EXPECT_TRUE(vtlb_ramWrite<mem32_t>(kProgPc, word30));
+	EXPECT_EQ(run_cached(), 30u);
+
+	// 3. vtlb_memSafeWriteBytes path.
+	const u32 word40 = ADDIU(reg::v0, reg::zero, 40);
+	EXPECT_TRUE(vtlb_memSafeWriteBytes(kProgPc, &word40, sizeof(word40)));
+	EXPECT_EQ(run_cached(), 40u);
+}
+
+TEST(EeInterpBlockCache, TlbRemapInvalidatesVirtualBlock)
+{
+	const ScopedInterpCacheEnv env;
+
+	constexpr u32 kVirtPage = 0x00080000;
+	constexpr u32 kPhysA = 0x00080000;
+	constexpr u32 kPhysB = 0x00081000;
+	constexpr u32 kPhysC = 0x00082000;
+
+	struct ScopedVMapRestore
+	{
+		~ScopedVMapRestore() { vtlb_VMap(kVirtPage, kVirtPage, 0x1000); }
+	} vmap_guard;
+
+	auto write_prog = [](u32 phys_addr, s16 imm) {
+		const u32 words[3] = {ADDIU(reg::v0, reg::zero, imm), JR(reg::ra), NOP};
+		std::memcpy(&eeMem->Main[phys_addr], words, sizeof(words));
+	};
+	write_prog(kPhysA, 0x1111);
+	write_prog(kPhysB, 0x2222);
+	write_prog(kPhysC, 0x3333);
+
+	auto run_cached = []() -> u32 {
+		DrainBlockCycles();
+		ResetAndSeedBase(kVirtPage);
+		const u64 iters = intEeExecuteCachedForTest(kParkingPc, 128);
+		EXPECT_LT(iters, 128u);
+		EXPECT_EQ(cpuRegs.pc, kParkingPc);
+		return cpuRegs.GPR.n.v0.UL[0];
+	};
+
+	vtlb_VMap(kVirtPage, kPhysA, 0x1000);
+	intCpu.Reset();
+	EXPECT_EQ(run_cached(), 0x1111u);
+
+	vtlb_VMap(kVirtPage, kPhysB, 0x1000);
+	EXPECT_EQ(run_cached(), 0x2222u);
+
+	vtlb_VMapBuffer(kVirtPage, &eeMem->Main[kPhysC], 0x1000);
+	EXPECT_EQ(run_cached(), 0x3333u);
+}
+
+TEST(EeInterpBlockCache, MixedCodeDataPageRepeatedStoresAndPoolWrap)
+{
+	const ScopedInterpCacheEnv env;
+
+	// Part A: 10,000 stores to a data word inside the same 4 KB page as the loop.
+	{
+		const std::vector<u32> prog = {
+			MFC0(reg::t0, kCp0Count),              // 0
+			LUI(reg::a0, kProgPc >> 16),           // 1
+			ADDIU(reg::s0, reg::zero, 10000),      // 2
+			ADDIU(reg::t2, reg::zero, 0),          // 3
+			ADDIU(reg::t2, reg::t2, 1),            // 4: loop head
+			SW(reg::t2, 0x0F00, reg::a0),          // 5: same 4 KB page as loop code
+			ADDIU(reg::s0, reg::s0, -1),           // 6
+			BNE(reg::s0, reg::zero, Off(7, 4)),    // 7
+			NOP,                                   // 8
+			LW(reg::t3, 0x0F00, reg::a0),          // 9
+			MFC0(reg::t1, kCp0Count),              // 10
+			JR(reg::ra),                           // 11
+			NOP,                                   // 12
+		};
+
+		const RunResult res = RunAndCompare(
+			kProgPc, prog, {},
+			[]() { memWrite32(kProgPc + 0x0F00, 0); },
+			{}, 100000);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.t3.UL[0], 10000u);
+		EXPECT_EQ(res.cached_warm.regs.GPR.n.t3.UL[0], 10000u);
+	}
+
+	// Part B: >16-insn block spanning multiple SWs to scratch page.
+	{
+		const std::vector<u32> prog = {
+			LUI(reg::a0, kScratch >> 16),          // 0
+			ADDIU(reg::t0, reg::zero, 1),          // 1
+			ADDIU(reg::t1, reg::zero, 2),          // 2
+			ADDIU(reg::t2, reg::zero, 3),          // 3
+			SW(reg::t0, 0, reg::a0),               // 4
+			ADDU(reg::t3, reg::t0, reg::t1),       // 5
+			ADDU(reg::t4, reg::t3, reg::t2),       // 6
+			ADDU(reg::t5, reg::t4, reg::t0),       // 7
+			SW(reg::t5, 4, reg::a0),               // 8
+			ADDU(reg::t6, reg::t5, reg::t1),       // 9
+			ADDU(reg::t7, reg::t6, reg::t2),       // 10
+			ADDU(reg::s0, reg::t7, reg::t3),       // 11
+			ADDU(reg::s1, reg::s0, reg::t4),       // 12
+			SW(reg::s1, 8, reg::a0),               // 13
+			ADDU(reg::s2, reg::s1, reg::t5),       // 14
+			ADDU(reg::s3, reg::s2, reg::t6),       // 15
+			ADDU(reg::s4, reg::s3, reg::t7),       // 16
+			ADDU(reg::s5, reg::s4, reg::s0),       // 17
+			ADDU(reg::s6, reg::s5, reg::s1),       // 18
+			LW(reg::v0, 0, reg::a0),               // 19
+			LW(reg::v1, 4, reg::a0),               // 20
+			LW(reg::a1, 8, reg::a0),               // 21
+			ADDU(reg::v0, reg::v0, reg::v1),       // 22
+			ADDU(reg::v0, reg::v0, reg::a1),       // 23
+			JR(reg::ra),                           // 24
+			NOP,                                   // 25
+		};
+
+		LoadWords(kProgPc, prog);
+		intCpu.Reset();
+		const auto* const blk = NoJITImprovements::LookupOrBuildEEBlock(kProgPc);
+		ASSERT_NE(blk, nullptr);
+		EXPECT_EQ(blk->instruction_count, 25u) << "block must span all 3 stores (>16 insns)";
+
+		RunAndCompare(kProgPc, prog);
+	}
+
+	// Part C: Pool wraparound stress (>512K pool entries) resets cleanly.
+	{
+		std::vector<u32> prog;
+		prog.reserve(40);
+		for (u32 i = 0; i < 38; ++i)
+			prog.push_back(ADDIU(reg::v0, reg::v0, 1));
+		prog.push_back(JR(reg::ra));
+		prog.push_back(NOP);
+
+		LoadWords(kProgPc, prog);
+		intCpu.Reset();
+
+		// 15,000 * 40 slots = 600,000 > 524,288 forces pool wraparound.
+		for (u32 iter = 0; iter < 15000; ++iter)
+		{
+			NoJITImprovements::InvalidateHostRange(&eeMem->Main[kProgPc], sizeof(u32));
+			const auto* const blk = NoJITImprovements::LookupOrBuildEEBlock(kProgPc);
+			ASSERT_NE(blk, nullptr);
+			ASSERT_EQ(blk->instruction_count, 39u);
+		}
+
+		DrainBlockCycles();
+		ResetAndSeedBase(kProgPc);
+		const u64 iters = intEeExecuteCachedForTest(kParkingPc, 128);
+		EXPECT_LT(iters, 128u);
+		EXPECT_EQ(cpuRegs.pc, kParkingPc);
+		EXPECT_EQ(cpuRegs.GPR.n.v0.UL[0], 38u);
 	}
 }
