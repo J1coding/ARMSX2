@@ -161,5 +161,7 @@ namespace NoJITImprovements
 #ifdef PCSX2_RECOMPILER_TESTS
 	bool IsCacheEnabledForTest();
 	u64 GetTapeSpecializedOpCountForTest();
+	u64 GetTapeChainCountForTest();
+	u64 GetTapeFusedOpCountForTest();
 #endif
 }

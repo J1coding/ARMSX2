@@ -72,6 +72,11 @@ constexpr u32 BC1FL(s16 off)
 	return (0x11u << 26) | (0x08u << 21) | (0x02u << 16) | static_cast<u16>(off);
 }
 
+constexpr u32 PREF(u32 hint, s16 off, u32 base)
+{
+	return IType(0x33u, base, hint, static_cast<u16>(off));
+}
+
 struct ScopedInterpCacheEnv
 {
 	bool enable_ee;
@@ -1945,4 +1950,486 @@ TEST(EeInterpBlockCache, TapeLongBlockAndCop0SyscallExact)
 	}
 
 	EXPECT_GT(NoJITImprovements::GetTapeSpecializedOpCountForTest(), 0u);
+}
+
+TEST(EeInterpBlockCache, TapeDirectAndFallthroughBlockChainingExact)
+{
+	const ScopedInterpCacheEnv env;
+	constexpr u32 kPageBase = 0x00010FE8u; // 6 words before 0x00011000 page edge
+
+	// Straight-line crosses 0x10FFC -> 0x11000, then loops via BNE/BEQ/BEQL/BNEL.
+	const std::vector<u32> prog = {
+		ADDIU(reg::s0, reg::zero, 6),          // 0: 0x10FE8
+		ADDIU(reg::s1, reg::zero, 4),          // 1: 0x10FEC
+		ADDIU(reg::t2, reg::t2, 1),            // 2: 0x10FF0 (page-edge loop head)
+		ADDIU(reg::t3, reg::t3, 2),            // 3: 0x10FF4
+		ADDU(reg::t4, reg::t2, reg::t3),       // 4: 0x10FF8
+		ADDIU(reg::s1, reg::s1, -1),           // 5: 0x10FFC (last word on page)
+		BNE(reg::s1, reg::zero, Off(6, 2)),    // 6: 0x11000 (back-edge 3x, fallthrough 1x)
+		ADDIU(reg::t5, reg::t5, 1),            // 7: 0x11004
+		// Inner loop: not-taken BEQ fallthrough + likely BEQL not-taken + BNEL taken/not-taken.
+		BEQ(reg::s0, reg::zero, Off(8, 16)),   // 8: 0x11008 (not taken 6x)
+		ADDIU(reg::t6, reg::t6, 3),            // 9: 0x1100C
+		BEQL(reg::s0, reg::zero, Off(10, 16)), // 10: 0x11010 (likely not taken 6x)
+		ADDIU(reg::s7, reg::s7, 1),            // 11: 0x11014 (nullified)
+		ADDIU(reg::s0, reg::s0, -1),           // 12: 0x11018
+		BNEL(reg::s0, reg::zero, Off(13, 8)),  // 13: 0x1101C (taken 5x, likely not taken 1x)
+		ADDIU(reg::t7, reg::t7, 5),            // 14: 0x11020 (runs 5x, nullified on exit)
+		ADDIU(reg::t8, reg::zero, 99),         // 15: 0x11024 (reached after BNEL not taken)
+		MFC0(reg::t1, kCp0Count),              // 16: 0x11028
+		JR(reg::ra),                           // 17: 0x1102C
+		NOP,                                   // 18: 0x11030
+	};
+
+	for (const s8 rate : {static_cast<s8>(0), static_cast<s8>(1), static_cast<s8>(-1)})
+	{
+		SCOPED_TRACE(static_cast<int>(rate));
+		EmuConfig.Speedhacks.EECycleRate = rate;
+		EECycleRate::SyncToConfigured();
+
+		const RunResult res = RunAndCompare(kPageBase, prog);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.t2.UL[0], 4u);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.t6.UL[0], 18u);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.t7.UL[0], 25u);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.t8.UL[0], 99u);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.s7.UL[0], 0u);
+	}
+
+	EXPECT_GT(NoJITImprovements::GetTapeChainCountForTest(), 0u);
+}
+
+TEST(EeInterpBlockCache, TapeIndirectJrJalrPicAndPolymorphicChainingExact)
+{
+	const ScopedInterpCacheEnv env;
+
+	// Part A: Monomorphic JAL/JR $ra leaf loop (1-entry PIC) + 4-target polymorphic JALR loop.
+	{
+		constexpr u32 kLeafPc = 0x00011000u;
+		constexpr u32 kPoly0 = 0x00011100u;
+		constexpr u32 kPoly1 = 0x00011120u;
+		constexpr u32 kPoly2 = 0x00011140u;
+		constexpr u32 kPoly3 = 0x00011160u;
+
+		LoadWords(kLeafPc, {ADDIU(reg::v0, reg::v0, 7), JR(reg::ra), NOP});
+		LoadWords(kPoly0, {ADDIU(reg::v1, reg::v1, 2), JR(reg::ra), NOP});
+		LoadWords(kPoly1, {ADDIU(reg::v1, reg::v1, 3), JR(reg::ra), NOP});
+		LoadWords(kPoly2, {ADDIU(reg::v1, reg::v1, 5), JR(reg::ra), NOP});
+		LoadWords(kPoly3, {ADDIU(reg::v1, reg::v1, 11), JR(reg::ra), NOP});
+
+		const std::vector<u32> prog = {
+			DADDU(reg::s5, reg::ra, reg::zero),    // 0: save parking $ra
+			LUI(reg::a0, kScratch >> 16),          // 1
+			ADDIU(reg::s0, reg::zero, 16),         // 2: leaf loop count
+			JAL(kLeafPc),                          // 3: monomorphic JAL -> JR $ra PIC
+			ADDIU(reg::s0, reg::s0, -1),           // 4
+			BNE(reg::s0, reg::zero, Off(5, 3)),    // 5
+			NOP,                                   // 6
+			ADDIU(reg::s1, reg::zero, 16),         // 7: polymorphic JALR count
+			ANDI(reg::t2, reg::s1, 3u),            // 8: loop head
+			SLL(reg::t2, reg::t2, 2),              // 9
+			ADDU(reg::t3, reg::a0, reg::t2),       // 10
+			LW(reg::t9, 0, reg::t3),               // 11
+			JALR(reg::ra, reg::t9),                // 12: 4-target polymorphic JALR
+			ADDIU(reg::s1, reg::s1, -1),           // 13
+			BNE(reg::s1, reg::zero, Off(14, 8)),   // 14
+			NOP,                                   // 15
+			JR(reg::s5),                           // 16
+			NOP,                                   // 17
+		};
+
+		const RunResult res = RunAndCompare(
+			kProgPc, prog,
+			[]() {
+				memWrite32(kScratch + 0x00, kPoly0);
+				memWrite32(kScratch + 0x04, kPoly1);
+				memWrite32(kScratch + 0x08, kPoly2);
+				memWrite32(kScratch + 0x0C, kPoly3);
+			});
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.v0.UL[0], 112u);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.v1.UL[0], 84u);
+	}
+
+	// Part B: Mid-run SMC patches an indirect JR target; stale taken_link must reject via page_gen.
+	{
+		constexpr u32 kTargetPc = 0x00012000u;
+		const u32 orig_word = ADDIU(reg::v0, reg::v0, 10);
+		const u32 patched_word = ADDIU(reg::v0, reg::v0, 50);
+		const std::vector<u32> target_prog = {orig_word, JR(reg::ra), NOP};
+
+		const std::vector<u32> prog = {
+			DADDU(reg::s5, reg::ra, reg::zero),              // 0
+			LUI(reg::a0, kTargetPc >> 16),                   // 1
+			ORI(reg::a0, reg::a0, kTargetPc & 0xFFFFu),      // 2
+			LUI(reg::t2, patched_word >> 16),                // 3
+			ORI(reg::t2, reg::t2, patched_word & 0xFFFFu),   // 4
+			ADDIU(reg::s0, reg::zero, 2),                    // 5
+			JALR(reg::ra, reg::a0),                          // 6: iter 1 warms PIC, iter 2 sees SMC
+			NOP,                                             // 7
+			SW(reg::t2, 0, reg::a0),                         // 8: patches kTargetPc
+			ADDIU(reg::s0, reg::s0, -1),                     // 9
+			BNE(reg::s0, reg::zero, Off(10, 6)),             // 10
+			NOP,                                             // 11
+			JR(reg::s5),                                     // 12
+			NOP,                                             // 13
+		};
+
+		const RunResult res = RunAndCompare(
+			kProgPc, prog, {},
+			[&]() { LoadWords(kTargetPc, target_prog); });
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.v0.UL[0], 60u);
+		EXPECT_EQ(res.cached_warm.regs.GPR.n.v0.UL[0], 60u);
+	}
+
+	EXPECT_GT(NoJITImprovements::GetTapeChainCountForTest(), 0u);
+}
+
+TEST(EeInterpBlockCache, TapePairLoadStoreFusionHazardPageEdgeAndSmcExact)
+{
+	const ScopedInterpCacheEnv env;
+
+	// Part A: All 6 contiguous pairs, base-reg hazards, $zero dest, unaligned FPU, both FPR formats.
+	{
+		struct ScopedFpuFullMode
+		{
+			bool saved;
+			ScopedFpuFullMode() : saved(EmuConfig.Cpu.Recompiler.fpuFullMode) {}
+			~ScopedFpuFullMode()
+			{
+				EmuConfig.Cpu.Recompiler.fpuFullMode = saved;
+				eeFprSyncSlotFormat();
+			}
+		} fpu_guard;
+
+		const std::vector<u32> prog = {
+			LUI(reg::a0, kScratch >> 16),
+			// All 6 contiguous pairs: SQ+SQ, LQ+LQ, SD+SD, LD+LD, SWC1+SWC1, LWC1+LWC1.
+			SQ(reg::t0, 0x00, reg::a0),
+			SQ(reg::t1, 0x10, reg::a0),
+			LQ(reg::t2, 0x00, reg::a0),
+			LQ(reg::t3, 0x10, reg::a0),
+			SD(reg::t0, 0x20, reg::a0),
+			SD(reg::t1, 0x28, reg::a0),
+			LD(reg::t4, 0x20, reg::a0),
+			LD(reg::t5, 0x28, reg::a0),
+			SWC1(0, 0x30, reg::a0),
+			SWC1(1, 0x34, reg::a0),
+			LWC1(2, 0x30, reg::a0),
+			LWC1(3, 0x34, reg::a0),
+			// Base-reg hazard: first load overwrites base register before second load.
+			LQ(reg::s0, 0x00, reg::s0),
+			LQ(reg::s1, 0x10, reg::s0),
+			LD(reg::s2, 0x00, reg::s2),
+			LD(reg::s3, 0x08, reg::s2),
+			// $zero destination in pair.
+			LQ(reg::zero, 0x00, reg::a0),
+			LQ(reg::t6, 0x10, reg::a0),
+			LD(reg::zero, 0x20, reg::a0),
+			LD(reg::t7, 0x28, reg::a0),
+			// Unaligned LWC1+LWC1 / SWC1+SWC1 skip parity (both op1 and op2 unaligned).
+			LWC1(4, 0x30, reg::a0),
+			LWC1(5, 0x32, reg::a0),
+			LWC1(6, 0x32, reg::a0),
+			LWC1(7, 0x34, reg::a0),
+			SWC1(0, 0x38, reg::a0),
+			SWC1(1, 0x3A, reg::a0),
+			SWC1(0, 0x3E, reg::a0),
+			SWC1(1, 0x3C, reg::a0),
+			JR(reg::ra),
+			NOP,
+		};
+
+		const std::vector<MemWindow> mem_win = {{kScratch, std::vector<u8>(0xC0)}};
+		for (const bool full_mode : {false, true})
+		{
+			SCOPED_TRACE(full_mode ? "fpuFullMode=true" : "fpuFullMode=false");
+			EmuConfig.Cpu.Recompiler.fpuFullMode = full_mode;
+			eeFprSyncSlotFormat();
+			ASSERT_EQ(g_eeFprSlotsRelocated, full_mode);
+
+			const RunResult res = RunAndCompare(
+				kProgPc, prog,
+				[]() {
+					for (u32 off = 0; off < 0xC0; off += 4)
+						memWrite32(kScratch + off, 0x5A5A5A5Au);
+					// Hazard pointers: [kScratch+0x40] -> kScratch+0x60; [kScratch+0x80] -> kScratch+0x90.
+					memWrite64(kScratch + 0x40, kScratch + 0x60);
+					memWrite64(kScratch + 0x48, 0x1111111111111111ULL);
+					memWrite64(kScratch + 0x70, 0xAAAABBBBCCCCDDDDULL);
+					memWrite64(kScratch + 0x78, 0x123456789ABCDEF0ULL);
+					memWrite64(kScratch + 0x80, kScratch + 0x90);
+					memWrite64(kScratch + 0x98, 0xFEEDFACECAFEBABEULL);
+
+					cpuRegs.GPR.n.t0.UD[0] = 0x0123456789ABCDEFULL;
+					cpuRegs.GPR.n.t0.UD[1] = 0xFEDCBA9876543210ULL;
+					cpuRegs.GPR.n.t1.UD[0] = 0x1122334455667788ULL;
+					cpuRegs.GPR.n.t1.UD[1] = 0x99AABBCCDDEEFF00ULL;
+					cpuRegs.GPR.n.s0.UD[0] = kScratch + 0x40;
+					cpuRegs.GPR.n.s2.UD[0] = kScratch + 0x80;
+					fpuRegs.fpr[0].SetWord(0x3F800000u);
+					fpuRegs.fpr[1].SetWord(0x7F7FFFFFu);
+					fpuRegs.fpr[5].SetWord(0x41200000u);
+					fpuRegs.fpr[6].SetWord(0xC0800000u);
+				},
+				{}, mem_win);
+
+			EXPECT_EQ(res.cached_cold.regs.GPR.n.s1.UD[0], 0xAAAABBBBCCCCDDDDULL);
+			EXPECT_EQ(res.cached_cold.regs.GPR.n.s3.UD[0], 0xFEEDFACECAFEBABEULL);
+			EXPECT_EQ(res.cached_cold.regs.GPR.r[0].UD[0], 0u);
+			EXPECT_EQ(res.cached_cold.FprWord(2), 0x3F800000u);
+			EXPECT_EQ(res.cached_cold.FprWord(3), 0x7F7FFFFFu);
+			EXPECT_EQ(res.cached_cold.FprWord(5), 0x41200000u);
+			EXPECT_EQ(res.cached_cold.FprWord(6), 0xC0800000u);
+		}
+		EXPECT_GE(NoJITImprovements::GetTapeFusedOpCountForTest(), 6u);
+	}
+
+	// Part B: Page-crossing pairs + TLB miss on op2 of a pair (exact EPC == op2_pc).
+	{
+		constexpr u32 kCrossBase = 0x00020000u;
+		constexpr u32 kFaultBase = 0x00080000u;
+
+		struct ScopedUnmapHighPage
+		{
+			ScopedUnmapHighPage() { vtlb_VMapUnmap(kFaultBase + 0x1000u, 0x1000u); }
+			~ScopedUnmapHighPage() { vtlb_VMap(kFaultBase + 0x1000u, kFaultBase + 0x1000u, 0x1000u); }
+		} unmap_guard;
+
+		// Record EPC and BadVAddr for each TLB miss into kScratch + s6*8.
+		const std::vector<u32> tlb_handler = {
+			MFC0(reg::k0, kCp0Epc),
+			MFC0(reg::k1, 8), // BadVAddr
+			SLL(reg::v0, reg::s6, 3),
+			ADDU(reg::v0, reg::a0, reg::v0),
+			SW(reg::k0, 0x00, reg::v0),
+			SW(reg::k1, 0x04, reg::v0),
+			ADDIU(reg::k0, reg::k0, 4),
+			MTC0(reg::k0, kCp0Epc),
+			ADDIU(reg::s6, reg::s6, 1),
+			ERET,
+		};
+		const ScopedVectorHandler tlb_guard(kTlbVector, tlb_handler);
+
+		const std::vector<u32> prog = {
+			LUI(reg::a0, kScratch >> 16),          // 0
+			LUI(reg::a1, kCrossBase >> 16),        // 1
+			LUI(reg::a2, kFaultBase >> 16),        // 2
+			// Valid page-crossing pairs across 0x20FF0/0x20FF8/0x20FFC -> 0x21000.
+			SQ(reg::t0, 0x0FF0, reg::a1),          // 3
+			SQ(reg::t1, 0x1000, reg::a1),          // 4
+			LQ(reg::t2, 0x0FF0, reg::a1),          // 5
+			LQ(reg::t3, 0x1000, reg::a1),          // 6
+			SD(reg::t0, 0x0FF8, reg::a1),          // 7
+			SD(reg::t1, 0x1000, reg::a1),          // 8
+			LD(reg::t4, 0x0FF8, reg::a1),          // 9
+			LD(reg::t5, 0x1000, reg::a1),          // 10
+			SWC1(0, 0x0FFC, reg::a1),              // 11
+			SWC1(1, 0x1000, reg::a1),              // 12
+			LWC1(2, 0x0FFC, reg::a1),              // 13
+			LWC1(3, 0x1000, reg::a1),              // 14
+			// TLB miss on op2 of LQ+LQ (idx 16), LD+LD (idx 18), LWC1+LWC1 (idx 20).
+			LQ(reg::s0, 0x0FF0, reg::a2),          // 15 (mapped)
+			LQ(reg::s1, 0x1000, reg::a2),          // 16 (unmapped -> EPC == kProgPc + 16*4)
+			LD(reg::s2, 0x0FF8, reg::a2),          // 17 (mapped)
+			LD(reg::s3, 0x1000, reg::a2),          // 18 (unmapped -> EPC == kProgPc + 18*4)
+			LWC1(4, 0x0FFC, reg::a2),              // 19 (mapped)
+			LWC1(5, 0x1000, reg::a2),              // 20 (unmapped -> EPC == kProgPc + 20*4)
+			JR(reg::ra),                           // 21
+			NOP,                                   // 22
+		};
+
+		const std::vector<MemWindow> mem_win = {{kScratch, std::vector<u8>(0x30)}};
+		const RunResult res = RunAndCompare(
+			kProgPc, prog,
+			[]() {
+				memWrite64(kFaultBase + 0x0FF0, 0x1111222233334444ULL);
+				memWrite64(kFaultBase + 0x0FF8, 0x5555666677778888ULL);
+				cpuRegs.GPR.n.t0.UD[0] = 0xCAFEBABEDEADBEEFULL;
+				cpuRegs.GPR.n.t0.UD[1] = 0x0102030405060708ULL;
+				cpuRegs.GPR.n.t1.UD[0] = 0x89ABCDEF01234567ULL;
+				cpuRegs.GPR.n.t1.UD[1] = 0x1020304050607080ULL;
+				fpuRegs.fpr[0].SetWord(0x3F800000u);
+				fpuRegs.fpr[1].SetWord(0x40000000u);
+			},
+			{}, mem_win);
+
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.s6.UL[0], 3u);
+		EXPECT_EQ(memRead32(kScratch + 0x00), kProgPc + 16u * 4u);
+		EXPECT_EQ(memRead32(kScratch + 0x04), kFaultBase + 0x1000u);
+		EXPECT_EQ(memRead32(kScratch + 0x08), kProgPc + 18u * 4u);
+		EXPECT_EQ(memRead32(kScratch + 0x0C), kFaultBase + 0x1000u);
+		EXPECT_EQ(memRead32(kScratch + 0x10), kProgPc + 20u * 4u);
+		EXPECT_EQ(memRead32(kScratch + 0x14), kFaultBase + 0x1000u);
+	}
+
+	// Part C: Intra-pair SMC where store #1 overwrites store #2 in the same code page.
+	{
+		const u32 patch_sq_op2 = ADDIU(reg::s0, reg::zero, 77);
+		const u32 patch_sd_op2 = ADDIU(reg::s1, reg::zero, 88);
+
+		const std::vector<u32> prog = {
+			LUI(reg::a0, kProgPc >> 16),          // 0
+			ADDIU(reg::a1, reg::a0, 0x10),        // 1: 16-byte aligned addr of idx 4
+			ADDIU(reg::a2, reg::a0, 0x20),        // 2: 8-byte aligned addr of idx 8
+			NOP,                                  // 3
+			// idx 4..5 (0x10..0x17): contiguous SQ+SQ where op1 overwrites op2!
+			SQ(reg::t2, 0x00, reg::a1),           // 4: overwrites idx 4..7 (op2 -> ADDIU s0, 77)
+			SQ(reg::t3, 0x10, reg::a1),           // 5: must NOT run as SQ
+			NOP,                                  // 6
+			NOP,                                  // 7
+			// idx 8..9 (0x20..0x27): contiguous SD+SD where op1 overwrites op2!
+			SD(reg::t4, 0x00, reg::a2),           // 8: overwrites idx 8..9 (op2 -> ADDIU s1, 88)
+			SD(reg::t5, 0x08, reg::a2),           // 9: must NOT run as SD
+			NOP,                                  // 10
+			NOP,                                  // 11
+			JR(reg::ra),                          // 12
+			NOP,                                  // 13
+		};
+
+		const RunResult res = RunAndCompare(
+			kProgPc, prog,
+			[&]() {
+				cpuRegs.GPR.n.t2.UL[0] = prog[4];
+				cpuRegs.GPR.n.t2.UL[1] = patch_sq_op2;
+				cpuRegs.GPR.n.t2.UL[2] = NOP;
+				cpuRegs.GPR.n.t2.UL[3] = NOP;
+				cpuRegs.GPR.n.t3.UD[0] = 0xDEADBEEFDEADBEEFULL;
+				cpuRegs.GPR.n.t4.UL[0] = prog[8];
+				cpuRegs.GPR.n.t4.UL[1] = patch_sd_op2;
+				cpuRegs.GPR.n.t5.UD[0] = 0xBAD0BAD0BAD0BAD0ULL;
+			},
+			[&]() { LoadWords(kProgPc, prog); });
+
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.s0.UL[0], 77u);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.s1.UL[0], 88u);
+		EXPECT_EQ(res.cached_warm.regs.GPR.n.s0.UL[0], 77u);
+		EXPECT_EQ(res.cached_warm.regs.GPR.n.s1.UL[0], 88u);
+	}
+}
+
+TEST(EeInterpBlockCache, TapeLi32NopElisionAndMtc1Mfc0Exact)
+{
+	const ScopedInterpCacheEnv env;
+	constexpr u32 kCp0Status = 12;
+
+	// Part A: LUI+ORI / LUI+ADDIU (with negative borrow), NOP/SYNC/PREF & delay-NOP elision,
+	// MFC0 (Status/EPC/Cause/Count with rt==0 and rt!=0), and mid-block ADD overflow EPC parity.
+	{
+		const std::vector<u32> common_handler = {
+			MFC0(reg::k0, kCp0Epc),
+			SW(reg::k0, 0x00, reg::a0),
+			ADDIU(reg::k0, reg::k0, 4),
+			MTC0(reg::k0, kCp0Epc),
+			ADDIU(reg::s1, reg::s1, 1),
+			ERET,
+		};
+		const ScopedVectorHandler common_guard(kCommonVector, common_handler);
+
+		const std::vector<u32> prog = {
+			LUI(reg::a0, kScratch >> 16),                // 0
+			NOP,                                         // 1: body NOP elision
+			SYNC,                                        // 2: body SYNC elision
+			PREF(0, 0, reg::a0),                         // 3: body PREF elision
+			LUI(reg::t2, 0x1234u),                       // 4: LUI+ORI positive
+			ORI(reg::t2, reg::t2, 0x5678u),              // 5
+			LUI(reg::t3, 0x8001u),                       // 6: LUI+ORI sign-extended
+			ORI(reg::t3, reg::t3, 0xBEEFu),              // 7
+			LUI(reg::t4, 0x1234u),                       // 8: LUI+ADDIU negative borrow
+			ADDIU(reg::t4, reg::t4, -4),                 // 9
+			LUI(reg::t5, 0x8000u),                       // 10: LUI+ADDIU 0x80000000 - 4 = 0x7FFFFFFC
+			ADDIU(reg::t5, reg::t5, -4),                 // 11
+			LUI(reg::t6, 0x1111u),                       // 12: different dest reg -> no destructive fuse
+			ORI(reg::t7, reg::t6, 0x2222u),              // 13
+			// Delay-slot NOP elision: taken BEQ, not-taken BNE, likely not-taken BEQL.
+			BEQ(reg::zero, reg::zero, Off(14, 17)),      // 14
+			NOP,                                         // 15: taken delay NOP
+			ADDIU(reg::s7, reg::s7, 1),                  // 16: skipped
+			BNE(reg::zero, reg::zero, Off(17, 20)),      // 17
+			NOP,                                         // 18: not-taken delay NOP
+			BEQL(reg::t2, reg::zero, Off(19, 22)),       // 19
+			NOP,                                         // 20: likely not-taken delay NOP
+			// MFC0: Status, EPC, Cause, Count (rt == 0 and rt != 0).
+			MFC0(reg::s2, kCp0Status),                   // 21
+			MFC0(reg::s3, kCp0Epc),                      // 22
+			MFC0(reg::s4, kCp0Cause),                    // 23
+			MFC0(reg::zero, kCp0Count),                  // 24: rt==0 still advances Count
+			MFC0(reg::s5, kCp0Count),                    // 25
+			// Mid-block ADD overflow AFTER elided NOPs and fused LUI+ADDIU -> exact EPC!
+			NOP,                                         // 26
+			SYNC,                                        // 27
+			LUI(reg::t8, 0x8000u),                       // 28: 0x80000000 + (-1) = 0x7FFFFFFF
+			ADDIU(reg::t8, reg::t8, -1),                 // 29
+			NOP,                                         // 30
+			ADDIU(reg::t9, reg::zero, 1),                // 31
+			ADD(reg::v0, reg::t8, reg::t9),              // 32: overflows -> EPC == kProgPc + 33*4
+			NOP,                                         // 33: skipped by common_handler EPC += 4
+			ADDIU(reg::s0, reg::zero, 55),               // 34
+			JR(reg::ra),                                 // 35
+			NOP,                                         // 36
+		};
+
+		const std::vector<MemWindow> mem_win = {{kScratch, std::vector<u8>(0x10)}};
+		const RunResult res = RunAndCompare(kProgPc, prog, {}, {}, mem_win);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.t2.UD[0], 0x0000000012345678ULL);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.t3.UD[0], 0xFFFFFFFF8001BEEFULL);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.t4.UD[0], 0x000000001233FFFCULL);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.t5.UD[0], 0x000000007FFFFFFCULL);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.t6.UD[0], 0x0000000011110000ULL);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.t7.UD[0], 0x0000000011112222ULL);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.s1.UL[0], 1u);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.s0.UL[0], 55u);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.s7.UL[0], 0u);
+		EXPECT_EQ(memRead32(kScratch + 0x00), kProgPc + 33u * 4u);
+	}
+
+	// Part B: MTC1 / MFC1 under both fpuFullMode = false and true (including $f0 and $zero).
+	{
+		struct ScopedFpuFullMode
+		{
+			bool saved;
+			ScopedFpuFullMode() : saved(EmuConfig.Cpu.Recompiler.fpuFullMode) {}
+			~ScopedFpuFullMode()
+			{
+				EmuConfig.Cpu.Recompiler.fpuFullMode = saved;
+				eeFprSyncSlotFormat();
+			}
+		} fpu_guard;
+
+		const std::vector<u32> prog = {
+			MTC1(reg::t0, 0),
+			MTC1(reg::t1, 7),
+			MTC1(reg::t2, 31),
+			MFC1(reg::v0, 0),
+			MFC1(reg::v1, 7),
+			MFC1(reg::a1, 31),
+			MFC1(reg::zero, 0),
+			JR(reg::ra),
+			NOP,
+		};
+
+		for (const bool full_mode : {false, true})
+		{
+			SCOPED_TRACE(full_mode ? "fpuFullMode=true" : "fpuFullMode=false");
+			EmuConfig.Cpu.Recompiler.fpuFullMode = full_mode;
+			eeFprSyncSlotFormat();
+			ASSERT_EQ(g_eeFprSlotsRelocated, full_mode);
+
+			const RunResult res = RunAndCompare(
+				kProgPc, prog,
+				[]() {
+					cpuRegs.GPR.n.t0.UD[0] = 0x00000000C0200000ULL;
+					cpuRegs.GPR.n.t1.UD[0] = 0x000000007F7FFFFFULL;
+					cpuRegs.GPR.n.t2.UD[0] = 0x00000000FF7FFFFFULL;
+				});
+
+			EXPECT_EQ(res.cached_cold.FprWord(0), 0xC0200000u);
+			EXPECT_EQ(res.cached_cold.FprWord(7), 0x7F7FFFFFu);
+			EXPECT_EQ(res.cached_cold.FprWord(31), 0xFF7FFFFFu);
+			EXPECT_EQ(res.cached_cold.regs.GPR.n.v0.UD[0], 0xFFFFFFFFC0200000ULL);
+			EXPECT_EQ(res.cached_cold.regs.GPR.n.v1.UD[0], 0x000000007F7FFFFFULL);
+			EXPECT_EQ(res.cached_cold.regs.GPR.n.a1.UD[0], 0xFFFFFFFFFF7FFFFFULL);
+			EXPECT_EQ(res.cached_cold.regs.GPR.r[0].UD[0], 0u);
+		}
+	}
+
+	EXPECT_GT(NoJITImprovements::GetTapeFusedOpCountForTest(), 0u);
 }

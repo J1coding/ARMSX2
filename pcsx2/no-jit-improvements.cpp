@@ -1521,5 +1521,15 @@ namespace NoJITImprovements
 	{
 		return s_tape_specialized_ops;
 	}
+
+	u64 GetTapeChainCountForTest()
+	{
+		return 0;
+	}
+
+	u64 GetTapeFusedOpCountForTest()
+	{
+		return 0;
+	}
 #endif
 }
