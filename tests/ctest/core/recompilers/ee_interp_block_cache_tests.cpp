@@ -2433,3 +2433,143 @@ TEST(EeInterpBlockCache, TapeLi32NopElisionAndMtc1Mfc0Exact)
 
 	EXPECT_GT(NoJITImprovements::GetTapeFusedOpCountForTest(), 0u);
 }
+
+TEST(EeInterpBlockCache, TapeDirectMappedCollisionAndWaitLoopExact)
+{
+	const ScopedInterpCacheEnv env;
+
+	// Part A: Direct-mapped taken_link collision (0x10100 vs 0x110110 share GetCacheIndex).
+	{
+		constexpr u32 kBlockB = 0x10100u;
+		constexpr u32 kBlockC = kBlockB ^ 0x100010u; // identical ((pc >> 2) ^ (pc >> 18)) & 0xFFFF
+		const std::vector<u32> main_prog = {
+			ADDIU(reg::t0, reg::zero, 4),          // 0: 0x10000
+			ADDIU(reg::t1, reg::zero, 2),          // 1: 0x10004 (evict trigger iter)
+			ADDIU(reg::s0, reg::zero, 0),          // 2: 0x10008
+			ADDIU(reg::s1, reg::zero, 0),          // 3: 0x1000C
+			BEQ(reg::t0, reg::zero, Off(4, 8)),    // 4: 0x10010 (loop_head)
+			NOP,                                   // 5: 0x10014
+			J(kBlockB),                            // 6: 0x10018 (caches taken_link -> kBlockB)
+			ADDIU(reg::t0, reg::t0, -1),           // 7: 0x1001C
+			MFC0(reg::t7, kCp0Count),              // 8: 0x10020 (done)
+			JR(reg::ra),                           // 9: 0x10024
+			NOP,                                   // 10: 0x10028
+		};
+		const std::vector<u32> block_b = {
+			ADDIU(reg::s0, reg::s0, 1),            // 0: 0x10100
+			BEQ(reg::t0, reg::t1, Off(1, 5)),      // 1: 0x10104 (evict on iter 1 after link cached)
+			NOP,                                   // 2: 0x10108
+			J(kProgPc + 4u * 4u),                  // 3: 0x1010C
+			NOP,                                   // 4: 0x10110
+			J(kBlockC),                            // 5: 0x10114 (calls colliding kBlockC)
+			NOP,                                   // 6: 0x10118
+		};
+		const std::vector<u32> block_c = {
+			ADDIU(reg::s1, reg::s1, 10),           // 0: 0x20100 (evicts 0x10100 in s_ee_blocks)
+			J(kProgPc + 4u * 4u),                  // 1: 0x20104
+			NOP,                                   // 2: 0x20108
+		};
+
+		const RunResult res = RunAndCompare(
+			kProgPc, main_prog, {},
+			[&]() {
+				LoadWords(kBlockB, block_b);
+				LoadWords(kBlockC, block_c);
+			});
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.s0.UL[0], 4u);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.s1.UL[0], 10u);
+		EXPECT_EQ(res.cached_warm.regs.GPR.n.s0.UL[0], 4u);
+		EXPECT_EQ(res.cached_warm.regs.GPR.n.s1.UL[0], 10u);
+	}
+
+	// Part B: Direct-mapped fallthrough_link collision across normal not-taken,
+	// likely not-taken, and page-edge Op_Term_EndNone (pc ^ 0x100010 shares GetCacheIndex).
+	{
+		constexpr u32 kEntry = 0x10FD0u;
+		constexpr u32 kLoopHead = 0x10FD8u;
+		constexpr u32 kEvictNormal = 0x10FE0u ^ 0x100010u;   // collides with 0x10FE0
+		constexpr u32 kEvictLikely = 0x10FE8u ^ 0x100010u;   // collides with 0x10FE8
+		constexpr u32 kEvictPageEdge = 0x11000u ^ 0x100010u; // collides with 0x11000
+
+		const std::vector<u32> main_prog = {
+			ADDIU(reg::t0, reg::zero, 4),           // 0: 0x10FD0
+			ADDIU(reg::t1, reg::zero, 2),           // 1: 0x10FD4 (evict trigger iter)
+			BEQ(reg::t0, reg::zero, Off(2, 19)),    // 2: 0x10FD8 (loop_head; done at 0x1101C)
+			ADDIU(reg::t0, reg::t0, -1),            // 3: 0x10FDC (not-taken -> 0x10FE0)
+			// 0x10FE0: BNEL not taken -> falls through to 0x10FE8
+			BNEL(reg::zero, reg::zero, Off(4, 19)), // 4: 0x10FE0
+			NOP,                                    // 5: 0x10FE4
+			// 0x10FE8..0x10FFC: straight-line block hitting 4KB page edge -> 0x11000
+			ADDIU(reg::s0, reg::s0, 1),             // 6: 0x10FE8
+			NOP,                                    // 7: 0x10FEC
+			NOP,                                    // 8: 0x10FF0
+			NOP,                                    // 9: 0x10FF4
+			NOP,                                    // 10: 0x10FF8
+			ADDIU(reg::s1, reg::s1, 2),             // 11: 0x10FFC
+			// 0x11000: on iter 1 (t0==2) triggers evictors; otherwise loops back to 0x10FD8
+			ADDIU(reg::s2, reg::s2, 3),             // 12: 0x11000
+			BEQ(reg::t0, reg::t1, Off(13, 17)),     // 13: 0x11004
+			NOP,                                    // 14: 0x11008
+			J(kLoopHead),                           // 15: 0x1100C
+			NOP,                                    // 16: 0x11010
+			J(kEvictNormal),                        // 17: 0x11014
+			NOP,                                    // 18: 0x11018
+			// 0x1101C (done)
+			MFC0(reg::t7, kCp0Count),               // 19: 0x1101C
+			JR(reg::ra),                            // 20: 0x11020
+			NOP,                                    // 21: 0x11024
+		};
+		const std::vector<u32> evict_normal = {
+			J(kEvictLikely),
+			ADDIU(reg::s3, reg::s3, 100),
+		};
+		const std::vector<u32> evict_likely = {
+			J(kEvictPageEdge),
+			ADDIU(reg::s4, reg::s4, 100),
+		};
+		const std::vector<u32> evict_page_edge = {
+			J(kLoopHead),
+			ADDIU(reg::s5, reg::s5, 100),
+		};
+
+		const RunResult res = RunAndCompare(
+			kEntry, main_prog, {},
+			[&]() {
+				LoadWords(kEvictNormal, evict_normal);
+				LoadWords(kEvictLikely, evict_likely);
+				LoadWords(kEvictPageEdge, evict_page_edge);
+			});
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.s0.UL[0], 4u);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.s1.UL[0], 8u);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.s2.UL[0], 12u);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.s3.UL[0], 100u);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.s4.UL[0], 100u);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.s5.UL[0], 100u);
+	}
+
+	// Part C: Tight back-edge loop with Speedhacks.WaitLoop enabled stays chained and cycle-exact.
+	{
+		struct ScopedWaitLoopOn
+		{
+			bool saved;
+			ScopedWaitLoopOn() : saved(EmuConfig.Speedhacks.WaitLoop) { EmuConfig.Speedhacks.WaitLoop = true; }
+			~ScopedWaitLoopOn() { EmuConfig.Speedhacks.WaitLoop = saved; }
+		} wait_guard;
+
+		const std::vector<u32> prog = {
+			ADDIU(reg::t0, reg::zero, 16),         // 0
+			ADDIU(reg::s0, reg::zero, 0),          // 1
+			// loop (idx 2):
+			ADDIU(reg::s0, reg::s0, 3),            // 2
+			BNE(reg::t0, reg::zero, Off(3, 2)),    // 3
+			ADDIU(reg::t0, reg::t0, -1),           // 4
+			MFC0(reg::t7, kCp0Count),              // 5
+			JR(reg::ra),                           // 6
+			NOP,                                   // 7
+		};
+
+		const RunResult res = RunAndCompare(kProgPc, prog);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.s0.UL[0], 51u);
+		EXPECT_GE(NoJITImprovements::GetTapeChainCountForTest(), 15u);
+	}
+}

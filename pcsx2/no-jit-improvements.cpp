@@ -6,6 +6,7 @@
 #include "Common.h"
 #include "Config.h"
 #include "DebugTools/Breakpoints.h"
+#include "EECycleRate.h"
 #include "R5900IssueModel.h"
 #include "R5900OpcodeTables.h"
 #include "ee_divtrace.h"
@@ -49,6 +50,16 @@ namespace NoJITImprovements
 
 #ifdef PCSX2_RECOMPILER_TESTS
 		static u64 s_tape_specialized_ops = 0;
+		static u64 s_tape_chain_count = 0;
+		static u64 s_tape_fused_ops = 0;
+#define EE_TAPE_NOTE_CHAIN() \
+	do \
+	{ \
+		++ctx->chainedBlocks; \
+		++s_tape_chain_count; \
+	} while (0)
+#else
+#define EE_TAPE_NOTE_CHAIN() ((void)0)
 #endif
 
 #if EE_TAPE_DIRECT_THREADED
@@ -65,14 +76,65 @@ namespace NoJITImprovements
 	{ \
 		EE_TAPE_MUSTTAIL return (__VA_ARGS__)(op, gpr, vmap, ctx); \
 	} while (0)
+#define EE_CHAIN_TO(next_blk) \
+	do \
+	{ \
+		EEBlockHeader* const _next = (next_blk); \
+		ctx->curBlock = _next; \
+		g_active_block_phys_page = _next->phys_page; \
+		g_active_block_invalidated = false; \
+		g_deferred.block = _next; \
+		g_deferred.count = 0; \
+		g_deferred.delay_ran = false; \
+		EE_TAPE_NOTE_CHAIN(); \
+		const EeTapeOp* const _nextOp = &g_ee_pool_tape[_next->pool_offset]; \
+		EE_TAPE_MUSTTAIL return _nextOp->fn(_nextOp, gpr, vmap, ctx); \
+	} while (0)
 #define EE_STOP() return
 #else
 #define EE_RET_TYPE const EeTapeOp*
 #define EE_TAPE_COLD __noinline
 #define EE_NEXT() return op + 1
 #define EE_TAIL(...) return (__VA_ARGS__)(op, gpr, vmap, ctx)
+#define EE_CHAIN_TO(next_blk) \
+	do \
+	{ \
+		EEBlockHeader* const _next = (next_blk); \
+		ctx->curBlock = _next; \
+		g_active_block_phys_page = _next->phys_page; \
+		g_active_block_invalidated = false; \
+		g_deferred.block = _next; \
+		g_deferred.count = 0; \
+		g_deferred.delay_ran = false; \
+		EE_TAPE_NOTE_CHAIN(); \
+		return &g_ee_pool_tape[_next->pool_offset]; \
+	} while (0)
 #define EE_STOP() return nullptr
 #endif
+
+		static __fi u32 GetCacheIndex(u32 pc)
+		{
+			return ((pc >> 2) ^ (pc >> 18)) & (BLOCK_CACHE_SIZE - 1);
+		}
+
+		static __fi bool IsChainable(const EEBlockHeader* next, u32 expected_pc, const EeExecCtx* ctx)
+		{
+			if (!next)
+				return false;
+			if (next->start_pc != expected_pc)
+				return false;
+			if (next->cache_gen != ctx->cacheGen)
+				return false;
+			if (next->phys_page != kRomPageSentinel && next->page_gen != ctx->pageGen[next->phys_page])
+				return false;
+			if ((next->flags & BLOCK_FLAG_ENDS_ISSUE_PATH) == 0)
+				return false;
+#ifdef PCSX2_RECOMPILER_TESTS
+			if (expected_pc == ctx->parkPc || ctx->chainedBlocks >= ctx->chainBudget)
+				return false;
+#endif
+			return true;
+		}
 
 		static __fi void SyncFaultState(const EeExecCtx* ctx, const EeTapeOp* op)
 		{
@@ -90,6 +152,7 @@ namespace NoJITImprovements
 				g_deferred.count = blk->instruction_count;
 				g_deferred.delay_ran = true;
 			}
+			*ctx->lastBranchToPtr = ctx->lastBranchTo;
 		}
 
 		// Cold slowpaths (all EE_TAPE_CC + noinline so hot handlers stay frameless).
@@ -271,6 +334,37 @@ namespace NoJITImprovements
 			EE_NEXT();
 		}
 
+		EE_TAPE_COLD static EE_RET_TYPE Slow_PairFallback(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		{
+			const EEBlockHeader* const blk = ctx->curBlock;
+			const u32 base_idx = op->meta;
+			for (u32 step = 0; step < 2u; ++step)
+			{
+				const u32 idx = base_idx + step;
+				const u32 next_pc = blk->start_pc + ((idx + 1u) << 2);
+				cpuRegs.pc = next_pc;
+				cpuRegs.code = g_ee_pool_code[blk->pool_offset + idx];
+				g_deferred.count = idx + 1u;
+				g_deferred.delay_ran = false;
+				g_ee_pool_fn[blk->pool_offset + idx]();
+
+				if (!g_deferred.block) [[unlikely]]
+					EE_STOP();
+				if (ConsumeActiveBlockInvalidated()) [[unlikely]]
+				{
+					IntMaterializeIssue();
+					EE_STOP();
+				}
+				if (cpuRegs.pc != next_pc) [[unlikely]]
+				{
+					IntMaterializeIssue();
+					EE_STOP();
+				}
+			}
+			EE_NEXT();
+		}
+
 		EE_TAPE_COLD static EE_RET_TYPE Slow_BeqBneNotTaken(
 			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
 		{
@@ -278,18 +372,74 @@ namespace NoJITImprovements
 			intEventTest();
 			if (!g_deferred.block) [[unlikely]]
 				EE_STOP();
+			if (ConsumeActiveBlockInvalidated()) [[unlikely]]
+			{
+				IntMaterializeIssue();
+				EE_STOP();
+			}
 			ctx->branchTaken = 0;
 			EE_NEXT();
 		}
 
-		EE_TAPE_COLD static EE_RET_TYPE Slow_LikelyNotTaken(
+		EE_TAPE_COLD static EE_RET_TYPE Slow_LikelyNotTakenEvent(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		{
+			cpuRegs.pc = ctx->curBlock->fallthrough_pc;
+			g_deferred.block = nullptr;
+			*ctx->lastBranchToPtr = ctx->lastBranchTo;
+			intEventTest();
+			EE_STOP();
+		}
+
+		EE_TAPE_COLD static EE_RET_TYPE Slow_TakenBranchExit(
 			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
 		{
 			const EEBlockHeader* const blk = ctx->curBlock;
-			cpuRegs.pc = blk->start_pc + ((op->meta + 2u) << 2);
-			*ctx->cpuBlockCycles += static_cast<u32>(blk->not_taken_total) * ctx->eighths;
+			const u32 tar = ctx->branchTarget;
+			if (g_deferred.block) [[likely]]
+			{
+				*ctx->cpuBlockCycles += static_cast<u32>(blk->taken_total) * ctx->eighths;
+				g_deferred.block = nullptr;
+			}
+			else
+			{
+				IntIssueEndPathForTarget(tar);
+			}
+			cpuRegs.pc = blk->fallthrough_pc;
+			*ctx->lastBranchToPtr = ctx->lastBranchTo;
+			IntFinishTakenBranch(tar);
+			ctx->lastBranchTo = tar;
+			EE_STOP();
+		}
+
+		EE_TAPE_COLD static EE_RET_TYPE Slow_TakenEventExit(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		{
+			cpuRegs.pc = ctx->branchTarget;
 			g_deferred.block = nullptr;
+			*ctx->lastBranchToPtr = ctx->lastBranchTo;
 			intEventTest();
+			EE_STOP();
+		}
+
+		static EE_RET_TYPE Op_LikelyNotTaken(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		{
+			EEBlockHeader* const blk = ctx->curBlock;
+			*ctx->cpuBlockCycles += static_cast<u32>(blk->not_taken_total) * ctx->eighths;
+			if (static_cast<s64>(cpuRegs.cycle - cpuRegs.nextEventCycle) >= 0) [[unlikely]]
+				EE_TAIL(Slow_LikelyNotTakenEvent);
+			const u32 ft_pc = blk->fallthrough_pc;
+			if (IsChainable(blk->fallthrough_link, ft_pc, ctx)) [[likely]]
+				EE_CHAIN_TO(blk->fallthrough_link);
+			EEBlockHeader* const cand = &ctx->blockTable[GetCacheIndex(ft_pc)];
+			if (IsChainable(cand, ft_pc, ctx)) [[likely]]
+			{
+				blk->fallthrough_link = cand;
+				EE_CHAIN_TO(cand);
+			}
+			cpuRegs.pc = ft_pc;
+			g_deferred.block = nullptr;
 			EE_STOP();
 		}
 
@@ -440,6 +590,35 @@ namespace NoJITImprovements
 		{
 			if (gpr[op->rt].UD[0] != 0)
 				gpr[op->rd].UD[0] = gpr[op->rs].UD[0];
+			EE_NEXT();
+		}
+
+		// Hot COP0 / COP1 register transfers.
+		static EE_RET_TYPE Op_MTC1(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		{
+			fpuRegs.fpr[op->rd].SetWord(gpr[op->rt].UL[0]);
+			EE_NEXT();
+		}
+
+		static EE_RET_TYPE Op_MFC1(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		{
+			gpr[op->rd].SD[0] = static_cast<s32>(fpuRegs.fpr[op->rs].Word());
+			EE_NEXT();
+		}
+
+		static EE_RET_TYPE Op_MFC0_Status(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		{
+			gpr[op->rd].SD[0] = static_cast<s32>(cpuRegs.CP0.r[12] & 0xF0C79C1Fu);
+			EE_NEXT();
+		}
+
+		static EE_RET_TYPE Op_MFC0_Simple(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		{
+			gpr[op->rd].SD[0] = static_cast<s32>(cpuRegs.CP0.r[op->rs]);
 			EE_NEXT();
 		}
 
@@ -647,6 +826,112 @@ namespace NoJITImprovements
 			EE_NEXT();
 		}
 
+		// Fused contiguous load/store pair handlers (1 VTLB lookup, pre-store SMC guard).
+		static EE_RET_TYPE Op_SQ2(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		{
+			const u32 addr = (gpr[op->rs].UL[0] + op->imm) & ~0xFu;
+			if ((addr & 0xFFFu) > 0xFE0u) [[unlikely]]
+				EE_TAIL(Slow_PairFallback);
+			const uptr p = vmap[addr >> 12].raw() + addr;
+			if (static_cast<sptr>(p) < 0) [[unlikely]]
+				EE_TAIL(Slow_PairFallback);
+			const uptr off = p - ctx->eeMemBase;
+			if (off < kTrackedRamBytes) [[likely]]
+			{
+				const u32 page = static_cast<u32>(off >> 12);
+				if ((ctx->codePageBits[page >> 6] & (1ULL << (page & 63))) != 0) [[unlikely]]
+					EE_TAIL(Slow_PairFallback);
+			}
+			r128_store(reinterpret_cast<void*>(p), r128_load(&gpr[op->rt].UQ));
+			r128_store(reinterpret_cast<void*>(p + 16), r128_load(&gpr[op->rd].UQ));
+			EE_NEXT();
+		}
+
+		static EE_RET_TYPE Op_LQ2(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		{
+			const u32 addr = (gpr[op->rs].UL[0] + op->imm) & ~0xFu;
+			if ((addr & 0xFFFu) > 0xFE0u) [[unlikely]]
+				EE_TAIL(Slow_PairFallback);
+			const uptr p = vmap[addr >> 12].raw() + addr;
+			if (static_cast<sptr>(p) < 0) [[unlikely]]
+				EE_TAIL(Slow_PairFallback);
+			r128_store(&gpr[op->rd].UQ, r128_load(reinterpret_cast<const void*>(p)));
+			r128_store(&gpr[op->rt].UQ, r128_load(reinterpret_cast<const void*>(p + 16)));
+			EE_NEXT();
+		}
+
+		static EE_RET_TYPE Op_SD2(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		{
+			const u32 addr = gpr[op->rs].UL[0] + op->imm;
+			if ((addr & 7u) != 0 || (addr & 0xFFFu) > 0xFF0u) [[unlikely]]
+				EE_TAIL(Slow_PairFallback);
+			const uptr p = vmap[addr >> 12].raw() + addr;
+			if (static_cast<sptr>(p) < 0) [[unlikely]]
+				EE_TAIL(Slow_PairFallback);
+			const uptr off = p - ctx->eeMemBase;
+			if (off < kTrackedRamBytes) [[likely]]
+			{
+				const u32 page = static_cast<u32>(off >> 12);
+				if ((ctx->codePageBits[page >> 6] & (1ULL << (page & 63))) != 0) [[unlikely]]
+					EE_TAIL(Slow_PairFallback);
+			}
+			*reinterpret_cast<u64*>(p) = gpr[op->rt].UD[0];
+			*reinterpret_cast<u64*>(p + 8) = gpr[op->rd].UD[0];
+			EE_NEXT();
+		}
+
+		static EE_RET_TYPE Op_LD2(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		{
+			const u32 addr = gpr[op->rs].UL[0] + op->imm;
+			if ((addr & 7u) != 0 || (addr & 0xFFFu) > 0xFF0u) [[unlikely]]
+				EE_TAIL(Slow_PairFallback);
+			const uptr p = vmap[addr >> 12].raw() + addr;
+			if (static_cast<sptr>(p) < 0) [[unlikely]]
+				EE_TAIL(Slow_PairFallback);
+			gpr[op->rd].UD[0] = *reinterpret_cast<const u64*>(p);
+			gpr[op->rt].UD[0] = *reinterpret_cast<const u64*>(p + 8);
+			EE_NEXT();
+		}
+
+		static EE_RET_TYPE Op_SWC1_2(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		{
+			const u32 addr = gpr[op->rs].UL[0] + op->imm;
+			if ((addr & 3u) != 0 || (addr & 0xFFFu) > 0xFF8u) [[unlikely]]
+				EE_TAIL(Slow_PairFallback);
+			const uptr p = vmap[addr >> 12].raw() + addr;
+			if (static_cast<sptr>(p) < 0) [[unlikely]]
+				EE_TAIL(Slow_PairFallback);
+			const uptr off = p - ctx->eeMemBase;
+			if (off < kTrackedRamBytes) [[likely]]
+			{
+				const u32 page = static_cast<u32>(off >> 12);
+				if ((ctx->codePageBits[page >> 6] & (1ULL << (page & 63))) != 0) [[unlikely]]
+					EE_TAIL(Slow_PairFallback);
+			}
+			*reinterpret_cast<u32*>(p) = fpuRegs.fpr[op->rt].Word();
+			*reinterpret_cast<u32*>(p + 4) = fpuRegs.fpr[op->rd].Word();
+			EE_NEXT();
+		}
+
+		static EE_RET_TYPE Op_LWC1_2(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		{
+			const u32 addr = gpr[op->rs].UL[0] + op->imm;
+			if ((addr & 3u) != 0 || (addr & 0xFFFu) > 0xFF8u) [[unlikely]]
+				EE_TAIL(Slow_PairFallback);
+			const uptr p = vmap[addr >> 12].raw() + addr;
+			if (static_cast<sptr>(p) < 0) [[unlikely]]
+				EE_TAIL(Slow_PairFallback);
+			fpuRegs.fpr[op->rd].SetWord(*reinterpret_cast<const u32*>(p));
+			fpuRegs.fpr[op->rt].SetWord(*reinterpret_cast<const u32*>(p + 4));
+			EE_NEXT();
+		}
+
 		// Hot branch / jump handlers (used when BLOCK_FLAG_HAS_CACHED_DELAY is set).
 		static EE_RET_TYPE Op_BEQ(
 			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
@@ -658,7 +943,10 @@ namespace NoJITImprovements
 				ctx->branchTarget = op->imm;
 				EE_NEXT();
 			}
-			EE_TAIL(Slow_BeqBneNotTaken);
+			if (static_cast<s64>(cpuRegs.cycle - cpuRegs.nextEventCycle) >= 0) [[unlikely]]
+				EE_TAIL(Slow_BeqBneNotTaken);
+			ctx->branchTaken = 0;
+			EE_NEXT();
 		}
 
 		static EE_RET_TYPE Op_BNE(
@@ -671,7 +959,10 @@ namespace NoJITImprovements
 				ctx->branchTarget = op->imm;
 				EE_NEXT();
 			}
-			EE_TAIL(Slow_BeqBneNotTaken);
+			if (static_cast<s64>(cpuRegs.cycle - cpuRegs.nextEventCycle) >= 0) [[unlikely]]
+				EE_TAIL(Slow_BeqBneNotTaken);
+			ctx->branchTaken = 0;
+			EE_NEXT();
 		}
 
 		static EE_RET_TYPE Op_BLEZ(
@@ -782,7 +1073,7 @@ namespace NoJITImprovements
 				ctx->branchTarget = op->imm;
 				EE_NEXT();
 			}
-			EE_TAIL(Slow_LikelyNotTaken);
+			EE_TAIL(Op_LikelyNotTaken);
 		}
 
 		static EE_RET_TYPE Op_BNEL(
@@ -795,7 +1086,7 @@ namespace NoJITImprovements
 				ctx->branchTarget = op->imm;
 				EE_NEXT();
 			}
-			EE_TAIL(Slow_LikelyNotTaken);
+			EE_TAIL(Op_LikelyNotTaken);
 		}
 
 		static EE_RET_TYPE Op_BLEZL(
@@ -808,7 +1099,7 @@ namespace NoJITImprovements
 				ctx->branchTarget = op->imm;
 				EE_NEXT();
 			}
-			EE_TAIL(Slow_LikelyNotTaken);
+			EE_TAIL(Op_LikelyNotTaken);
 		}
 
 		static EE_RET_TYPE Op_BGTZL(
@@ -821,7 +1112,7 @@ namespace NoJITImprovements
 				ctx->branchTarget = op->imm;
 				EE_NEXT();
 			}
-			EE_TAIL(Slow_LikelyNotTaken);
+			EE_TAIL(Op_LikelyNotTaken);
 		}
 
 		static EE_RET_TYPE Op_BLTZL(
@@ -834,7 +1125,7 @@ namespace NoJITImprovements
 				ctx->branchTarget = op->imm;
 				EE_NEXT();
 			}
-			EE_TAIL(Slow_LikelyNotTaken);
+			EE_TAIL(Op_LikelyNotTaken);
 		}
 
 		static EE_RET_TYPE Op_BGEZL(
@@ -847,7 +1138,7 @@ namespace NoJITImprovements
 				ctx->branchTarget = op->imm;
 				EE_NEXT();
 			}
-			EE_TAIL(Slow_LikelyNotTaken);
+			EE_TAIL(Op_LikelyNotTaken);
 		}
 
 		static EE_RET_TYPE Op_J(
@@ -892,7 +1183,7 @@ namespace NoJITImprovements
 			EE_NEXT();
 		}
 
-		// Cold fallbacks and block terminators.
+		// Cold fallbacks and hot chaining block terminators.
 		EE_TAPE_COLD static EE_RET_TYPE Op_Generic(
 			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
 		{
@@ -948,8 +1239,10 @@ namespace NoJITImprovements
 			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
 		{
 			SyncFaultState(ctx, op);
+			*ctx->lastBranchToPtr = ctx->lastBranchTo;
 			g_branch_handled = false;
 			g_ee_pool_fn[ctx->curBlock->pool_offset + op->meta]();
+			ctx->lastBranchTo = *ctx->lastBranchToPtr;
 			if (g_branch_handled || !g_deferred.block)
 				EE_STOP();
 			ctx->branchTaken = 0;
@@ -960,8 +1253,10 @@ namespace NoJITImprovements
 			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
 		{
 			SyncFaultState(ctx, op);
+			*ctx->lastBranchToPtr = ctx->lastBranchTo;
 			g_branch_handled = false;
 			g_ee_pool_fn[ctx->curBlock->pool_offset + op->meta]();
+			ctx->lastBranchTo = *ctx->lastBranchToPtr;
 			if (g_branch_handled || !g_deferred.block)
 				EE_STOP();
 			IntMaterializeIssue();
@@ -971,9 +1266,18 @@ namespace NoJITImprovements
 		static EE_RET_TYPE Op_Term_EndNone(
 			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
 		{
-			const EEBlockHeader* const blk = ctx->curBlock;
-			cpuRegs.pc = blk->start_pc + (static_cast<u32>(blk->instruction_count) << 2);
+			EEBlockHeader* const blk = ctx->curBlock;
 			*ctx->cpuBlockCycles += static_cast<u32>(blk->end_none_total) * ctx->eighths;
+			const u32 ft_pc = blk->fallthrough_pc;
+			if (IsChainable(blk->fallthrough_link, ft_pc, ctx)) [[likely]]
+				EE_CHAIN_TO(blk->fallthrough_link);
+			EEBlockHeader* const cand = &ctx->blockTable[GetCacheIndex(ft_pc)];
+			if (IsChainable(cand, ft_pc, ctx)) [[likely]]
+			{
+				blk->fallthrough_link = cand;
+				EE_CHAIN_TO(cand);
+			}
+			cpuRegs.pc = ft_pc;
 			g_deferred.block = nullptr;
 			EE_STOP();
 		}
@@ -981,32 +1285,58 @@ namespace NoJITImprovements
 		static EE_RET_TYPE Op_Term_BranchExit(
 			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
 		{
+			EEBlockHeader* const blk = ctx->curBlock;
 			if (ctx->branchTaken)
 			{
 				if (cpuRegs.branch == 0) [[unlikely]]
 					EE_STOP();
-				const EEBlockHeader* const blk = ctx->curBlock;
 				const u32 tar = ctx->branchTarget;
-				if (g_deferred.block) [[likely]]
+				if (!g_deferred.block || !ctx->fastCycleScale) [[unlikely]]
+					EE_TAIL(Slow_TakenBranchExit);
+				if ((blk->flags & BLOCK_FLAG_MAY_WAITLOOP) != 0 && ctx->waitLoopEnabled &&
+					tar == ctx->lastBranchTo) [[unlikely]]
+					EE_TAIL(Slow_TakenBranchExit);
+
+				ctx->lastBranchTo = tar;
+				cpuRegs.branch = 0;
+				const u32 bc = *ctx->cpuBlockCycles + static_cast<u32>(blk->taken_total) * ctx->eighths;
+				const u32 sc = bc >> 3;
+				cpuRegs.cycle += (sc < 1u) ? 1u : sc;
+				*ctx->cpuBlockCycles = bc & 7u;
+
+				if (static_cast<s64>(cpuRegs.cycle - cpuRegs.nextEventCycle) >= 0) [[unlikely]]
+					EE_TAIL(Slow_TakenEventExit);
+
+				if (blk->taken_pc == tar && IsChainable(blk->taken_link, tar, ctx)) [[likely]]
+					EE_CHAIN_TO(blk->taken_link);
+
+				EEBlockHeader* const cand = &ctx->blockTable[GetCacheIndex(tar)];
+				if (IsChainable(cand, tar, ctx)) [[likely]]
 				{
-					*ctx->cpuBlockCycles += static_cast<u32>(blk->taken_total) * ctx->eighths;
-					g_deferred.block = nullptr;
+					blk->taken_link = cand;
+					blk->taken_pc = tar;
+					EE_CHAIN_TO(cand);
 				}
-				else
-				{
-					IntIssueEndPathForTarget(tar);
-				}
-				cpuRegs.pc = blk->start_pc + ((static_cast<u32>(blk->instruction_count) + 1u) << 2);
-				IntFinishTakenBranch(tar);
+
+				cpuRegs.pc = tar;
+				g_deferred.block = nullptr;
 				EE_STOP();
 			}
-			if (g_deferred.block) [[likely]]
+
+			if (!g_deferred.block) [[unlikely]]
+				EE_STOP();
+			*ctx->cpuBlockCycles += static_cast<u32>(blk->not_taken_total) * ctx->eighths;
+			const u32 ft_pc = blk->fallthrough_pc;
+			if (IsChainable(blk->fallthrough_link, ft_pc, ctx)) [[likely]]
+				EE_CHAIN_TO(blk->fallthrough_link);
+			EEBlockHeader* const cand = &ctx->blockTable[GetCacheIndex(ft_pc)];
+			if (IsChainable(cand, ft_pc, ctx)) [[likely]]
 			{
-				const EEBlockHeader* const blk = ctx->curBlock;
-				cpuRegs.pc = blk->start_pc + ((static_cast<u32>(blk->instruction_count) + 1u) << 2);
-				*ctx->cpuBlockCycles += static_cast<u32>(blk->not_taken_total) * ctx->eighths;
-				g_deferred.block = nullptr;
+				blk->fallthrough_link = cand;
+				EE_CHAIN_TO(cand);
 			}
+			cpuRegs.pc = ft_pc;
+			g_deferred.block = nullptr;
 			EE_STOP();
 		}
 
@@ -1068,6 +1398,44 @@ namespace NoJITImprovements
 				case 0x0D: out.fn = rt ? Op_ORI : Op_NOP; out.rd = rt; out.rs = rs; out.imm = code & 0xFFFFu; return true;
 				case 0x0E: out.fn = rt ? Op_XORI : Op_NOP; out.rd = rt; out.rs = rs; out.imm = code & 0xFFFFu; return true;
 				case 0x0F: out.fn = rt ? Op_LUI : Op_NOP; out.rd = rt; out.imm = code << 16; return true;
+				case 0x10: // COP0
+				{
+					if (rs == 0 && (code & 0x7FFu) == 0)
+					{
+						if (rd == 12)
+						{
+							out.fn = rt ? Op_MFC0_Status : Op_NOP;
+							out.rd = rt;
+							return true;
+						}
+						if (rd != 9 && rd != 24 && rd != 25)
+						{
+							out.fn = rt ? Op_MFC0_Simple : Op_NOP;
+							out.rd = rt;
+							out.rs = rd;
+							return true;
+						}
+					}
+					break;
+				}
+				case 0x11: // COP1
+				{
+					if (rs == 0)
+					{
+						out.fn = rt ? Op_MFC1 : Op_NOP;
+						out.rd = rt;
+						out.rs = rd;
+						return true;
+					}
+					if (rs == 4)
+					{
+						out.fn = Op_MTC1;
+						out.rd = rd;
+						out.rt = rt;
+						return true;
+					}
+					break;
+				}
 				case 0x19: out.fn = rt ? Op_DADDIU : Op_NOP; out.rd = rt; out.rs = rs; out.imm = sext16; return true;
 				case 0x1E: out.fn = rt ? Op_LQ<true> : Op_LQ<false>; out.rd = rt; out.rs = rs; out.imm = sext16; return true;
 				case 0x1F: out.fn = Op_SQ; out.rs = rs; out.rt = rt; out.imm = sext16; return true;
@@ -1092,11 +1460,92 @@ namespace NoJITImprovements
 			return false;
 		}
 
+		static bool TryFusePair(EeTapeOp& out, u32 code1, u32 code2, u8 meta)
+		{
+			const u32 op1 = code1 >> 26;
+			const u32 op2 = code2 >> 26;
+			const u8 rs1 = static_cast<u8>((code1 >> 21) & 0x1Fu);
+			const u8 rs2 = static_cast<u8>((code2 >> 21) & 0x1Fu);
+			const u8 rt1 = static_cast<u8>((code1 >> 16) & 0x1Fu);
+			const u8 rt2 = static_cast<u8>((code2 >> 16) & 0x1Fu);
+
+			// LUI rt, hi + ORI/ADDIU rt, rt, lo -> single Op_LUI with combined imm32.
+			if (op1 == 0x0Fu && rt1 != 0 && rs2 == rt1 && rt2 == rt1)
+			{
+				if (op2 == 0x0Du)
+				{
+					out = EeTapeOp{Op_LUI, rt1, 0, 0, meta, (code1 << 16) | (code2 & 0xFFFFu)};
+					return true;
+				}
+				if (op2 == 0x09u)
+				{
+					const u32 imm32 = (code1 << 16) + static_cast<u32>(static_cast<s32>(static_cast<s16>(code2)));
+					out = EeTapeOp{Op_LUI, rt1, 0, 0, meta, imm32};
+					return true;
+				}
+			}
+
+			if (op1 != op2 || rs1 != rs2)
+				return false;
+
+			const s32 imm1 = static_cast<s32>(static_cast<s16>(code1));
+			const s32 imm2 = static_cast<s32>(static_cast<s16>(code2));
+			switch (op1)
+			{
+				case 0x1Fu: // SQ + SQ (+16)
+					if (imm2 == imm1 + 16)
+					{
+						out = EeTapeOp{Op_SQ2, rt2, rs1, rt1, meta, static_cast<u32>(imm1)};
+						return true;
+					}
+					break;
+				case 0x1Eu: // LQ + LQ (+16)
+					if (imm2 == imm1 + 16 && rt1 != 0 && rt2 != 0 && rt1 != rs1)
+					{
+						out = EeTapeOp{Op_LQ2, rt1, rs1, rt2, meta, static_cast<u32>(imm1)};
+						return true;
+					}
+					break;
+				case 0x3Fu: // SD + SD (+8)
+					if (imm2 == imm1 + 8)
+					{
+						out = EeTapeOp{Op_SD2, rt2, rs1, rt1, meta, static_cast<u32>(imm1)};
+						return true;
+					}
+					break;
+				case 0x37u: // LD + LD (+8)
+					if (imm2 == imm1 + 8 && rt1 != 0 && rt2 != 0 && rt1 != rs1)
+					{
+						out = EeTapeOp{Op_LD2, rt1, rs1, rt2, meta, static_cast<u32>(imm1)};
+						return true;
+					}
+					break;
+				case 0x39u: // SWC1 + SWC1 (+4)
+					if (imm2 == imm1 + 4)
+					{
+						out = EeTapeOp{Op_SWC1_2, rt2, rs1, rt1, meta, static_cast<u32>(imm1)};
+						return true;
+					}
+					break;
+				case 0x31u: // LWC1 + LWC1 (+4)
+					if (imm2 == imm1 + 4)
+					{
+						out = EeTapeOp{Op_LWC1_2, rt1, rs1, rt2, meta, static_cast<u32>(imm1)};
+						return true;
+					}
+					break;
+				default:
+					break;
+			}
+			return false;
+		}
+
 		// Pre-decode a branch with a cached delay slot; returns true if specialized.
-		static bool DecodeBranchOp(EeTapeOp& out, u32 code, u32 branch_pc, u8 meta)
+		static bool DecodeBranchOp(EeTapeOp& out, u32 code, u32 branch_pc, u8 meta, u32& out_static_target)
 		{
 			out = {};
 			out.meta = meta;
+			out_static_target = 0;
 			const u32 opcode = code >> 26;
 			const u8 rs = static_cast<u8>((code >> 21) & 0x1Fu);
 			const u8 rt = static_cast<u8>((code >> 16) & 0x1Fu);
@@ -1131,33 +1580,34 @@ namespace NoJITImprovements
 					out.imm = rel_target;
 					switch (rt)
 					{
-						case 0x00: out.fn = Op_BLTZ; return true;
-						case 0x01: out.fn = Op_BGEZ; return true;
-						case 0x02: out.fn = Op_BLTZL; return true;
-						case 0x03: out.fn = Op_BGEZL; return true;
-						case 0x10: out.fn = Op_BLTZAL; return true;
-						case 0x11: out.fn = Op_BGEZAL; return true;
+						case 0x00: out.fn = Op_BLTZ; out_static_target = rel_target; return true;
+						case 0x01: out.fn = Op_BGEZ; out_static_target = rel_target; return true;
+						case 0x02: out.fn = Op_BLTZL; out_static_target = rel_target; return true;
+						case 0x03: out.fn = Op_BGEZL; out_static_target = rel_target; return true;
+						case 0x10: out.fn = Op_BLTZAL; out_static_target = rel_target; return true;
+						case 0x11: out.fn = Op_BGEZAL; out_static_target = rel_target; return true;
 						default: break;
 					}
 					break;
 				}
-				case 0x02: out.fn = Op_J; out.imm = jump_target; return true;
+				case 0x02: out.fn = Op_J; out.imm = jump_target; out_static_target = jump_target; return true;
 				case 0x03:
 					if (!EmuConfig.Gamefixes.GoemonTlbHack || jump_target != 0x3563b8u)
 					{
 						out.fn = Op_JAL;
 						out.imm = jump_target;
+						out_static_target = jump_target;
 						return true;
 					}
 					break;
-				case 0x04: out.fn = Op_BEQ; out.rs = rs; out.rt = rt; out.imm = rel_target; return true;
-				case 0x05: out.fn = Op_BNE; out.rs = rs; out.rt = rt; out.imm = rel_target; return true;
-				case 0x06: out.fn = Op_BLEZ; out.rs = rs; out.imm = rel_target; return true;
-				case 0x07: out.fn = Op_BGTZ; out.rs = rs; out.imm = rel_target; return true;
-				case 0x14: out.fn = Op_BEQL; out.rs = rs; out.rt = rt; out.imm = rel_target; return true;
-				case 0x15: out.fn = Op_BNEL; out.rs = rs; out.rt = rt; out.imm = rel_target; return true;
-				case 0x16: out.fn = Op_BLEZL; out.rs = rs; out.imm = rel_target; return true;
-				case 0x17: out.fn = Op_BGTZL; out.rs = rs; out.imm = rel_target; return true;
+				case 0x04: out.fn = Op_BEQ; out.rs = rs; out.rt = rt; out.imm = rel_target; out_static_target = rel_target; return true;
+				case 0x05: out.fn = Op_BNE; out.rs = rs; out.rt = rt; out.imm = rel_target; out_static_target = rel_target; return true;
+				case 0x06: out.fn = Op_BLEZ; out.rs = rs; out.imm = rel_target; out_static_target = rel_target; return true;
+				case 0x07: out.fn = Op_BGTZ; out.rs = rs; out.imm = rel_target; out_static_target = rel_target; return true;
+				case 0x14: out.fn = Op_BEQL; out.rs = rs; out.rt = rt; out.imm = rel_target; out_static_target = rel_target; return true;
+				case 0x15: out.fn = Op_BNEL; out.rs = rs; out.rt = rt; out.imm = rel_target; out_static_target = rel_target; return true;
+				case 0x16: out.fn = Op_BLEZL; out.rs = rs; out.imm = rel_target; out_static_target = rel_target; return true;
+				case 0x17: out.fn = Op_BGTZL; out.rs = rs; out.imm = rel_target; out_static_target = rel_target; return true;
 				default: break;
 			}
 
@@ -1168,11 +1618,6 @@ namespace NoJITImprovements
 		static __fi bool IsMtc0Config(u32 code)
 		{
 			return (code >> 26) == 0x10u && ((code >> 21) & 0x1Fu) == 0x04u && ((code >> 11) & 0x1Fu) == 16u;
-		}
-
-		static __fi u32 GetCacheIndex(u32 pc)
-		{
-			return ((pc >> 2) ^ (pc >> 18)) & (BLOCK_CACHE_SIZE - 1);
 		}
 
 		static bool BuildBlock(EEBlockHeader& hdr, u32 pc)
@@ -1243,22 +1688,47 @@ namespace NoJITImprovements
 			}
 
 			const u32 body_end = last_is_branch ? (count - 1u) : count;
-			for (u32 i = 0; i < body_end; ++i)
+			u32 tape_len = 0;
+			for (u32 i = 0; i < body_end;)
 			{
-				const bool specialized = DecodeBodyOp(dst_tape[i], dst_code[i], static_cast<u8>(i));
+				EeTapeOp op{};
+				if (i + 1u < body_end && TryFusePair(op, dst_code[i], dst_code[i + 1u], static_cast<u8>(i)))
+				{
+					dst_tape[tape_len++] = op;
 #ifdef PCSX2_RECOMPILER_TESTS
-				if (specialized)
 					++s_tape_specialized_ops;
-#else
-				(void)specialized;
+					++s_tape_fused_ops;
 #endif
+					i += 2u;
+					continue;
+				}
+				const bool specialized = DecodeBodyOp(op, dst_code[i], static_cast<u8>(i));
+				if (op.fn == Op_NOP)
+				{
+#ifdef PCSX2_RECOMPILER_TESTS
+					++s_tape_specialized_ops;
+					++s_tape_fused_ops;
+#endif
+				}
+				else
+				{
+					dst_tape[tape_len++] = op;
+#ifdef PCSX2_RECOMPILER_TESTS
+					if (specialized)
+						++s_tape_specialized_ops;
+#else
+					(void)specialized;
+#endif
+				}
+				++i;
 			}
 
 			const bool hit_page_edge = (count == words_to_page_edge);
 			u8 flags = 0;
 			u16 taken_total = 0;
 			u16 not_taken_total = 0;
-			u32 pool_used = count;
+			u32 taken_pc = 0;
+			u32 has_cached_delay = 0;
 
 			if (last_is_branch)
 			{
@@ -1284,21 +1754,37 @@ namespace NoJITImprovements
 						dst_code[count] = delay_code;
 						dst_fn[count] = R5900::GetInstruction(delay_code).interpret;
 						flags |= BLOCK_FLAG_HAS_CACHED_DELAY;
+						has_cached_delay = 1u;
 
 						const bool br_spec = DecodeBranchOp(
-							dst_tape[count - 1u], dst_code[count - 1u], branch_pc, static_cast<u8>(count - 1u));
-						const bool ds_spec = DecodeBodyOp(dst_tape[count], delay_code, static_cast<u8>(count));
+							dst_tape[tape_len++], dst_code[count - 1u], branch_pc,
+							static_cast<u8>(count - 1u), taken_pc);
+						EeTapeOp delay_op{};
+						const bool ds_spec = DecodeBodyOp(delay_op, delay_code, static_cast<u8>(count));
+						if (delay_op.fn == Op_NOP)
+						{
+#ifdef PCSX2_RECOMPILER_TESTS
+							++s_tape_specialized_ops;
+							++s_tape_fused_ops;
+#endif
+						}
+						else
+						{
+							dst_tape[tape_len++] = delay_op;
+#ifdef PCSX2_RECOMPILER_TESTS
+							if (ds_spec)
+								++s_tape_specialized_ops;
+#else
+							(void)ds_spec;
+#endif
+						}
 #ifdef PCSX2_RECOMPILER_TESTS
 						if (br_spec)
 							++s_tape_specialized_ops;
-						if (ds_spec)
-							++s_tape_specialized_ops;
 #else
 						(void)br_spec;
-						(void)ds_spec;
 #endif
-						dst_tape[count + 1u] = EeTapeOp{Op_Term_BranchExit};
-						pool_used = count + 2u;
+						dst_tape[tape_len++] = EeTapeOp{Op_Term_BranchExit};
 
 						const u32 with_delay =
 							total_cycles + R5900::Issue::Step(sim, delay_pc, delay_code);
@@ -1313,21 +1799,23 @@ namespace NoJITImprovements
 					}
 				}
 
-				if ((flags & BLOCK_FLAG_HAS_CACHED_DELAY) == 0)
-				{
-					dst_tape[count - 1u] = EeTapeOp{Op_BranchUncached, 0, 0, 0, static_cast<u8>(count - 1u), 0};
-					pool_used = count;
-				}
+				if (has_cached_delay == 0)
+					dst_tape[tape_len++] = EeTapeOp{Op_BranchUncached, 0, 0, 0, static_cast<u8>(count - 1u), 0};
 			}
 			else
 			{
-				dst_tape[count] = EeTapeOp{Op_Term_EndNone};
-				pool_used = count + 1u;
+				dst_tape[tape_len++] = EeTapeOp{Op_Term_EndNone};
 				if (last_ends_path || (hit_page_edge && !last_is_mtc0_config))
 					flags |= BLOCK_FLAG_ENDS_ISSUE_PATH;
 			}
 
+			const u32 pool_used = std::max(count + has_cached_delay, tape_len);
 			s_pool_cursor = pool_offset + pool_used;
+			const u32 fallthrough_pc = pc + ((count + has_cached_delay) << 2);
+			if (has_cached_delay != 0 &&
+				(phys_page == kRomPageSentinel || taken_pc == 0 || taken_pc == 0x81fc0u ||
+				 (fallthrough_pc - taken_pc) <= 4u || (taken_pc & 3u) != 0))
+				flags |= BLOCK_FLAG_MAY_WAITLOOP;
 
 			hdr.start_pc = pc;
 			hdr.phys_page = phys_page;
@@ -1341,8 +1829,8 @@ namespace NoJITImprovements
 			hdr.flags = flags;
 			hdr.taken_link = nullptr;
 			hdr.fallthrough_link = nullptr;
-			hdr.taken_pc = 0;
-			hdr.fallthrough_pc = 0;
+			hdr.taken_pc = taken_pc;
+			hdr.fallthrough_pc = fallthrough_pc;
 
 			if (phys_page != kRomPageSentinel)
 			{
@@ -1375,7 +1863,7 @@ namespace NoJITImprovements
 		}
 	}
 
-	const EEBlockHeader* LookupOrBuildEEBlock(u32 pc)
+	EEBlockHeader* LookupOrBuildEEBlock(u32 pc)
 	{
 		if (!IsCacheEnabled())
 			return nullptr;
@@ -1393,14 +1881,36 @@ namespace NoJITImprovements
 		return &hdr;
 	}
 
-	void ExecuteEEBlockTape(const EEBlockHeader& block, u32* cpu_block_cycles, u32 eighths)
+	u32 ExecuteEEBlockTape(
+		EEBlockHeader& block, u32* cpu_block_cycles, u32 eighths, u32* last_branch_to
+#ifdef PCSX2_RECOMPILER_TESTS
+		, u32 park_pc, u32 chain_budget
+#endif
+	)
 	{
 		EeExecCtx ctx{};
 		ctx.curBlock = &block;
 		ctx.eeMemBase = reinterpret_cast<uptr>(eeMem);
 		ctx.codePageBits = g_ee_code_page_bits;
 		ctx.cpuBlockCycles = cpu_block_cycles;
+		ctx.blockTable = s_ee_blocks.data();
+		ctx.pageGen = s_page_gen.data();
+		ctx.lastBranchToPtr = last_branch_to;
+		ctx.cacheGen = s_cache_gen;
 		ctx.eighths = eighths;
+		ctx.lastBranchTo = *last_branch_to;
+		ctx.fastCycleScale =
+			(EECycleRate::GetEffective() == 0
+#ifdef PCSX2_RECOMPILER_TESTS
+			 && R5900::Issue::g_testExtraPer1024 == 0
+#endif
+			 ) ? 1u : 0u;
+		ctx.waitLoopEnabled = (Cpu == &intCpu && EmuConfig.Speedhacks.WaitLoop) ? 1u : 0u;
+#ifdef PCSX2_RECOMPILER_TESTS
+		ctx.parkPc = park_pc;
+		ctx.chainBudget = chain_budget;
+		ctx.chainedBlocks = 0;
+#endif
 
 		const EeTapeOp* op = &g_ee_pool_tape[block.pool_offset];
 		GPR_reg* const gpr = cpuRegs.GPR.r;
@@ -1410,6 +1920,12 @@ namespace NoJITImprovements
 #else
 		while (op)
 			op = op->fn(op, gpr, vmap, &ctx);
+#endif
+		*last_branch_to = ctx.lastBranchTo;
+#ifdef PCSX2_RECOMPILER_TESTS
+		return 1u + ctx.chainedBlocks;
+#else
+		return 1u;
 #endif
 	}
 
@@ -1425,6 +1941,8 @@ namespace NoJITImprovements
 		g_active_block_invalidated = true;
 #ifdef PCSX2_RECOMPILER_TESTS
 		s_tape_specialized_ops = 0;
+		s_tape_chain_count = 0;
+		s_tape_fused_ops = 0;
 #endif
 	}
 
@@ -1524,12 +2042,12 @@ namespace NoJITImprovements
 
 	u64 GetTapeChainCountForTest()
 	{
-		return 0;
+		return s_tape_chain_count;
 	}
 
 	u64 GetTapeFusedOpCountForTest()
 	{
-		return 0;
+		return s_tape_fused_ops;
 	}
 #endif
 }

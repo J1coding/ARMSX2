@@ -107,6 +107,12 @@ static u32 intLastBranchTo;
 
 void intEventTest();
 
+static __fi void intBranchEventTest()
+{
+	if (static_cast<s64>(cpuRegs.cycle - cpuRegs.nextEventCycle) >= 0) [[unlikely]]
+		intEventTest();
+}
+
 // Charge raw block cycles for a syscall handler the interpreter
 // SKIPPED (FlushCache/iFlushCache under g_skip_flushcache_syscall), mirroring the
 // JIT's recSYSCALL `s_nBlockCycles += 5650`. cpuBlockCycles is the same 3-bit
@@ -362,7 +368,12 @@ static void execI()
 #endif
 }
 
-static void execEEBlock(const NoJITImprovements::EEBlockHeader& block)
+static u32 execEEBlock(
+	NoJITImprovements::EEBlockHeader& block
+#ifdef PCSX2_RECOMPILER_TESTS
+	, u32 park_pc = 0xFFFFFFFFu, u32 chain_budget = 0xFFFFFFFFu
+#endif
+)
 {
 	struct ScopedActiveBlock
 	{
@@ -391,8 +402,12 @@ static void execEEBlock(const NoJITImprovements::EEBlockHeader& block)
 		NoJITImprovements::g_deferred.count = 0;
 		NoJITImprovements::g_deferred.delay_ran = false;
 		NoJITImprovements::g_deferred.eighths = eighths;
-		NoJITImprovements::ExecuteEEBlockTape(block, &cpuBlockCycles, eighths);
-		return;
+		return NoJITImprovements::ExecuteEEBlockTape(
+			block, &cpuBlockCycles, eighths, &intLastBranchTo
+#ifdef PCSX2_RECOMPILER_TESTS
+			, park_pc, chain_budget
+#endif
+		);
 	}
 
 	u32 pc = start_pc;
@@ -411,11 +426,11 @@ static void execEEBlock(const NoJITImprovements::EEBlockHeader& block)
 		if (cpuRegs.pc != pc + 4 || NoJITImprovements::ConsumeActiveBlockInvalidated()) [[unlikely]]
 			break;
 	}
+	return 1u;
 }
 
 static __noinline void intCheckWaitLoop(u32 tar)
 {
-	intUpdateCPUCycles();
 	bool can_skip = true;
 	if (tar != 0x81fc0)
 	{
@@ -436,6 +451,7 @@ static __noinline void intCheckWaitLoop(u32 tar)
 
 	if (can_skip)
 	{
+		intUpdateCPUCycles();
 		if (static_cast<s64>(cpuRegs.nextEventCycle - cpuRegs.cycle) > 0)
 			cpuRegs.cycle = cpuRegs.nextEventCycle;
 		else
@@ -464,7 +480,7 @@ namespace NoJITImprovements
 		cpuRegs.pc = target;
 		cpuRegs.branch = 0;
 		intUpdateCPUCycles();
-		intEventTest();
+		intBranchEventTest();
 	}
 }
 
@@ -534,7 +550,7 @@ static void doBranch( u32 target )
 {
 	_doBranch_shared( target );
 	intUpdateCPUCycles();
-	intEventTest();
+	intBranchEventTest();
 }
 
 void intDoBranch(u32 target)
@@ -545,7 +561,7 @@ void intDoBranch(u32 target)
 	if( Cpu == &intCpu )
 	{
 		intUpdateCPUCycles();
-		intEventTest();
+		intBranchEventTest();
 	}
 }
 
@@ -599,7 +615,7 @@ void BEQ()  // Branch if Rs == Rt
 	if (cpuRegs.GPR.r[_Rs_].SD[0] == cpuRegs.GPR.r[_Rt_].SD[0])
 		doBranch(_BranchTarget_);
 	else
-		intEventTest();
+		intBranchEventTest();
 }
 
 void BNE()  // Branch if Rs != Rt
@@ -607,7 +623,7 @@ void BNE()  // Branch if Rs != Rt
 	if (cpuRegs.GPR.r[_Rs_].SD[0] != cpuRegs.GPR.r[_Rt_].SD[0])
 		doBranch(_BranchTarget_);
 	else
-		intEventTest();
+		intBranchEventTest();
 }
 
 /*********************************************************
@@ -681,7 +697,7 @@ void BEQL()    // Branch if Rs == Rt
 	{
 		cpuRegs.pc +=4;
 		intIssueLikelyNotTaken();
-		intEventTest();
+		intBranchEventTest();
 	}
 }
 
@@ -695,7 +711,7 @@ void BNEL()     // Branch if Rs != Rt
 	{
 		cpuRegs.pc +=4;
 		intIssueLikelyNotTaken();
-		intEventTest();
+		intBranchEventTest();
 	}
 }
 
@@ -709,7 +725,7 @@ void BLEZL()    // Branch if Rs <= 0
 	{
 		cpuRegs.pc +=4;
 		intIssueLikelyNotTaken();
-		intEventTest();
+		intBranchEventTest();
 	}
 }
 
@@ -723,7 +739,7 @@ void BGTZL()     // Branch if Rs >  0
 	{
 		cpuRegs.pc +=4;
 		intIssueLikelyNotTaken();
-		intEventTest();
+		intBranchEventTest();
 	}
 }
 
@@ -737,7 +753,7 @@ void BLTZL()     // Branch if Rs <  0
 	{
 		cpuRegs.pc +=4;
 		intIssueLikelyNotTaken();
-		intEventTest();
+		intBranchEventTest();
 	}
 }
 
@@ -751,7 +767,7 @@ void BGEZL()     // Branch if Rs >= 0
 	{
 		cpuRegs.pc +=4;
 		intIssueLikelyNotTaken();
-		intEventTest();
+		intBranchEventTest();
 	}
 }
 
@@ -766,7 +782,7 @@ void BLTZALL()   // Branch if Rs <  0 and link
 	{
 		cpuRegs.pc +=4;
 		intIssueLikelyNotTaken();
-		intEventTest();
+		intBranchEventTest();
 	}
 }
 
@@ -781,7 +797,7 @@ void BGEZALL()   // Branch if Rs >= 0 and link
 	{
 		cpuRegs.pc +=4;
 		intIssueLikelyNotTaken();
-		intEventTest();
+		intBranchEventTest();
 	}
 }
 
@@ -946,7 +962,7 @@ static void intExecute()
 		{
 			while (true)
 			{
-				if (const NoJITImprovements::EEBlockHeader* const block = NoJITImprovements::LookupOrBuildEEBlock(cpuRegs.pc))
+				if (NoJITImprovements::EEBlockHeader* const block = NoJITImprovements::LookupOrBuildEEBlock(cpuRegs.pc))
 					execEEBlock(*block);
 				else
 					execI();
@@ -977,11 +993,17 @@ u64 intEeExecuteCachedForTest(u32 park_pc, u32 max_iters)
 
 	while (cpuRegs.pc != park_pc && iters < max_iters)
 	{
-		if (const NoJITImprovements::EEBlockHeader* const block = NoJITImprovements::LookupOrBuildEEBlock(cpuRegs.pc))
-			execEEBlock(*block);
+		if (NoJITImprovements::EEBlockHeader* const block = NoJITImprovements::LookupOrBuildEEBlock(cpuRegs.pc))
+		{
+			const u32 budget = static_cast<u32>(max_iters - iters - 1);
+			const u32 blocks_run = execEEBlock(*block, park_pc, budget);
+			iters = iters + blocks_run;
+		}
 		else
+		{
 			execI();
-		iters = iters + 1;
+			iters = iters + 1;
+		}
 	}
 	return iters;
 }

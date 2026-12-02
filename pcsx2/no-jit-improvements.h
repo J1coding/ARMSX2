@@ -63,6 +63,7 @@ namespace NoJITImprovements
 		BLOCK_FLAG_IS_LIKELY_BRANCH = 1u << 1,
 		BLOCK_FLAG_HAS_CACHED_DELAY = 1u << 2,
 		BLOCK_FLAG_ENDS_ISSUE_PATH = 1u << 3,
+		BLOCK_FLAG_MAY_WAITLOOP = 1u << 4,
 	};
 
 	struct alignas(64) EEBlockHeader
@@ -79,8 +80,8 @@ namespace NoJITImprovements
 		u8 instruction_count = 0;
 		u8 flags = 0;
 		u16 pad = 0;
-		const EEBlockHeader* taken_link = nullptr;
-		const EEBlockHeader* fallthrough_link = nullptr;
+		EEBlockHeader* taken_link = nullptr;
+		EEBlockHeader* fallthrough_link = nullptr;
 		u32 taken_pc = 0;
 		u32 fallthrough_pc = 0;
 		u32 link_pad[2] = {};
@@ -89,14 +90,26 @@ namespace NoJITImprovements
 
 	struct EeExecCtx
 	{
-		const EEBlockHeader* curBlock = nullptr;
+		EEBlockHeader* curBlock = nullptr;
 		uptr eeMemBase = 0;
 		const u64* codePageBits = nullptr;
 		u32* cpuBlockCycles = nullptr;
+		EEBlockHeader* blockTable = nullptr;
+		const u32* pageGen = nullptr;
+		u32* lastBranchToPtr = nullptr;
+		u32 cacheGen = 0;
 		u32 eighths = 0;
 		u32 branchTarget = 0;
+		u32 lastBranchTo = 0;
 		u8 branchTaken = 0;
-		u8 pad[3] = {};
+		u8 fastCycleScale = 0;
+		u8 waitLoopEnabled = 0;
+		u8 pad = 0;
+#ifdef PCSX2_RECOMPILER_TESTS
+		u32 parkPc = 0xFFFFFFFFu;
+		u32 chainBudget = 0xFFFFFFFFu;
+		u32 chainedBlocks = 0;
+#endif
 	};
 
 	struct DeferredIssue
@@ -116,8 +129,13 @@ namespace NoJITImprovements
 	extern DeferredIssue g_deferred;
 	extern bool g_branch_handled;
 
-	const EEBlockHeader* LookupOrBuildEEBlock(u32 pc);
-	void ExecuteEEBlockTape(const EEBlockHeader& block, u32* cpu_block_cycles, u32 eighths);
+	EEBlockHeader* LookupOrBuildEEBlock(u32 pc);
+	u32 ExecuteEEBlockTape(
+		EEBlockHeader& block, u32* cpu_block_cycles, u32 eighths, u32* last_branch_to
+#ifdef PCSX2_RECOMPILER_TESTS
+		, u32 park_pc = 0xFFFFFFFFu, u32 chain_budget = 0xFFFFFFFFu
+#endif
+	);
 	void ResetEEBlockCache();
 	void InvalidateEEBlockCache(u32 address, u32 size_in_words);
 	void OnCodePageWritten(u32 phys_page);
