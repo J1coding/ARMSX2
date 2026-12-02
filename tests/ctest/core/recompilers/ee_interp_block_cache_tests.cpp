@@ -67,6 +67,11 @@ s16 Off(u32 from, u32 to)
 	return static_cast<s16>(static_cast<s32>(to) - static_cast<s32>(from) - 1);
 }
 
+constexpr u32 BC1FL(s16 off)
+{
+	return (0x11u << 26) | (0x08u << 21) | (0x02u << 16) | static_cast<u16>(off);
+}
+
 struct ScopedInterpCacheEnv
 {
 	bool enable_ee;
@@ -1100,4 +1105,753 @@ TEST(EeInterpBlockCache, VtlbFastpathHandlerAndTlbMissSlowpath)
 		EXPECT_EQ(cpuRegs.CP0.n.EPC, kProgPc);
 		EXPECT_NE(cpuRegs.CP0.n.Status.val & 0x2u, 0u);
 	}
+}
+
+TEST(EeInterpBlockCache, TapeAluImmAndShiftSemanticsExact)
+{
+	const ScopedInterpCacheEnv env;
+	const std::vector<MemWindow> mem_win = {{kScratch, std::vector<u8>(0x200)}};
+
+	std::vector<u32> prog;
+	s16 slot = 0;
+	auto record = [&](u32 r) {
+		prog.push_back(SD(r, slot, reg::a0));
+		slot += 8;
+	};
+
+	// 21 ALU/immediate ops: 32-bit sign-ext vs 64-bit, SLTIU negative imm16,
+	// MOVZ/MOVN high-32-nonzero/low-32-zero, and $zero write suppression.
+	prog.push_back(MFC0(reg::t0, kCp0Count));
+	prog.push_back(LUI(reg::a0, kScratch >> 16));
+
+	prog.push_back(ADDIU(reg::v0, reg::t2, 1));
+	record(reg::v0);
+	prog.push_back(ADDIU(reg::zero, reg::t2, 1));
+
+	prog.push_back(DADDIU(reg::v1, reg::t2, 1));
+	record(reg::v1);
+	prog.push_back(DADDIU(reg::a1, reg::s0, -1));
+	record(reg::a1);
+	prog.push_back(DADDIU(reg::zero, reg::s0, -1));
+
+	prog.push_back(ORI(reg::a2, reg::s0, 0xA55Au));
+	record(reg::a2);
+	prog.push_back(ORI(reg::zero, reg::s0, 0xFFFFu));
+
+	prog.push_back(XORI(reg::a3, reg::s1, 0xFFFFu));
+	record(reg::a3);
+
+	prog.push_back(ANDI(reg::t3, reg::s1, 0xFF0Fu));
+	record(reg::t3);
+
+	prog.push_back(LUI(reg::t4, 0x8001u));
+	record(reg::t4);
+	prog.push_back(LUI(reg::t5, 0x7FFFu));
+	record(reg::t5);
+	prog.push_back(LUI(reg::zero, 0xBEEFu));
+
+	prog.push_back(SLTI(reg::t6, reg::s2, -1));
+	record(reg::t6);
+	prog.push_back(SLTI(reg::t7, reg::s3, -1));
+	record(reg::t7);
+	prog.push_back(SLTI(reg::t8, reg::s0, 1));
+	record(reg::t8);
+
+	prog.push_back(SLTIU(reg::t9, reg::s3, -1));
+	record(reg::t9);
+	prog.push_back(SLTIU(reg::v0, reg::s2, -1));
+	record(reg::v0);
+	prog.push_back(SLTIU(reg::v1, reg::t1, -1));
+	record(reg::v1);
+	prog.push_back(SLTIU(reg::zero, reg::t1, -1));
+
+	prog.push_back(ADDU(reg::v0, reg::t2, reg::a1));
+	record(reg::v0);
+	prog.push_back(ADDU(reg::zero, reg::t2, reg::a1));
+
+	prog.push_back(SUBU(reg::v1, reg::zero, reg::t2));
+	record(reg::v1);
+	prog.push_back(SUBU(reg::t3, reg::s0, reg::a1));
+	record(reg::t3);
+
+	prog.push_back(DADDU(reg::t4, reg::t2, reg::t2));
+	record(reg::t4);
+	prog.push_back(DADDU(reg::zero, reg::t2, reg::t2));
+
+	prog.push_back(DSUBU(reg::t5, reg::s0, reg::t2));
+	record(reg::t5);
+
+	prog.push_back(AND(reg::t6, reg::s1, reg::s3));
+	record(reg::t6);
+	prog.push_back(OR(reg::t7, reg::s0, reg::t2));
+	record(reg::t7);
+	prog.push_back(XOR(reg::t8, reg::s1, reg::s2));
+	record(reg::t8);
+	prog.push_back(NOR(reg::t9, reg::s0, reg::t2));
+	record(reg::t9);
+
+	prog.push_back(SLT(reg::v0, reg::s2, reg::s0));
+	record(reg::v0);
+	prog.push_back(SLT(reg::v1, reg::s0, reg::s2));
+	record(reg::v1);
+	prog.push_back(SLTU(reg::t3, reg::s0, reg::s2));
+	record(reg::t3);
+	prog.push_back(SLTU(reg::t4, reg::s2, reg::s0));
+	record(reg::t4);
+
+	prog.push_back(MOVZ(reg::s4, reg::s1, reg::s0));
+	record(reg::s4);
+	prog.push_back(MOVZ(reg::s5, reg::s1, reg::zero));
+	record(reg::s5);
+	prog.push_back(MOVZ(reg::zero, reg::s1, reg::zero));
+
+	prog.push_back(MOVN(reg::s6, reg::s1, reg::s0));
+	record(reg::s6);
+	prog.push_back(MOVN(reg::s7, reg::s1, reg::zero));
+	record(reg::s7);
+	prog.push_back(MOVN(reg::zero, reg::s1, reg::s0));
+	prog.push_back(NOP);
+
+	// 15 shift ops: 32-bit sign-ext, 64-bit, DS*32 at sa=0 and sa=31, variable masking.
+	prog.push_back(SLL(reg::v0, reg::k0, 1));
+	record(reg::v0);
+	prog.push_back(SLL(reg::v1, reg::k0, 0));
+	record(reg::v1);
+	prog.push_back(SLL(reg::zero, reg::k0, 1));
+
+	prog.push_back(SRL(reg::v0, reg::k0, 1));
+	record(reg::v0);
+	prog.push_back(SRL(reg::v1, reg::k0, 0));
+	record(reg::v1);
+
+	prog.push_back(SRA(reg::v0, reg::k0, 4));
+	record(reg::v0);
+	prog.push_back(SRA(reg::v1, reg::s1, 1));
+	record(reg::v1);
+
+	prog.push_back(SLLV(reg::v0, reg::k0, reg::k1));
+	record(reg::v0);
+	prog.push_back(SLLV(reg::zero, reg::k0, reg::k1));
+	prog.push_back(SRLV(reg::v0, reg::k0, reg::k1));
+	record(reg::v0);
+	prog.push_back(SRLV(reg::v1, reg::s1, reg::gp));
+	record(reg::v1);
+	prog.push_back(SRAV(reg::v0, reg::k0, reg::k1));
+	record(reg::v0);
+	prog.push_back(SRAV(reg::v1, reg::k0, reg::gp));
+	record(reg::v1);
+
+	prog.push_back(DSLL(reg::v0, reg::k0, 1));
+	record(reg::v0);
+	prog.push_back(DSLL(reg::v1, reg::s1, 17));
+	record(reg::v1);
+	prog.push_back(DSRL(reg::v0, reg::sp, 1));
+	record(reg::v0);
+	prog.push_back(DSRL(reg::v1, reg::s1, 17));
+	record(reg::v1);
+	prog.push_back(DSRA(reg::v0, reg::sp, 1));
+	record(reg::v0);
+	prog.push_back(DSRA(reg::v1, reg::s1, 17));
+	record(reg::v1);
+
+	prog.push_back(DSLL32(reg::v0, reg::s1, 0));
+	record(reg::v0);
+	prog.push_back(DSLL32(reg::v1, reg::sp, 31));
+	record(reg::v1);
+	prog.push_back(DSLL32(reg::zero, reg::s1, 0));
+	prog.push_back(DSRL32(reg::v0, reg::s1, 0));
+	record(reg::v0);
+	prog.push_back(DSRL32(reg::v1, reg::sp, 31));
+	record(reg::v1);
+	prog.push_back(DSRA32(reg::v0, reg::s1, 0));
+	record(reg::v0);
+	prog.push_back(DSRA32(reg::v1, reg::sp, 31));
+	record(reg::v1);
+	prog.push_back(DSRA32(reg::t3, reg::k0, 31));
+	record(reg::t3);
+
+	prog.push_back(DSLLV(reg::v0, reg::s1, reg::k1));
+	record(reg::v0);
+	prog.push_back(DSLLV(reg::v1, reg::sp, reg::gp));
+	record(reg::v1);
+	prog.push_back(DSLLV(reg::zero, reg::s1, reg::k1));
+	prog.push_back(DSRLV(reg::v0, reg::s1, reg::k1));
+	record(reg::v0);
+	prog.push_back(DSRLV(reg::v1, reg::sp, reg::gp));
+	record(reg::v1);
+	prog.push_back(DSRAV(reg::v0, reg::s1, reg::k1));
+	record(reg::v0);
+	prog.push_back(DSRAV(reg::v1, reg::sp, reg::gp));
+	record(reg::v1);
+
+	prog.push_back(MFC0(reg::s8, kCp0Count));
+	prog.push_back(JR(reg::ra));
+	prog.push_back(NOP);
+
+	ASSERT_LE(slot, 0x200);
+
+	const RunResult res = RunAndCompare(
+		kProgPc, prog,
+		[]() {
+			cpuRegs.GPR.n.t1.UD[0] = 0x0000000000010000ULL;
+			cpuRegs.GPR.n.t2.UD[0] = 0x000000007FFFFFFFULL;
+			cpuRegs.GPR.n.s0.UD[0] = 0x0000000100000000ULL;
+			cpuRegs.GPR.n.s1.UD[0] = 0xFEDCBA9876543210ULL;
+			cpuRegs.GPR.n.s2.UD[0] = 0xFFFFFFFFFFFFFFFFULL;
+			cpuRegs.GPR.n.s3.UD[0] = 0xFFFFFFFFFFFFFFFEULL;
+			cpuRegs.GPR.n.s4.UD[0] = 0x1111222233334444ULL;
+			cpuRegs.GPR.n.s5.UD[0] = 0x2222333344445555ULL;
+			cpuRegs.GPR.n.s6.UD[0] = 0x3333444455556666ULL;
+			cpuRegs.GPR.n.s7.UD[0] = 0x4444555566667777ULL;
+			cpuRegs.GPR.n.k0.UD[0] = 0x0000000080000001ULL;
+			cpuRegs.GPR.n.k1.UD[0] = 0x0000000000000025ULL;
+			cpuRegs.GPR.n.gp.UD[0] = 0x123400000000003FULL;
+			cpuRegs.GPR.n.sp.UD[0] = 0x8000000000000001ULL;
+		},
+		{}, mem_win);
+
+	EXPECT_EQ(res.cached_cold.regs.GPR.r[0].UD[0], 0u);
+	EXPECT_EQ(res.cached_cold.regs.GPR.n.s4.UD[0], 0x1111222233334444ULL);
+	EXPECT_EQ(res.cached_cold.regs.GPR.n.s5.UD[0], 0xFEDCBA9876543210ULL);
+	EXPECT_EQ(res.cached_cold.regs.GPR.n.s6.UD[0], 0xFEDCBA9876543210ULL);
+	EXPECT_EQ(res.cached_cold.regs.GPR.n.s7.UD[0], 0x4444555566667777ULL);
+	EXPECT_GT(NoJITImprovements::GetTapeSpecializedOpCountForTest(), 0u);
+}
+
+TEST(EeInterpBlockCache, TapeLoadStoreWidthsAlignmentR0AndFpuExact)
+{
+	const ScopedInterpCacheEnv env;
+
+	// Part A: All 13 integer load/store ops, alignment handling, and $zero TLB misses.
+	{
+		const std::vector<u32> tlb_handler = {
+			MFC0(reg::k0, kCp0Epc),
+			ADDIU(reg::k0, reg::k0, 4),
+			MTC0(reg::k0, kCp0Epc),
+			ADDIU(reg::s2, reg::s2, 1),
+			ERET,
+		};
+		const ScopedVectorHandler tlb_guard(kTlbVector, tlb_handler);
+
+		const std::vector<u32> prog = {
+			MFC0(reg::t7, kCp0Count),
+			LUI(reg::a0, kScratch >> 16),
+			LUI(reg::a1, kUnmapped >> 16),
+			SB(reg::t0, 0x00, reg::a0),
+			SH(reg::t0, 0x02, reg::a0),
+			SW(reg::t0, 0x04, reg::a0),
+			SD(reg::t0, 0x08, reg::a0),
+			SQ(reg::t0, 0x10, reg::a0),
+			SQ(reg::t1, 0x25, reg::a0),
+			LB(reg::v0, 0x00, reg::a0),
+			LBU(reg::v1, 0x00, reg::a0),
+			LH(reg::a2, 0x02, reg::a0),
+			LHU(reg::a3, 0x02, reg::a0),
+			LW(reg::t2, 0x04, reg::a0),
+			LWU(reg::t3, 0x04, reg::a0),
+			LD(reg::t4, 0x08, reg::a0),
+			LQ(reg::t5, 0x10, reg::a0),
+			LQ(reg::t6, 0x2D, reg::a0),
+			LB(reg::zero, 0x00, reg::a0),
+			LBU(reg::zero, 0x00, reg::a0),
+			LH(reg::zero, 0x02, reg::a0),
+			LHU(reg::zero, 0x02, reg::a0),
+			LW(reg::zero, 0x04, reg::a0),
+			LWU(reg::zero, 0x04, reg::a0),
+			LD(reg::zero, 0x08, reg::a0),
+			LQ(reg::zero, 0x10, reg::a0),
+			LH(reg::s4, 0x01, reg::a0),
+			LHU(reg::s4, 0x01, reg::a0),
+			LW(reg::s5, 0x02, reg::a0),
+			LWU(reg::s5, 0x03, reg::a0),
+			LD(reg::s6, 0x04, reg::a0),
+			SH(reg::t0, 0x81, reg::a0),
+			SW(reg::t0, 0x82, reg::a0),
+			SD(reg::t0, 0x84, reg::a0),
+			LW(reg::zero, 0, reg::a1),
+			LQ(reg::zero, 0, reg::a1),
+			MFC0(reg::t8, kCp0Count),
+			JR(reg::ra),
+			NOP,
+		};
+
+		const std::vector<MemWindow> mem_win = {{kScratch, std::vector<u8>(0xA0)}};
+		const RunResult res = RunAndCompare(
+			kProgPc, prog,
+			[]() {
+				for (u32 off = 0; off < 0xA0; off += 4)
+					memWrite32(kScratch + off, 0xA5A5A5A5u);
+				cpuRegs.GPR.n.t0.UD[0] = 0x1122334480008080ULL;
+				cpuRegs.GPR.n.t0.UD[1] = 0xFEDCBA9876543210ULL;
+				cpuRegs.GPR.n.t1.UD[0] = 0x89ABCDEF01234567ULL;
+				cpuRegs.GPR.n.t1.UD[1] = 0xCAFEBABEDEADBEEFULL;
+				cpuRegs.GPR.n.s4.UD[0] = 0x5A5A5A5A5A5A5A5AULL;
+				cpuRegs.GPR.n.s5.UD[0] = 0x6B6B6B6B6B6B6B6BULL;
+				cpuRegs.GPR.n.s6.UD[0] = 0x7C7C7C7C7C7C7C7CULL;
+			},
+			{}, mem_win);
+
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.v0.UD[0], 0xFFFFFFFFFFFFFF80ULL);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.v1.UD[0], 0x0000000000000080ULL);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.a2.UD[0], 0xFFFFFFFFFFFF8080ULL);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.a3.UD[0], 0x0000000000008080ULL);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.t2.UD[0], 0xFFFFFFFF80008080ULL);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.t3.UD[0], 0x0000000080008080ULL);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.t6.UD[0], 0x89ABCDEF01234567ULL);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.t6.UD[1], 0xCAFEBABEDEADBEEFULL);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.s2.UL[0], 2u);
+		EXPECT_EQ(res.cached_cold.regs.GPR.r[0].UD[0], 0u);
+		EXPECT_EQ(res.cached_cold.regs.GPR.r[0].UD[1], 0u);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.s4.UD[0], 0x5A5A5A5A5A5A5A5AULL);
+	}
+
+	// Part B: LW $zero, 0(RCNT0_COUNT) cycle parity.
+	{
+		const std::vector<u32> prog = {
+			MFC0(reg::t0, kCp0Count),
+			LUI(reg::a0, 0x1000u),
+			ADDIU(reg::t2, reg::zero, 99),
+			ADDIU(reg::t3, reg::zero, 7),
+			DIV(reg::t2, reg::t3),
+			LW(reg::zero, 0, reg::a0),
+			ADDIU(reg::t5, reg::t2, 1),
+			LW(reg::t4, 0, reg::a0),
+			MFC0(reg::t1, kCp0Count),
+			JR(reg::ra),
+			NOP,
+		};
+
+		auto reset_timer0 = []() {
+			rcntInit();
+			mem32_t v = 0;
+			rcntWrite32<0x00>(RCNT0_COUNT, v);
+			v = 0x81;
+			rcntWrite32<0x00>(RCNT0_MODE, v);
+			nextStartCounter = 0;
+			nextDeltaCounter = 0x7FFFFFFF;
+		};
+
+		RunAndCompare(kProgPc, prog, {}, reset_timer0);
+	}
+
+	// Part C: LWC1/SWC1 round-trip including $f0 under both FPR slot formats + unaligned parity.
+	{
+		struct ScopedFpuFullMode
+		{
+			bool saved;
+			ScopedFpuFullMode() : saved(EmuConfig.Cpu.Recompiler.fpuFullMode) {}
+			~ScopedFpuFullMode()
+			{
+				EmuConfig.Cpu.Recompiler.fpuFullMode = saved;
+				eeFprSyncSlotFormat();
+			}
+		} fpu_guard;
+
+		const std::vector<u32> prog = {
+			MFC0(reg::t0, kCp0Count),
+			LUI(reg::a0, kScratch >> 16),
+			LWC1(0, 0x00, reg::a0),
+			LWC1(1, 0x04, reg::a0),
+			LWC1(7, 0x08, reg::a0),
+			LWC1(31, 0x0C, reg::a0),
+			SWC1(0, 0x10, reg::a0),
+			SWC1(1, 0x14, reg::a0),
+			SWC1(7, 0x18, reg::a0),
+			SWC1(31, 0x1C, reg::a0),
+			LWC1(0, 0x02, reg::a0),
+			SWC1(7, 0x22, reg::a0),
+			MFC0(reg::t1, kCp0Count),
+			JR(reg::ra),
+			NOP,
+		};
+		const std::vector<MemWindow> mem_win = {{kScratch, std::vector<u8>(0x30)}};
+
+		for (const bool full_mode : {false, true})
+		{
+			SCOPED_TRACE(full_mode ? "fpuFullMode=true" : "fpuFullMode=false");
+			EmuConfig.Cpu.Recompiler.fpuFullMode = full_mode;
+			eeFprSyncSlotFormat();
+			ASSERT_EQ(g_eeFprSlotsRelocated, full_mode);
+
+			const RunResult res = RunAndCompare(
+				kProgPc, prog,
+				[]() {
+					memWrite32(kScratch + 0x00, 0x3F800000u);
+					memWrite32(kScratch + 0x04, 0xC0200000u);
+					memWrite32(kScratch + 0x08, 0x7F7FFFFFu);
+					memWrite32(kScratch + 0x0C, 0xFF7FFFFFu);
+					for (u32 off = 0x10; off < 0x30; off += 4)
+						memWrite32(kScratch + off, 0xA5A5A5A5u);
+				},
+				{}, mem_win);
+
+			EXPECT_EQ(res.cached_cold.FprWord(0), 0x3F800000u);
+			EXPECT_EQ(res.cached_cold.FprWord(7), 0x7F7FFFFFu);
+		}
+	}
+
+	EXPECT_GT(NoJITImprovements::GetTapeSpecializedOpCountForTest(), 0u);
+}
+
+TEST(EeInterpBlockCache, TapeAllBranchVariantsLinkAndDelaySlotExact)
+{
+	const ScopedInterpCacheEnv env;
+
+	// Part A: All 12 conditional branches (taken + not-taken, 64-bit SD[0]) + generic BC1T/BC1FL.
+	{
+		std::vector<u32> prog;
+		auto push_taken = [&](u32 br, u32 delay = ADDIU(reg::t6, reg::t6, 1)) {
+			prog.push_back(br);
+			prog.push_back(delay);
+			prog.push_back(ADDIU(reg::s7, reg::s7, 1));
+		};
+		auto push_nt = [&](u32 br, u32 delay = ADDIU(reg::t6, reg::t6, 1)) {
+			prog.push_back(br);
+			prog.push_back(delay);
+			prog.push_back(ADDIU(reg::t7, reg::t7, 1));
+		};
+		auto push_likely_nt = [&](u32 br) {
+			prog.push_back(br);
+			prog.push_back(ADDIU(reg::s7, reg::s7, 1));
+			prog.push_back(ADDIU(reg::t7, reg::t7, 1));
+		};
+
+		prog.push_back(MFC0(reg::t0, kCp0Count));
+		// Delay slot mutates branch source reg t2 after condition evaluation.
+		push_taken(BEQ(reg::t2, reg::s0, 2), DADDU(reg::t2, reg::t2, reg::s1));
+		push_nt(BEQ(reg::s0, reg::s1, 2));
+		push_taken(BNE(reg::s0, reg::s1, 2));
+		push_nt(BNE(reg::s0, reg::s4, 2));
+		push_taken(BLEZ(reg::s2, 2));
+		push_taken(BLEZ(reg::zero, 2));
+		push_nt(BLEZ(reg::s3, 2));
+		push_taken(BGTZ(reg::s0, 2));
+		push_taken(BGTZ(reg::s3, 2));
+		push_nt(BGTZ(reg::s2, 2));
+		push_nt(BGTZ(reg::zero, 2));
+		push_taken(BLTZ(reg::s2, 2));
+		push_nt(BLTZ(reg::s3, 2));
+		push_nt(BLTZ(reg::zero, 2));
+		push_taken(BGEZ(reg::s3, 2));
+		push_taken(BGEZ(reg::zero, 2));
+		push_nt(BGEZ(reg::s2, 2));
+
+		push_taken(BEQL(reg::s0, reg::s4, 2));
+		push_likely_nt(BEQL(reg::s0, reg::s1, 2));
+		push_taken(BNEL(reg::s0, reg::s1, 2));
+		push_likely_nt(BNEL(reg::s0, reg::s4, 2));
+		push_taken(BLEZL(reg::s2, 2));
+		push_likely_nt(BLEZL(reg::s3, 2));
+		push_taken(BGTZL(reg::s0, 2));
+		push_likely_nt(BGTZL(reg::s2, 2));
+		push_taken(BLTZL(reg::s2, 2));
+		push_likely_nt(BLTZL(reg::s3, 2));
+		push_taken(BGEZL(reg::s3, 2));
+		push_likely_nt(BGEZL(reg::s2, 2));
+
+		// Generic FPU branches (BC1T + BC1FL) with cached delay slots.
+		push_nt(BC1T(2));
+		push_taken(BC1FL(2));
+		prog.push_back(C_EQ_S(0, 0));
+		push_taken(BC1T(2));
+		push_likely_nt(BC1FL(2));
+
+		prog.push_back(MFC0(reg::t1, kCp0Count));
+		prog.push_back(JR(reg::ra));
+		prog.push_back(NOP);
+
+		const RunResult res = RunAndCompare(
+			kProgPc, prog,
+			[]() {
+				cpuRegs.GPR.n.s0.UD[0] = 0x0000000100000000ULL;
+				cpuRegs.GPR.n.s1.UD[0] = 0x0000000200000000ULL;
+				cpuRegs.GPR.n.s2.UD[0] = 0xFFFFFFFF00000000ULL;
+				cpuRegs.GPR.n.s3.UD[0] = 0x00000000FFFFFFFFULL;
+				cpuRegs.GPR.n.s4.UD[0] = 0x0000000100000000ULL;
+				cpuRegs.GPR.n.t2.UD[0] = 0x0000000100000000ULL;
+				fpuRegs.fpr[0].SetWord(0x3F800000u);
+				fpuRegs.fprc[31] = 0;
+			});
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.s7.UL[0], 0u);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.t2.UD[0], 0x0000000300000000ULL);
+	}
+
+	// Part B: J/JAL/JR/JALR (rd==rs, rd==0), BLTZAL/BGEZAL unconditional link + KSEG0 zero-ext.
+	{
+		constexpr u32 kKseg0Prog = 0x80012000u;
+		auto At = [](u32 idx) { return kKseg0Prog + 4u * idx; };
+
+		const std::vector<u32> prog = {
+			MFC0(reg::t0, kCp0Count),                    // 0
+			LUI(reg::a0, kScratch >> 16),                // 1
+			J(At(5)),                                    // 2
+			ADDIU(reg::t6, reg::t6, 1),                  // 3
+			ADDIU(reg::s7, reg::s7, 1),                  // 4
+			JAL(At(8)),                                  // 5
+			SD(reg::ra, 0x00, reg::a0),                  // 6: delay reads newly linked $ra
+			ADDIU(reg::s7, reg::s7, 1),                  // 7
+			LUI(reg::t9, At(13) >> 16),                  // 8
+			ORI(reg::t9, reg::t9, At(13) & 0xFFFFu),     // 9
+			JALR(reg::t9, reg::t9),                      // 10: rd == rs
+			SD(reg::t9, 0x08, reg::a0),                  // 11: delay reads newly linked $t9
+			ADDIU(reg::s7, reg::s7, 1),                  // 12
+			LUI(reg::t8, At(18) >> 16),                  // 13
+			ORI(reg::t8, reg::t8, At(18) & 0xFFFFu),     // 14
+			JALR(reg::zero, reg::t8),                    // 15: rd == 0
+			ADDIU(reg::t6, reg::t6, 2),                  // 16
+			ADDIU(reg::s7, reg::s7, 1),                  // 17
+			BLTZAL(reg::s2, Off(18, 21)),                // 18: taken
+			SD(reg::ra, 0x10, reg::a0),                  // 19
+			ADDIU(reg::s7, reg::s7, 1),                  // 20
+			DADDU(reg::ra, reg::s2, reg::zero),          // 21
+			BLTZAL(reg::s0, Off(22, 25)),                // 22: not taken, still links $ra
+			SD(reg::ra, 0x18, reg::a0),                  // 23
+			ADDIU(reg::t6, reg::t6, 4),                  // 24
+			DADDU(reg::ra, reg::s2, reg::zero),          // 25
+			BGEZAL(reg::s0, Off(26, 29)),                // 26: taken
+			SD(reg::ra, 0x20, reg::a0),                  // 27
+			ADDIU(reg::s7, reg::s7, 1),                  // 28
+			DADDU(reg::ra, reg::s2, reg::zero),          // 29
+			BGEZAL(reg::s2, Off(30, 33)),                // 30: not taken, still links $ra
+			SD(reg::ra, 0x28, reg::a0),                  // 31
+			ADDIU(reg::t6, reg::t6, 8),                  // 32
+			MFC0(reg::t1, kCp0Count),                    // 33
+			JR(reg::s5),                                 // 34
+			NOP,                                         // 35
+		};
+
+		const std::vector<MemWindow> mem_win = {{kScratch, std::vector<u8>(0x30)}};
+		const RunResult res = RunAndCompare(
+			kKseg0Prog, prog,
+			[]() {
+				cpuRegs.GPR.n.s0.UD[0] = 0x0000000100000000ULL;
+				cpuRegs.GPR.n.s2.UD[0] = 0xFFFFFFFF00000000ULL;
+				cpuRegs.GPR.n.s5.UD[0] = static_cast<u64>(kParkingPc);
+				cpuRegs.GPR.n.ra.UD[0] = 0xFFFFFFFF12345678ULL;
+			},
+			{}, mem_win);
+
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.s7.UL[0], 0u);
+		EXPECT_EQ(res.cached_cold.regs.GPR.r[0].UD[0], 0u);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.t6.UL[0], 15u);
+		EXPECT_EQ(memRead64(kScratch + 0x00), static_cast<u64>(At(7)));
+		EXPECT_EQ(memRead64(kScratch + 0x08), static_cast<u64>(At(12)));
+		EXPECT_EQ(memRead64(kScratch + 0x10), static_cast<u64>(At(20)));
+		EXPECT_EQ(memRead64(kScratch + 0x18), static_cast<u64>(At(24)));
+		EXPECT_EQ(memRead64(kScratch + 0x20), static_cast<u64>(At(28)));
+		EXPECT_EQ(memRead64(kScratch + 0x28), static_cast<u64>(At(32)));
+	}
+
+	// Part C: Delay-slot TLB miss (Cause.BD == 1, EPC == branch_pc).
+	{
+		const std::vector<u32> tlb_handler = {
+			MFC0(reg::k0, kCp0Epc),
+			MFC0(reg::k1, kCp0Cause),
+			SW(reg::k0, 0x00, reg::a0),
+			SW(reg::k1, 0x04, reg::a0),
+			BLTZ(reg::k1, Off(4, 8)),
+			ADDIU(reg::k0, reg::k0, 4),
+			J(kTlbVector + 4 * 9),
+			NOP,
+			ADDIU(reg::k0, reg::k0, 4),
+			MTC0(reg::k0, kCp0Epc),
+			ADDIU(reg::s6, reg::s6, 1),
+			ERET,
+		};
+		const ScopedVectorHandler tlb_guard(kTlbVector, tlb_handler);
+
+		const std::vector<u32> prog = {
+			MFC0(reg::t0, kCp0Count),
+			LUI(reg::a0, kScratch >> 16),
+			LUI(reg::a1, kUnmapped >> 16),
+			BEQ(reg::zero, reg::zero, Off(3, 6)),
+			LW(reg::v1, 0, reg::a1),
+			ADDIU(reg::t7, reg::zero, 99),
+			MFC0(reg::t1, kCp0Count),
+			JR(reg::ra),
+			NOP,
+		};
+
+		const std::vector<MemWindow> mem_win = {{kScratch, std::vector<u8>(0x10)}};
+		const RunResult res = RunAndCompare(kProgPc, prog, {}, {}, mem_win);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.s6.UL[0], 1u);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.t7.UL[0], 99u);
+		EXPECT_EQ(memRead32(kScratch + 0x00), kProgPc + 12u);
+		EXPECT_NE(memRead32(kScratch + 0x04) & 0x80000000u, 0u);
+	}
+
+	EXPECT_GT(NoJITImprovements::GetTapeSpecializedOpCountForTest(), 0u);
+}
+
+TEST(EeInterpBlockCache, TapeSmcAndMidBlockGenericFallbackExact)
+{
+	const ScopedInterpCacheEnv env;
+
+	// Part A: Hot specialized ops interleaved with cold generic ops + ADD overflow / SYSCALL ERET.
+	{
+		const std::vector<u32> common_handler = {
+			MFC0(reg::k0, kCp0Epc),
+			ADDIU(reg::k0, reg::k0, 4),
+			MTC0(reg::k0, kCp0Epc),
+			ADDIU(reg::s1, reg::s1, 1),
+			ERET,
+		};
+		const ScopedVectorHandler common_guard(kCommonVector, common_handler);
+
+		const std::vector<u32> prog = {
+			MFC0(reg::t0, kCp0Count),
+			LUI(reg::a0, kScratch >> 16),
+			ADDIU(reg::t2, reg::zero, 123),
+			ADDIU(reg::t3, reg::zero, 11),
+			MULT(reg::t2, reg::t3),
+			MFLO(reg::t4),
+			MFHI(reg::t5),
+			DADDU(reg::t6, reg::t4, reg::t2),
+			DIV(reg::t4, reg::t3),
+			LWL(reg::v0, 0x03, reg::a0),
+			LWR(reg::v0, 0x00, reg::a0),
+			SWL(reg::v0, 0x0B, reg::a0),
+			SWR(reg::v0, 0x08, reg::a0),
+			LW(reg::v1, 0x08, reg::a0),
+			ADD_S(6, 2, 4),
+			SWC1(6, 0x10, reg::a0),
+			PADDW(reg::s6, reg::s4, reg::s5),
+			SQ(reg::s6, 0x20, reg::a0),
+			LUI(reg::t7, 0x7FFFu),
+			ORI(reg::t7, reg::t7, 0xFFFFu),
+			ADDIU(reg::t8, reg::zero, 1),
+			ADD(reg::t9, reg::t7, reg::t8),
+			NOP,
+			ADDIU(reg::s0, reg::zero, 77),
+			SYSCALL_(0),
+			ADDIU(reg::s0, reg::s0, 23),
+			MFLO(reg::a1),
+			MFHI(reg::a2),
+			MFC0(reg::t1, kCp0Count),
+			JR(reg::ra),
+			NOP,
+		};
+
+		const std::vector<MemWindow> mem_win = {{kScratch, std::vector<u8>(0x40)}};
+		const RunResult res = RunAndCompare(
+			kProgPc, prog,
+			[]() {
+				memWrite32(kScratch + 0x00, 0x11223344u);
+				memWrite32(kScratch + 0x04, 0x55667788u);
+				memWrite32(kScratch + 0x08, 0xAABBCCDDu);
+				memWrite32(kScratch + 0x0C, 0xEEFF0011u);
+				fpuRegs.fpr[2].SetWord(0x3FC00000u);
+				fpuRegs.fpr[4].SetWord(0x40200000u);
+				cpuRegs.GPR.n.s4.UD[0] = 0x0001000200030004ULL;
+				cpuRegs.GPR.n.s4.UD[1] = 0x0005000600070008ULL;
+				cpuRegs.GPR.n.s5.UD[0] = 0x0000001000000020ULL;
+				cpuRegs.GPR.n.s5.UD[1] = 0x0000003000000040ULL;
+			},
+			{}, mem_win);
+
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.s1.UL[0], 2u);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.s0.UL[0], 100u);
+		EXPECT_EQ(res.cached_cold.FprWord(6), 0x40800000u);
+	}
+
+	// Part B: Intra-block SMC via SB/SH/SW/SD/SQ/SWC1 patching ahead in body.
+	{
+		const u32 patched_sw = ADDIU(reg::s2, reg::zero, 33);
+		const u32 patched_sd0 = ADDIU(reg::s3, reg::zero, 44);
+		const u32 patched_sd1 = ADDIU(reg::s4, reg::zero, 55);
+		const u32 patched_swc1 = ADDIU(reg::s5, reg::zero, 66);
+		const u32 patched_sq0 = ADDIU(reg::s6, reg::zero, 70);
+		const u32 patched_sq1 = ADDIU(reg::s6, reg::s6, 7);
+		const u32 patched_sq2 = ADDIU(reg::s7, reg::zero, 80);
+		const u32 patched_sq3 = ADDIU(reg::s7, reg::s7, 8);
+
+		const std::vector<u32> prog = {
+			MFC0(reg::t0, kCp0Count),                    // 0
+			LUI(reg::a0, kProgPc >> 16),                 // 1
+			ADDIU(reg::t2, reg::zero, 42),               // 2
+			SB(reg::t2, 5 * 4, reg::a0),                 // 3: SB patches insn 5 imm byte
+			ADDIU(reg::t3, reg::zero, 0x1234),           // 4
+			ADDIU(reg::s0, reg::zero, 1),                // 5
+			SH(reg::t3, 8 * 4, reg::a0),                 // 6: SH patches insn 8 imm half
+			LUI(reg::t4, patched_sw >> 16),              // 7
+			ADDIU(reg::s1, reg::zero, 2),                // 8
+			ORI(reg::t4, reg::t4, patched_sw & 0xFFFFu), // 9
+			SW(reg::t4, 12 * 4, reg::a0),                // 10: SW patches insn 12
+			NOP,                                         // 11
+			ADDIU(reg::s2, reg::zero, 3),                // 12
+			SD(reg::a1, 16 * 4, reg::a0),                // 13: SD patches insns 16..17
+			SWC1(0, 20 * 4, reg::a0),                    // 14: SWC1 patches insn 20
+			NOP,                                         // 15
+			ADDIU(reg::s3, reg::zero, 4),                // 16
+			ADDIU(reg::s4, reg::zero, 5),                // 17
+			SQ(reg::a2, 24 * 4, reg::a0),                // 18: SQ patches insns 24..27
+			NOP,                                         // 19
+			ADDIU(reg::s5, reg::zero, 6),                // 20
+			NOP,                                         // 21
+			NOP,                                         // 22
+			NOP,                                         // 23
+			ADDIU(reg::s6, reg::zero, 7),                // 24
+			ADDIU(reg::s6, reg::s6, 1),                  // 25
+			ADDIU(reg::s7, reg::zero, 8),                // 26
+			ADDIU(reg::s7, reg::s7, 1),                  // 27
+			MFC0(reg::t1, kCp0Count),                    // 28
+			JR(reg::ra),                                 // 29
+			NOP,                                         // 30
+		};
+
+		const RunResult res = RunAndCompare(
+			kProgPc, prog,
+			[&]() {
+				cpuRegs.GPR.n.a1.UL[0] = patched_sd0;
+				cpuRegs.GPR.n.a1.UL[1] = patched_sd1;
+				cpuRegs.GPR.n.a2.UL[0] = patched_sq0;
+				cpuRegs.GPR.n.a2.UL[1] = patched_sq1;
+				cpuRegs.GPR.n.a2.UL[2] = patched_sq2;
+				cpuRegs.GPR.n.a2.UL[3] = patched_sq3;
+				fpuRegs.fpr[0].SetWord(patched_swc1);
+			},
+			[&]() { LoadWords(kProgPc, prog); });
+
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.s0.UL[0], 42u);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.s1.UL[0], 0x1234u);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.s2.UL[0], 33u);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.s3.UL[0], 44u);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.s4.UL[0], 55u);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.s5.UL[0], 66u);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.s6.UL[0], 77u);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.s7.UL[0], 88u);
+	}
+
+	// Part C: Delay-slot SMC (body store patches delay slot + delay-slot store patches target).
+	{
+		const u32 patched_target = ADDIU(reg::s1, reg::zero, 99);
+		const std::vector<u32> prog = {
+			MFC0(reg::t0, kCp0Count),                        // 0
+			LUI(reg::a0, kProgPc >> 16),                     // 1
+			ADDIU(reg::t2, reg::zero, 51),                   // 2
+			SB(reg::t2, 6 * 4, reg::a0),                     // 3: patches delay slot 6
+			LUI(reg::t3, patched_target >> 16),              // 4
+			BEQ(reg::zero, reg::zero, Off(5, 8)),            // 5
+			ADDIU(reg::s0, reg::zero, 1),                    // 6: delay slot patched by SB
+			ADDIU(reg::s7, reg::zero, 0x77),                 // 7: skipped
+			ORI(reg::t3, reg::t3, patched_target & 0xFFFFu), // 8
+			BEQ(reg::zero, reg::zero, Off(9, 12)),           // 9
+			SW(reg::t3, 12 * 4, reg::a0),                    // 10: delay-slot SW patches target 12
+			ADDIU(reg::s7, reg::zero, 0x77),                 // 11: skipped
+			ADDIU(reg::s1, reg::zero, 2),                    // 12: target patched by delay slot
+			MFC0(reg::t1, kCp0Count),                        // 13
+			JR(reg::ra),                                     // 14
+			NOP,                                             // 15
+		};
+
+		const RunResult res = RunAndCompare(
+			kProgPc, prog, {},
+			[&]() { LoadWords(kProgPc, prog); });
+
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.s0.UL[0], 51u);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.s1.UL[0], 99u);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.s7.UL[0], 0u);
+	}
+
+	EXPECT_GT(NoJITImprovements::GetTapeSpecializedOpCountForTest(), 0u);
 }

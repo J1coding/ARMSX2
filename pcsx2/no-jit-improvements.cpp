@@ -325,5 +325,10 @@ namespace NoJITImprovements
 	{
 		return IsCacheEnabled();
 	}
+
+	u64 GetTapeSpecializedOpCountForTest()
+	{
+		return 0;
+	}
 #endif
 }
