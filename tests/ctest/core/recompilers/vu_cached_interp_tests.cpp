@@ -1,0 +1,648 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Dev Team
+// SPDX-License-Identifier: GPL-3.0+
+
+#include "harness/RecompilerTestEnvironment.h"
+#include "harness/VuEncode.h"
+#include "harness/VuSnapshot.h"
+
+#include "Config.h"
+#include "Gif_Unit.h"
+#include "SaveState.h"
+#include "VU.h"
+#include "VUmicro.h"
+#include "VuCachedInterp.h"
+
+#include <cstring>
+#include <functional>
+#include <gtest/gtest.h>
+#include <vector>
+
+namespace recompiler_tests
+{
+namespace
+{
+using namespace vu;
+
+class ScopedCachedEnable
+{
+public:
+	explicit ScopedCachedEnable(bool on)
+		: m_saved(VuCachedInterp::IsEnabled())
+	{
+		VuCachedInterp::SetEnabled(on);
+	}
+	~ScopedCachedEnable() { VuCachedInterp::SetEnabled(m_saved); }
+
+private:
+	bool m_saved;
+};
+
+class VuMicroFreezeState final : public SaveStateBase
+{
+public:
+	VuMicroFreezeState(VmStateBuffer& buf, bool saving)
+		: SaveStateBase(buf)
+		, m_saving(saving)
+	{
+	}
+
+	bool FreezeVuMicro() { return vuMicroFreeze(); }
+
+	void FreezeMem(void* data, int size) override
+	{
+		if (!size)
+			return;
+		if (m_saving)
+		{
+			if (static_cast<u32>(m_idx + size) > m_memory.size())
+				m_memory.resize(static_cast<u32>(m_idx + size));
+			std::memcpy(&m_memory[m_idx], data, size);
+		}
+		else
+		{
+			ASSERT_LE(static_cast<u32>(m_idx + size), m_memory.size());
+			std::memcpy(data, &m_memory[m_idx], size);
+		}
+		m_idx += size;
+	}
+
+	bool IsSaving() const override { return m_saving; }
+
+private:
+	bool m_saving;
+};
+
+BaseVUmicroCPU& GetInterp(int vuIdx)
+{
+	return vuIdx == 0 ? static_cast<BaseVUmicroCPU&>(CpuIntVU0)
+	                  : static_cast<BaseVUmicroCPU&>(CpuIntVU1);
+}
+
+u32 ProgSize(int vuIdx) { return vuIdx == 0 ? VU0_PROGSIZE : VU1_PROGSIZE; }
+u32 MemSize(int vuIdx) { return vuIdx == 0 ? VU0_MEMSIZE : VU1_MEMSIZE; }
+u32 RunBit(int vuIdx) { return vuIdx == 0 ? 0x1u : 0x100u; }
+
+void ResetVuFresh(int vuIdx)
+{
+	VuSnapshot::ZeroGlobals(vuIdx);
+	std::memset(vuRegs[vuIdx].Mem, 0, MemSize(vuIdx));
+	vuRegs[vuIdx].q.F = 1.0f;
+	vuRegs[vuIdx].VI[REG_Q].F = 1.0f;
+	vuRegs[vuIdx].p.F = 0.0f;
+	vuRegs[vuIdx].VI[REG_P].F = 0.0f;
+	vuRegs[vuIdx].VI[REG_TPC].UL = 0;
+	vuRegs[vuIdx].start_pc = 0;
+
+	constexpr u32 kXgkickInFlight = 1u << 12;
+	vuRegs[0].VI[REG_VPU_STAT].UL =
+		(vuRegs[0].VI[REG_VPU_STAT].UL & ~(0xFFFu | kXgkickInFlight)) | RunBit(vuIdx);
+	vuRegs[vuIdx].VI[REG_VPU_STAT].UL = vuRegs[0].VI[REG_VPU_STAT].UL;
+}
+
+void UploadProgram(int vuIdx, u32 basePc, const std::vector<VuOp>& ops, bool zeroAll = true)
+{
+	u8* micro = vuRegs[vuIdx].Micro;
+	if (zeroAll)
+		std::memset(micro, 0, ProgSize(vuIdx));
+	const u32 mask = ProgSize(vuIdx) - 1u;
+	for (size_t i = 0; i < ops.size(); ++i)
+	{
+		const u32 off = (basePc + static_cast<u32>(i * 8u)) & mask;
+		std::memcpy(micro + off + 0, &ops[i].lower, 4);
+		std::memcpy(micro + off + 4, &ops[i].upper, 4);
+	}
+}
+
+void WriteQuad(int vuIdx, u32 qwordIdx, float x, float y, float z, float w)
+{
+	const float q[4] = {x, y, z, w};
+	std::memcpy(vuRegs[vuIdx].Mem + qwordIdx * 16u, q, sizeof(q));
+}
+
+void WriteQuadU32(int vuIdx, u32 qwordIdx, u32 x, u32 y, u32 z, u32 w)
+{
+	const u32 q[4] = {x, y, z, w};
+	std::memcpy(vuRegs[vuIdx].Mem + qwordIdx * 16u, q, sizeof(q));
+}
+
+struct ParityState
+{
+	VURegs regs;
+	std::vector<u8> mem;
+	std::vector<u8> path1;
+	u32 vpuStat = 0;
+};
+
+ParityState RunSinglePass(int vuIdx, const std::vector<VuOp>& prog,
+	const std::function<void()>& seedFn, u32 budget, bool cached)
+{
+	ScopedCachedEnable mode(cached);
+	const bool savedEnableVu1 = EmuConfig.Cpu.Recompiler.EnableVU1;
+	EmuConfig.Cpu.Recompiler.EnableVU1 = false;
+
+	ParityState out{};
+	std::vector<u8> path1Sink;
+	gif_test_hooks::g_path1_sink = &path1Sink;
+
+	ResetVuFresh(vuIdx);
+	UploadProgram(vuIdx, 0, prog);
+	GetInterp(vuIdx).Reset();
+	GetInterp(vuIdx).SetStartPC(0);
+	if (seedFn)
+		seedFn();
+	GetInterp(vuIdx).Execute(budget);
+
+	out.regs = vuRegs[vuIdx];
+	out.mem.assign(vuRegs[vuIdx].Mem, vuRegs[vuIdx].Mem + MemSize(vuIdx));
+	out.path1 = std::move(path1Sink);
+	out.vpuStat = vuRegs[0].VI[REG_VPU_STAT].UL;
+
+	gif_test_hooks::g_path1_sink = nullptr;
+	EmuConfig.Cpu.Recompiler.EnableVU1 = savedEnableVu1;
+	return out;
+}
+
+void AssertExactParity(int vuIdx, const char* label, const std::vector<VuOp>& prog,
+	const std::function<void()>& seedFn, u32 budget = 20000)
+{
+	SCOPED_TRACE(label);
+	const ParityState ref = RunSinglePass(vuIdx, prog, seedFn, budget, false);
+	const ParityState got = RunSinglePass(vuIdx, prog, seedFn, budget, true);
+
+	EXPECT_EQ(got.regs.cycle, ref.regs.cycle) << "cycle mismatch";
+	EXPECT_EQ(got.vpuStat & RunBit(vuIdx), ref.vpuStat & RunBit(vuIdx)) << "running bit mismatch";
+	for (int r = 0; r < 32; ++r)
+	{
+		for (int l = 0; l < 4; ++l)
+		{
+			EXPECT_EQ(got.regs.VF[r].UL[l], ref.regs.VF[r].UL[l])
+				<< "VF[" << r << "].lane" << l;
+		}
+	}
+	for (int l = 0; l < 4; ++l)
+		EXPECT_EQ(got.regs.ACC.UL[l], ref.regs.ACC.UL[l]) << "ACC.lane" << l;
+
+	for (int r = 0; r < 16; ++r)
+		EXPECT_EQ(got.regs.VI[r].US[0], ref.regs.VI[r].US[0]) << "VI[" << r << "]";
+
+	EXPECT_EQ(got.regs.VI[REG_STATUS_FLAG].UL & 0xFFFu, ref.regs.VI[REG_STATUS_FLAG].UL & 0xFFFu)
+		<< "STATUS";
+	EXPECT_EQ(got.regs.VI[REG_MAC_FLAG].UL & 0xFFFFu, ref.regs.VI[REG_MAC_FLAG].UL & 0xFFFFu)
+		<< "MAC";
+	EXPECT_EQ(got.regs.VI[REG_CLIP_FLAG].UL & 0xFFFFFFu, ref.regs.VI[REG_CLIP_FLAG].UL & 0xFFFFFFu)
+		<< "CLIP";
+	EXPECT_EQ(got.regs.VI[REG_Q].UL, ref.regs.VI[REG_Q].UL) << "Q";
+	if (vuIdx == 1)
+		EXPECT_EQ(got.regs.VI[REG_P].UL, ref.regs.VI[REG_P].UL) << "P";
+	EXPECT_EQ(got.regs.VI[REG_I].UL, ref.regs.VI[REG_I].UL) << "I";
+	EXPECT_EQ(got.regs.VI[REG_R].UL, ref.regs.VI[REG_R].UL) << "R";
+	EXPECT_EQ(got.regs.VI[REG_TPC].UL, ref.regs.VI[REG_TPC].UL) << "TPC";
+	EXPECT_EQ(got.mem, ref.mem) << "VU data memory mismatch";
+	EXPECT_EQ(got.path1, ref.path1) << "XGKICK Path 1 packet mismatch";
+}
+
+} // namespace
+
+TEST(VuCachedInterp, SmcClearInvalidatesCachedProgram)
+{
+	ASSERT_TRUE(RecompilerTestEnvironment::IsReady());
+	ScopedCachedEnable mode(true);
+
+	const u32 nopL = VIADD_L(vi::vi0, vi::vi0, vi::vi0);
+
+	// Program A: loop 8 times adding vf2 into vf5.
+	const std::vector<VuOp> progA = {
+		{VIADDIU_L(vi::vi1, vi::vi0, 8), VNOP_U()},
+		{nopL, VNOP_U()},
+		{nopL, VNOP_U()},
+		{VIADDI_L(vi::vi1, vi::vi1, -1), VADD_U(mask::xyzw, vf::vf5, vf::vf5, vf::vf2)},
+		{nopL, VNOP_U()},
+		{VIBNE_L(vi::vi1, vi::vi0, -3), VNOP_U()},
+		{nopL, VNOP_U()},
+		{VSQ_L(mask::xyzw, vf::vf5, vi::vi0, 0), VNOP_U()},
+		EBitNopPair(),
+		NopPair(),
+	};
+
+	// Program B at the SAME PC 0: loop 8 times multiplying vf5 by vf3.
+	const std::vector<VuOp> progB = {
+		{VIADDIU_L(vi::vi1, vi::vi0, 8), VNOP_U()},
+		{nopL, VNOP_U()},
+		{nopL, VNOP_U()},
+		{VIADDI_L(vi::vi1, vi::vi1, -1), VMUL_U(mask::xyzw, vf::vf5, vf::vf5, vf::vf3)},
+		{nopL, VNOP_U()},
+		{VIBNE_L(vi::vi1, vi::vi0, -3), VNOP_U()},
+		{nopL, VNOP_U()},
+		{VSQ_L(mask::xyzw, vf::vf5, vi::vi0, 0), VNOP_U()},
+		EBitNopPair(),
+		NopPair(),
+	};
+
+	CpuIntVU1.Reset();
+	VuCachedInterp::ResetStats(1);
+
+	auto seed = []() {
+		ResetVuFresh(1);
+		VU1.VF[2].f = {1.5f, -2.0f, 0.25f, 4.0f};
+		VU1.VF[3].f = {2.0f, 0.5f, 2.0f, 1.0f};
+		VU1.VF[5].f = {1.0f, 1.0f, 1.0f, 1.0f};
+	};
+
+	// Run Program A twice to populate cache and prove hits occur.
+	UploadProgram(1, 0, progA);
+	seed();
+	CpuIntVU1.Execute(4096);
+	EXPECT_FLOAT_EQ(VU1.VF[5].f.x, 1.0f + 8.0f * 1.5f);
+	EXPECT_FLOAT_EQ(VU1.VF[5].f.y, 1.0f + 8.0f * -2.0f);
+
+	const auto statsAfterA1 = VuCachedInterp::GetStats(1);
+	EXPECT_GT(statsAfterA1.blockCompiles, 0u) << "cached path must compile blocks";
+	EXPECT_GT(statsAfterA1.cacheHits, 0u) << "loop iterations must hit cached blocks";
+
+	seed();
+	CpuIntVU1.Execute(4096);
+	const auto statsAfterA2 = VuCachedInterp::GetStats(1);
+	EXPECT_EQ(statsAfterA2.blockCompiles, statsAfterA1.blockCompiles)
+		<< "second run of unchanged program must not recompile";
+	EXPECT_GT(statsAfterA2.cacheHits, statsAfterA1.cacheHits);
+
+	// Overwrite VU1.Micro at PC 0 with Program B and notify via Clear().
+	UploadProgram(1, 0, progB, false);
+	CpuIntVU1.Clear(0, static_cast<u32>(progB.size() * 8u));
+	const auto statsAfterClear = VuCachedInterp::GetStats(1);
+	EXPECT_GT(statsAfterClear.invalidations, 0u);
+
+	seed();
+	CpuIntVU1.Execute(4096);
+	// 1.0 * 2^8 = 256.0, 1.0 * 0.5^8 = 1/256
+	EXPECT_FLOAT_EQ(VU1.VF[5].f.x, 256.0f);
+	EXPECT_FLOAT_EQ(VU1.VF[5].f.y, 1.0f / 256.0f);
+	EXPECT_FLOAT_EQ(VU1.VF[5].f.z, 256.0f);
+	EXPECT_FLOAT_EQ(VU1.VF[5].f.w, 1.0f);
+
+	const auto statsAfterB1 = VuCachedInterp::GetStats(1);
+	EXPECT_GT(statsAfterB1.blockCompiles, statsAfterA2.blockCompiles);
+	EXPECT_GT(statsAfterB1.cacheHits, statsAfterA2.cacheHits);
+}
+
+TEST(VuCachedInterp, HazardAndPipelineParityAgainstUncached)
+{
+	ASSERT_TRUE(RecompilerTestEnvironment::IsReady());
+	const u32 nopL = VIADD_L(vi::vi0, vi::vi0, vi::vi0);
+
+	// 1. Evil branch (B in IBNE delay slot).
+	{
+		const std::vector<VuOp> prog = {
+			{VIADDIU_L(vi::vi1, vi::vi0, 1), VNOP_U()},
+			{VIADDIU_L(vi::vi2, vi::vi0, 2), VNOP_U()},
+			{VIBNE_L(vi::vi1, vi::vi2, 2), VNOP_U()},     // PC 0x10: taken -> PC 0x28
+			{VB_L(3), VIADD_L(vi::vi0, vi::vi0, vi::vi0) & 0u | VNOP_U()}, // PC 0x18: evil B -> PC 0x38
+			{VIADDIU_L(vi::vi5, vi::vi0, 0x11), VNOP_U()}, // PC 0x20: skipped
+			{VIADDIU_L(vi::vi6, vi::vi0, 0x22), VNOP_U()}, // PC 0x28: delay target of IBNE!
+			{VIADDIU_L(vi::vi7, vi::vi0, 0x33), VNOP_U()}, // PC 0x30: skipped by evil B
+			{VIADDIU_L(vi::vi8, vi::vi0, 0x44), VNOP_U()}, // PC 0x38: evil B target!
+			EBitNopPair(),
+			NopPair(),
+		};
+		AssertExactParity(1, "vu1_evil_branch", prog, nullptr);
+		AssertExactParity(0, "vu0_evil_branch", prog, nullptr);
+	}
+
+	// 2. Upper/lower VF WAW, RAW, and cross-swap backupVF hazards.
+	{
+		const std::vector<VuOp> prog = {
+			// RAW: upper writes vf3, lower reads vf3 (must read OLD vf3!)
+			{VMOVE_L(mask::xyzw, vf::vf4, vf::vf3), VADD_U(mask::xyzw, vf::vf3, vf::vf1, vf::vf2)},
+			// Cross-swap backupVF: upper writes vf5 reading vf6, lower writes vf6 reading vf5!
+			{VMOVE_L(mask::xyzw, vf::vf6, vf::vf5), VADD_U(mask::xyzw, vf::vf5, vf::vf6, vf::vf1)},
+			// WAW: upper writes vf7, lower LQ writes vf7 (upper wins)
+			{VLQ_L(mask::xyzw, vf::vf7, vi::vi0, 0), VMUL_U(mask::xyzw, vf::vf7, vf::vf1, vf::vf2)},
+			// Upper writes vf8, lower SQ stores vf8 (must store OLD vf8!)
+			{VSQ_L(mask::xyzw, vf::vf8, vi::vi0, 1), VSUB_U(mask::xyzw, vf::vf8, vf::vf2, vf::vf1)},
+			EBitNopPair(),
+			NopPair(),
+		};
+		auto seed = [](int idx) {
+			WriteQuad(idx, 0, 99.0f, 88.0f, 77.0f, 66.0f);
+			vuRegs[idx].VF[1].f = {1.5f, -2.5f, 3.0f, 0.5f};
+			vuRegs[idx].VF[2].f = {4.0f, 1.0f, -2.0f, 8.0f};
+			vuRegs[idx].VF[3].f = {10.0f, 20.0f, 30.0f, 40.0f};
+			vuRegs[idx].VF[5].f = {5.0f, 6.0f, 7.0f, 8.0f};
+			vuRegs[idx].VF[6].f = {-1.0f, -2.0f, -3.0f, -4.0f};
+			vuRegs[idx].VF[8].f = {11.0f, 22.0f, 33.0f, 44.0f};
+		};
+		AssertExactParity(1, "vu1_vf_hazards", prog, [&]() { seed(1); });
+		AssertExactParity(0, "vu0_vf_hazards", prog, [&]() { seed(0); });
+	}
+
+	// 3. backupVI: IADDIU immediately before IBNE (sees OLD vi1!).
+	{
+		const std::vector<VuOp> prog = {
+			{VIADDIU_L(vi::vi1, vi::vi0, 3), VNOP_U()},
+			{nopL, VNOP_U()},
+			{nopL, VNOP_U()},
+			// Loop: IADDI -1 immediately before IBNE -> branch sees PRE-decrement vi1!
+			{VIADDI_L(vi::vi1, vi::vi1, -1), VADD_U(mask::xyzw, vf::vf5, vf::vf5, vf::vf1)},
+			{VIBNE_L(vi::vi1, vi::vi0, -2), VNOP_U()},
+			{VIADDIU_L(vi::vi2, vi::vi2, 1), VNOP_U()},
+			EBitNopPair(),
+			NopPair(),
+		};
+		auto seed = [](int idx) {
+			vuRegs[idx].VF[1].f = {1.0f, 2.0f, 3.0f, 4.0f};
+			vuRegs[idx].VF[5].f = {0.0f, 0.0f, 0.0f, 0.0f};
+		};
+		AssertExactParity(1, "vu1_backup_vi", prog, [&]() { seed(1); });
+		AssertExactParity(0, "vu0_backup_vi", prog, [&]() { seed(0); });
+	}
+
+	// 4. DIV / SQRT / RSQRT + WAITQ + div-by-zero / invalid sticky STATUS flags + E-bit Q flush.
+	{
+		const std::vector<VuOp> prog = {
+			{VDIV_L(vf::vf1, 0, vf::vf2, 0), VNOP_U()},
+			{VWAITQ_L(), VNOP_U()},
+			{nopL, VADDq_U(mask::xyzw, vf::vf4, vf::vf1)},
+			// Divide by zero -> sets D cause+sticky, saturates Q
+			{VDIV_L(vf::vf1, 0, vf::vf3, 0), VNOP_U()},
+			{VWAITQ_L(), VNOP_U()},
+			{VFSAND_L(vi::vi4, 0xFFF), VADD_U(mask::xyzw, vf::vf5, vf::vf1, vf::vf2)},
+			// Negative SQRT -> sets I cause+sticky
+			{VSQRT_L(vf::vf2, 1), VNOP_U()},
+			{VWAITQ_L(), VNOP_U()},
+			{VFSAND_L(vi::vi5, 0xFFF), VNOP_U()},
+			// Clean RSQRT -> clears cause D/I, keeps sticky D/I, E-bit with Q in flight!
+			{VRSQRT_L(vf::vf1, 0, vf::vf2, 0), VNOP_U()},
+			EBitNopPair(),
+			NopPair(),
+		};
+		auto seed = [](int idx) {
+			vuRegs[idx].VF[1].f = {6.0f, -3.0f, 2.0f, 1.0f};
+			vuRegs[idx].VF[2].f = {4.0f, -9.0f, 1.0f, 2.0f};
+			vuRegs[idx].VF[3].f = {0.0f, 0.0f, 0.0f, 0.0f};
+		};
+		AssertExactParity(1, "vu1_div_sqrt_rsqrt", prog, [&]() { seed(1); });
+		AssertExactParity(0, "vu0_div_sqrt_rsqrt", prog, [&]() { seed(0); });
+	}
+
+	// 5. VU1 EFU + WAITP + MFP + E-bit P flush.
+	{
+		const std::vector<VuOp> prog = {
+			{VESADD_L(vf::vf1), VNOP_U()},
+			{VWAITP_L(), VNOP_U()},
+			{VMFP_L(mask::xyzw, vf::vf4), VNOP_U()},
+			{VELENG_L(vf::vf1), VNOP_U()},
+			{VWAITP_L(), VNOP_U()},
+			{VMFP_L(mask::x, vf::vf5), VNOP_U()},
+			{VERSQRT_L(vf::vf2, 0), VNOP_U()},
+			{VWAITP_L(), VNOP_U()},
+			{VMFP_L(mask::y, vf::vf5), VNOP_U()},
+			// E-bit while ESIN is still in flight
+			{VESIN_L(vf::vf2, 1), VNOP_U()},
+			EBitNopPair(),
+			NopPair(),
+		};
+		AssertExactParity(1, "vu1_efu_p_pipe", prog, []() {
+			VU1.VF[1].f = {3.0f, 4.0f, 0.0f, 1.0f};
+			VU1.VF[2].f = {9.0f, 0.5f, 1.0f, 2.0f};
+		});
+	}
+
+	// 6. VU1 XGKICK drain (kick, store to different qword, second kick, E-bit flush).
+	{
+		const std::vector<VuOp> prog = {
+			{VIADDIU_L(vi::vi1, vi::vi0, 0), VNOP_U()},
+			{VIADDIU_L(vi::vi2, vi::vi0, 4), VNOP_U()},
+			{VXGKICK_L(vi::vi1), VADD_U(mask::xyzw, vf::vf3, vf::vf1, vf::vf2)},
+			{VSQ_L(mask::xyzw, vf::vf3, vi::vi0, 8), VNOP_U()},
+			{nopL, VNOP_U()},
+			{VXGKICK_L(vi::vi2), VNOP_U()},
+			EBitNopPair(),
+			NopPair(),
+		};
+		AssertExactParity(1, "vu1_xgkick_drain", prog, []() {
+			// Packet 1 at qword 0: EOP PACKED tag, NLOOP=1, NREG=1 (A+D)
+			WriteQuadU32(1, 0, 0x00008001u, (1u << 28), 0x0000000Eu, 0u);
+			WriteQuadU32(1, 1, 0x11223344u, 0x55667788u, 0x00000010u, 0u);
+			// Packet 2 at qword 4: EOP-only tag
+			WriteQuadU32(1, 4, 0x00008000u, 0u, 0u, 0u);
+			VU1.VF[1].f = {1.0f, 2.0f, 3.0f, 4.0f};
+			VU1.VF[2].f = {5.0f, 6.0f, 7.0f, 8.0f};
+		});
+	}
+
+	// 7. Flag pipelines (CLIP/FC*, MAC/FM*, STATUS/FSSET) + OPMULA/OPMSUB/FTOI/ITOF/MAX/MINI/ABS.
+	{
+		const std::vector<VuOp> prog = {
+			{VFSSET_L(0), VCLIP_U(vf::vf1, vf::vf2)},
+			{nopL, VOPMULA_U(mask::xyz, vf::vf1, vf::vf2)},
+			{nopL, VOPMSUB_U(mask::xyz, vf::vf3, vf::vf2, vf::vf1)},
+			{nopL, VABS_U(mask::xyzw, vf::vf4, vf::vf1)},
+			{VFCGET_L(vi::vi1), VFTOI4_U(mask::xyzw, vf::vf5, vf::vf3)},
+			{VFMOR_L(vi::vi2, vi::vi0), VITOF4_U(mask::xyzw, vf::vf6, vf::vf5)},
+			{VFSAND_L(vi::vi3, 0xFFF), VMAX_U(mask::xyzw, vf::vf7, vf::vf1, vf::vf2)},
+			{VMR32_L(mask::xyzw, vf::vf8, vf::vf7), VMINI_U(mask::xyzw, vf::vf9, vf::vf1, vf::vf2)},
+			EBitNopPair(),
+			NopPair(),
+		};
+		auto seed = [](int idx) {
+			vuRegs[idx].VF[1].f = {-5.25f, 3.5f, -1.75f, 2.0f};
+			vuRegs[idx].VF[2].f = {2.0f, -4.0f, 6.0f, 3.0f};
+		};
+		AssertExactParity(1, "vu1_flags_and_ops", prog, [&]() { seed(1); });
+		AssertExactParity(0, "vu0_flags_and_ops", prog, [&]() { seed(0); });
+	}
+}
+
+TEST(VuCachedInterp, Vu0ExactClockNeverOvershoots)
+{
+	ASSERT_TRUE(RecompilerTestEnvironment::IsReady());
+	const u32 nopL = VIADD_L(vi::vi0, vi::vi0, vi::vi0);
+
+	// 12-iteration stall-free VU0 loop (~60 cycles total, 1 cycle/pair).
+	const std::vector<VuOp> prog = {
+		{VIADDIU_L(vi::vi1, vi::vi0, 12), VNOP_U()},
+		{nopL, VNOP_U()},
+		{nopL, VNOP_U()},
+		{VIADDI_L(vi::vi1, vi::vi1, -1), VADD_U(mask::xyzw, vf::vf3, vf::vf3, vf::vf1)},
+		{nopL, VMUL_U(mask::xyzw, vf::vf4, vf::vf4, vf::vf2)},
+		{VIBNE_L(vi::vi1, vi::vi0, -3), VSUB_U(mask::xyzw, vf::vf5, vf::vf5, vf::vf1)},
+		{VIADDIU_L(vi::vi2, vi::vi2, 1), VNOP_U()},
+		EBitNopPair(),
+		NopPair(),
+	};
+
+	const u32 budgets[] = {1, 2, 3, 5, 7};
+	for (u32 k : budgets)
+	{
+		SCOPED_TRACE(::testing::Message() << "budget k=" << k);
+
+		auto initVu0 = [&]() {
+			ResetVuFresh(0);
+			UploadProgram(0, 0, prog);
+			CpuIntVU0.Reset();
+			CpuIntVU0.SetStartPC(0);
+			VU0.VF[1].f = {0.5f, -0.25f, 1.25f, 0.75f};
+			VU0.VF[2].f = {1.1f, 0.9f, -1.2f, 1.0f};
+			VU0.VF[3].f = {1.0f, 2.0f, 3.0f, 4.0f};
+		};
+
+		// Collect step-by-step reference trace from scalar uncached interpreter.
+		struct StepSnap
+		{
+			u64 cycle;
+			u32 tpc;
+			u32 vpuStat;
+			u16 vi1, vi2;
+			u32 vf3[4], vf4[4], vf5[4];
+		};
+		std::vector<StepSnap> refTrace;
+		{
+			ScopedCachedEnable off(false);
+			initVu0();
+			for (int step = 0; step < 200 && (VU0.VI[REG_VPU_STAT].UL & 0x1u); ++step)
+			{
+				const u64 before = VU0.cycle;
+				CpuIntVU0.Execute(k);
+				ASSERT_LE(VU0.cycle - before, k) << "scalar overshot budget";
+				StepSnap s{};
+				s.cycle = VU0.cycle;
+				s.tpc = VU0.VI[REG_TPC].UL;
+				s.vpuStat = VU0.VI[REG_VPU_STAT].UL & 0x1u;
+				s.vi1 = VU0.VI[1].US[0];
+				s.vi2 = VU0.VI[2].US[0];
+				std::memcpy(s.vf3, VU0.VF[3].UL, 16);
+				std::memcpy(s.vf4, VU0.VF[4].UL, 16);
+				std::memcpy(s.vf5, VU0.VF[5].UL, 16);
+				refTrace.push_back(s);
+			}
+			ASSERT_EQ(VU0.VI[REG_VPU_STAT].UL & 0x1u, 0u);
+		}
+
+		// Run cached interpreter with the exact same k-cycle chunks and verify ZERO overshoot
+		// plus exact mid-program state parity at every step!
+		{
+			ScopedCachedEnable on(true);
+			initVu0();
+			size_t stepIdx = 0;
+			while (stepIdx < refTrace.size() && (VU0.VI[REG_VPU_STAT].UL & 0x1u))
+			{
+				const u64 before = VU0.cycle;
+				CpuIntVU0.Execute(k);
+				EXPECT_LE(VU0.cycle - before, k)
+					<< "VU0 cached interpreter overshot budget k=" << k
+					<< " at step " << stepIdx;
+
+				const StepSnap& r = refTrace[stepIdx];
+				EXPECT_EQ(VU0.cycle, r.cycle) << "step " << stepIdx;
+				EXPECT_EQ(VU0.VI[REG_TPC].UL, r.tpc) << "step " << stepIdx;
+				EXPECT_EQ(VU0.VI[REG_VPU_STAT].UL & 0x1u, r.vpuStat) << "step " << stepIdx;
+				EXPECT_EQ(VU0.VI[1].US[0], r.vi1) << "step " << stepIdx;
+				EXPECT_EQ(VU0.VI[2].US[0], r.vi2) << "step " << stepIdx;
+				for (int l = 0; l < 4; ++l)
+				{
+					EXPECT_EQ(VU0.VF[3].UL[l], r.vf3[l]) << "step " << stepIdx << " vf3." << l;
+					EXPECT_EQ(VU0.VF[4].UL[l], r.vf4[l]) << "step " << stepIdx << " vf4." << l;
+					EXPECT_EQ(VU0.VF[5].UL[l], r.vf5[l]) << "step " << stepIdx << " vf5." << l;
+				}
+				++stepIdx;
+			}
+			EXPECT_EQ(stepIdx, refTrace.size());
+			EXPECT_EQ(VU0.VI[REG_VPU_STAT].UL & 0x1u, 0u);
+		}
+	}
+}
+
+TEST(VuCachedInterp, SavestateFreezeRoundTrip)
+{
+	ASSERT_TRUE(RecompilerTestEnvironment::IsReady());
+	const u32 nopL = VIADD_L(vi::vi0, vi::vi0, vi::vi0);
+
+	const std::vector<VuOp> prog = {
+		{VIADDIU_L(vi::vi1, vi::vi0, 16), VNOP_U()},
+		{VDIV_L(vf::vf1, 0, vf::vf2, 0), VNOP_U()},
+		{VWAITQ_L(), VNOP_U()},
+		{VIADDI_L(vi::vi1, vi::vi1, -1), VMULAq_U(mask::xyzw, vf::vf3)},
+		{nopL, VMADD_U(mask::xyzw, vf::vf3, vf::vf1, vf::vf2)},
+		{VFMOR_L(vi::vi4, vi::vi4), VCLIP_U(vf::vf3, vf::vf2) | mask::xyz},
+		{VIBNE_L(vi::vi1, vi::vi0, -4), VADD_U(mask::xyzw, vf::vf4, vf::vf4, vf::vf3)},
+		{VSQI_L(mask::xyzw, vf::vf4, vi::vi2), VNOP_U()},
+		EBitNopPair(),
+		NopPair(),
+	};
+
+	for (int vuIdx : {1, 0})
+	{
+		SCOPED_TRACE(::testing::Message() << "VU" << vuIdx);
+		auto seed = [vuIdx]() {
+			vuRegs[vuIdx].VF[1].f = {3.0f, -1.5f, 2.5f, 1.0f};
+			vuRegs[vuIdx].VF[2].f = {2.0f, 0.5f, -1.0f, 4.0f};
+			vuRegs[vuIdx].VF[3].f = {0.25f, 0.5f, 0.75f, 1.0f};
+			vuRegs[vuIdx].VF[4].f = {0.0f, 0.0f, 0.0f, 0.0f};
+			vuRegs[vuIdx].VI[2].US[0] = 0;
+			vuRegs[vuIdx].VI[4].US[0] = 0;
+		};
+
+		// Uninterrupted scalar reference.
+		const ParityState ref = RunSinglePass(vuIdx, prog, seed, 20000, false);
+
+		// Cached run paused mid-program, frozen, wiped, restored, and resumed.
+		ScopedCachedEnable on(true);
+		ResetVuFresh(vuIdx);
+		UploadProgram(vuIdx, 0, prog);
+		GetInterp(vuIdx).Reset();
+		GetInterp(vuIdx).SetStartPC(0);
+		seed();
+
+		// Execute part of the program (enough to run several cached loop iterations, not finish).
+		GetInterp(vuIdx).Execute(40);
+		ASSERT_NE(vuRegs[0].VI[REG_VPU_STAT].UL & RunBit(vuIdx), 0u)
+			<< "program should still be mid-loop after 40 cycles";
+
+		// Save micro regs + data mem + micro mem.
+		SaveStateBase::VmStateBuffer stateBuf;
+		{
+			VuMicroFreezeState saver(stateBuf, true);
+			ASSERT_TRUE(saver.FreezeVuMicro());
+		}
+		std::vector<u8> savedMem(vuRegs[vuIdx].Mem, vuRegs[vuIdx].Mem + MemSize(vuIdx));
+		std::vector<u8> savedMicro(vuRegs[vuIdx].Micro, vuRegs[vuIdx].Micro + ProgSize(vuIdx));
+		const u32 savedVpuStat = vuRegs[0].VI[REG_VPU_STAT].UL;
+
+		// Corrupt state and reset caches.
+		ResetVuFresh(vuIdx);
+		std::memset(vuRegs[vuIdx].Micro, 0xCC, ProgSize(vuIdx));
+		std::memset(vuRegs[vuIdx].Mem, 0xDD, MemSize(vuIdx));
+		GetInterp(vuIdx).Reset();
+
+		// Restore from savestate and resume.
+		{
+			VuMicroFreezeState loader(stateBuf, false);
+			ASSERT_TRUE(loader.FreezeVuMicro());
+		}
+		std::memcpy(vuRegs[vuIdx].Mem, savedMem.data(), savedMem.size());
+		std::memcpy(vuRegs[vuIdx].Micro, savedMicro.data(), savedMicro.size());
+		vuRegs[0].VI[REG_VPU_STAT].UL = savedVpuStat;
+
+		GetInterp(vuIdx).Execute(20000);
+		EXPECT_EQ(vuRegs[0].VI[REG_VPU_STAT].UL & RunBit(vuIdx), 0u)
+			<< "program should terminate after savestate resume";
+
+		EXPECT_EQ(vuRegs[vuIdx].cycle, ref.regs.cycle);
+		for (int r = 0; r < 32; ++r)
+			for (int l = 0; l < 4; ++l)
+				EXPECT_EQ(vuRegs[vuIdx].VF[r].UL[l], ref.regs.VF[r].UL[l])
+					<< "VF[" << r << "]." << l;
+		for (int l = 0; l < 4; ++l)
+			EXPECT_EQ(vuRegs[vuIdx].ACC.UL[l], ref.regs.ACC.UL[l]);
+		for (int r = 0; r < 16; ++r)
+			EXPECT_EQ(vuRegs[vuIdx].VI[r].US[0], ref.regs.VI[r].US[0]) << "VI[" << r << "]";
+		EXPECT_EQ(vuRegs[vuIdx].VI[REG_STATUS_FLAG].UL & 0xFFFu, ref.regs.VI[REG_STATUS_FLAG].UL & 0xFFFu);
+		EXPECT_EQ(vuRegs[vuIdx].VI[REG_MAC_FLAG].UL & 0xFFFFu, ref.regs.VI[REG_MAC_FLAG].UL & 0xFFFFu);
+		EXPECT_EQ(vuRegs[vuIdx].VI[REG_CLIP_FLAG].UL & 0xFFFFFFu, ref.regs.VI[REG_CLIP_FLAG].UL & 0xFFFFFFu);
+		EXPECT_EQ(vuRegs[vuIdx].VI[REG_Q].UL, ref.regs.VI[REG_Q].UL);
+		std::vector<u8> gotMem(vuRegs[vuIdx].Mem, vuRegs[vuIdx].Mem + MemSize(vuIdx));
+		EXPECT_EQ(gotMem, ref.mem);
+	}
+}
+
+} // namespace recompiler_tests

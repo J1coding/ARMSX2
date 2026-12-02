@@ -154,6 +154,7 @@ add_pcsx2_test(recompiler_tests
 	vu1_efu_p_pipeline_tests.cpp
 	vu1_xgkick_tests.cpp
 	vu1_xgkick_drain_tests.cpp
+	vu_cached_interp_tests.cpp
 	ee_vu1_vif_dispatch_tests.cpp
 	vif_fifo_tests.cpp
 	vif_mpg_wrap_tests.cpp
