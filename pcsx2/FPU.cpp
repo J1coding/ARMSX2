@@ -1342,6 +1342,11 @@ EEFPU_MODEL_CALL u32 RecipSqrt(u32 a, u32 t)
 	return COP1::eeDivide(a, COP1::eeSqrtBits(t));
 }
 
+EEFPU_MODEL_CALL bool MulOneUlpLow(u32 fs, u32 ft)
+{
+	return COP1::eeMulOneUlpLow(fs, ft);
+}
+
 #ifdef PCSX2_RECOMPILER_TESTS
 namespace Internal
 {

@@ -7,6 +7,7 @@
 #include "Config.h"
 #include "DebugTools/Breakpoints.h"
 #include "EECycleRate.h"
+#include "EeFpuModel.h"
 #include "R5900IssueModel.h"
 #include "R5900OpcodeTables.h"
 #include "ee_divtrace.h"
@@ -14,6 +15,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstring>
 #include <limits>
@@ -57,6 +59,7 @@ namespace NoJITImprovements
 		static u64 s_tape_chain_count = 0;
 		static u64 s_tape_fused_ops = 0;
 		static u64 s_tape_mmi_ops = 0;
+		static u64 s_tape_fpu_ops = 0;
 #define EE_TAPE_NOTE_CHAIN() \
 	do \
 	{ \
@@ -610,6 +613,152 @@ namespace NoJITImprovements
 			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
 		{
 			gpr[op->rd].SD[0] = static_cast<s32>(fpuRegs.fpr[op->rs].Word());
+			EE_NEXT();
+		}
+
+		/*	COP1 .S ops: fd in rd, fs in rs, ft in rt. The adder and multiplier
+			run EeFpuModel::Chop under a chop FPCR; anything it declines goes to
+			the interpreter's own op, which runs the full model. */
+		static constexpr u32 kFcrOU = 0x00008000u | 0x00004000u;
+		static constexpr u32 kFcrC = 0x00800000u;
+
+		EE_TAPE_COLD static EE_RET_TYPE Slow_Cop1(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		{
+			const u32 slot = ctx->curBlock->pool_offset + op->meta;
+			cpuRegs.code = g_ee_pool_code[slot];
+			g_ee_pool_fn[slot]();
+			EE_NEXT();
+		}
+
+		template <bool IsSub, bool ToAcc>
+		static EE_RET_TYPE Op_AddSubS(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		{
+			const u32 fs = fpuRegs.fpr[op->rs].Word();
+			const u32 ft = fpuRegs.fpr[op->rt].Word();
+			if (!EeFpuModel::IsHostChopZero() || !EeFpuModel::Chop::AddSubOperand(fs) ||
+				!EeFpuModel::Chop::AddSubOperand(ft)) [[unlikely]]
+				EE_TAIL(Slow_Cop1);
+			const u32 r = EeFpuModel::Chop::AddSub(fs, ft, IsSub);
+			if constexpr (ToAcc)
+				fpuRegs.ACC.SetWord(r);
+			else
+				fpuRegs.fpr[op->rd].SetWord(r);
+			fpuRegs.fprc[31] &= ~kFcrOU;
+			EE_NEXT();
+		}
+
+		template <bool ToAcc>
+		static EE_RET_TYPE Op_MulS(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		{
+			u32 r;
+			if (!EeFpuModel::IsHostChopZero() ||
+				!EeFpuModel::Chop::Mul(fpuRegs.fpr[op->rs].Word(), fpuRegs.fpr[op->rt].Word(), r)) [[unlikely]]
+				EE_TAIL(Slow_Cop1);
+			if constexpr (ToAcc)
+				fpuRegs.ACC.SetWord(r);
+			else
+				fpuRegs.fpr[op->rd].SetWord(r);
+			fpuRegs.fprc[31] &= ~kFcrOU;
+			EE_NEXT();
+		}
+
+		template <bool IsSub, bool ToAcc>
+		static EE_RET_TYPE Op_MaddSubS(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		{
+			u32 r;
+			if (!EeFpuModel::IsHostChopZero() ||
+				!EeFpuModel::Chop::MulAdd(fpuRegs.ACC.Word(), fpuRegs.fpr[op->rs].Word(),
+					fpuRegs.fpr[op->rt].Word(), IsSub, r)) [[unlikely]]
+				EE_TAIL(Slow_Cop1);
+			if constexpr (ToAcc)
+				fpuRegs.ACC.SetWord(r);
+			else
+				fpuRegs.fpr[op->rd].SetWord(r);
+			fpuRegs.fprc[31] &= ~kFcrOU;
+			EE_NEXT();
+		}
+
+		static EE_RET_TYPE Op_ABS_S(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		{
+			fpuRegs.fpr[op->rd].SetWord(fpuRegs.fpr[op->rs].Word() & 0x7FFFFFFFu);
+			fpuRegs.fprc[31] &= ~kFcrOU;
+			EE_NEXT();
+		}
+
+		static EE_RET_TYPE Op_NEG_S(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		{
+			fpuRegs.fpr[op->rd].SetWord(fpuRegs.fpr[op->rs].Word() ^ 0x80000000u);
+			fpuRegs.fprc[31] &= ~kFcrOU;
+			EE_NEXT();
+		}
+
+		static EE_RET_TYPE Op_MOV_S(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		{
+			fpuRegs.fpr[op->rd].SetWord(fpuRegs.fpr[op->rs].Word());
+			EE_NEXT();
+		}
+
+		template <bool IsMax>
+		static EE_RET_TYPE Op_MaxMinS(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		{
+			const s32 a = static_cast<s32>(fpuRegs.fpr[op->rs].Word());
+			const s32 b = static_cast<s32>(fpuRegs.fpr[op->rt].Word());
+			// fp_max/fp_min: two negatives order backwards as integers.
+			const bool pick_max = IsMax != (a < 0 && b < 0);
+			fpuRegs.fpr[op->rd].SetWord(static_cast<u32>(pick_max ? std::max(a, b) : std::min(a, b)));
+			fpuRegs.fprc[31] &= ~kFcrOU;
+			EE_NEXT();
+		}
+
+		static EE_RET_TYPE Op_CVT_W_S(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		{
+			const u32 fs = fpuRegs.fpr[op->rs].Word();
+			u32 r;
+			if ((fs & 0x7F800000u) <= 0x4E800000u)
+				r = static_cast<u32>(static_cast<s32>(std::bit_cast<float>(fs)));
+			else
+				r = (fs & 0x80000000u) ? 0x80000000u : 0x7FFFFFFFu;
+			fpuRegs.fpr[op->rd].SetWord(r);
+			EE_NEXT();
+		}
+
+		static EE_RET_TYPE Op_CVT_S_W(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		{
+			const s32 w = static_cast<s32>(fpuRegs.fpr[op->rs].Word());
+			fpuRegs.fpr[op->rd].SetWord(std::bit_cast<u32>(static_cast<float>(w)));
+			EE_NEXT();
+		}
+
+		// C_cond_S on eeToDouble's values: a zero exponent field is zero, and the
+		// rest order as sign-magnitude integers.
+		static __fi s32 Cop1CompareKey(u32 w)
+		{
+			const s32 mag = static_cast<s32>(w & 0x7FFFFFFFu);
+			return (w & 0x7F800000u) == 0 ? 0 : (w & 0x80000000u) ? -mag : mag;
+		}
+
+		template <u32 Cond> // 0 F, 1 EQ, 2 LT, 3 LE
+		static EE_RET_TYPE Op_CmpS(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		{
+			bool c = false;
+			if constexpr (Cond != 0)
+			{
+				const s32 a = Cop1CompareKey(fpuRegs.fpr[op->rs].Word());
+				const s32 b = Cop1CompareKey(fpuRegs.fpr[op->rt].Word());
+				c = Cond == 1 ? a == b : Cond == 2 ? a < b : a <= b;
+			}
+			fpuRegs.fprc[31] = c ? (fpuRegs.fprc[31] | kFcrC) : (fpuRegs.fprc[31] & ~kFcrC);
 			EE_NEXT();
 		}
 
@@ -1751,6 +1900,49 @@ namespace NoJITImprovements
 						out.rt = rt;
 						return true;
 					}
+					EeTapeFn fn = nullptr;
+					if (rs == 0x10) // .S
+					{
+						switch (code & 0x3Fu)
+						{
+							case 0x00: fn = Op_AddSubS<false, false>; break;
+							case 0x01: fn = Op_AddSubS<true, false>; break;
+							case 0x02: fn = Op_MulS<false>; break;
+							case 0x05: fn = Op_ABS_S; break;
+							case 0x06: fn = Op_MOV_S; break;
+							case 0x07: fn = Op_NEG_S; break;
+							case 0x18: fn = Op_AddSubS<false, true>; break;
+							case 0x19: fn = Op_AddSubS<true, true>; break;
+							case 0x1A: fn = Op_MulS<true>; break;
+							case 0x1C: fn = Op_MaddSubS<false, false>; break;
+							case 0x1D: fn = Op_MaddSubS<true, false>; break;
+							case 0x1E: fn = Op_MaddSubS<false, true>; break;
+							case 0x1F: fn = Op_MaddSubS<true, true>; break;
+							case 0x24: fn = Op_CVT_W_S; break;
+							case 0x28: fn = Op_MaxMinS<true>; break;
+							case 0x29: fn = Op_MaxMinS<false>; break;
+							case 0x30: fn = Op_CmpS<0>; break;
+							case 0x32: fn = Op_CmpS<1>; break;
+							case 0x34: fn = Op_CmpS<2>; break;
+							case 0x36: fn = Op_CmpS<3>; break;
+							default: break;
+						}
+					}
+					else if (rs == 0x14 && (code & 0x3Fu) == 0x20) // CVT.S.W
+					{
+						fn = Op_CVT_S_W;
+					}
+					if (fn)
+					{
+						out.fn = fn;
+						out.rd = sa;
+						out.rs = rd;
+						out.rt = rt;
+#ifdef PCSX2_RECOMPILER_TESTS
+						++s_tape_fpu_ops;
+#endif
+						return true;
+					}
 					break;
 				}
 				case 0x19: out.fn = rt ? Op_DADDIU : Op_NOP; out.rd = rt; out.rs = rs; out.imm = sext16; return true;
@@ -2387,6 +2579,7 @@ namespace NoJITImprovements
 		s_tape_chain_count = 0;
 		s_tape_fused_ops = 0;
 		s_tape_mmi_ops = 0;
+		s_tape_fpu_ops = 0;
 #endif
 	}
 
@@ -2501,7 +2694,7 @@ namespace NoJITImprovements
 
 	u64 GetTapeFpuOpCountForTest()
 	{
-		return 0;
+		return s_tape_fpu_ops;
 	}
 #endif
 }
