@@ -4,6 +4,7 @@
 #include "Common.h"
 
 #include "VUmicro.h"
+#include "VuCachedInterp.h"
 #include "VU1Trace.h"
 #include "GS.h"
 #include "Gif_Unit.h"
@@ -255,6 +256,12 @@ void InterpVU1::Reset()
 	VU1.ialuwritepos = 0;
 	VU1.ialureadpos = 0;
 	VU1.ialucount = 0;
+	VuCachedInterp::Reset(1);
+}
+
+void InterpVU1::Clear(u32 addr, u32 size)
+{
+	VuCachedInterp::Clear(1, addr, size);
 }
 
 void InterpVU1::SetStartPC(u32 startPC)
@@ -292,6 +299,11 @@ void InterpVU1::Execute(u32 cycles)
 #endif
 
 	u64 startcycles = VU1.cycle;
+
+#ifdef PCSX2_RECOMPILER_TESTS
+	if (!mvu_divtrace::g_enabled.load(std::memory_order_relaxed))
+#endif
+		VuCachedInterp::Execute(1, cycles, startcycles);
 
 	while ((VU1.cycle - startcycles) < cycles)
 	{

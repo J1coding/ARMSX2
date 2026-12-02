@@ -5,6 +5,7 @@
 
 #include "EECycleRate.h"
 #include "VUmicro.h"
+#include "VuCachedInterp.h"
 #include "microVU_Divtrace.h"
 #include "vu_capture.h"
 
@@ -247,6 +248,12 @@ void InterpVU0::Reset()
 	VU0.ialuwritepos = 0;
 	VU0.ialureadpos = 0;
 	VU0.ialucount = 0;
+	VuCachedInterp::Reset(0);
+}
+
+void InterpVU0::Clear(u32 addr, u32 size)
+{
+	VuCachedInterp::Clear(0, addr, size);
 }
 void InterpVU0::SetStartPC(u32 startPC)
 {
@@ -276,6 +283,12 @@ void InterpVU0::Execute(u32 cycles)
 #endif
 
 	u64 startcycles = VU0.cycle;
+
+#ifdef PCSX2_RECOMPILER_TESTS
+	if (!mvu_divtrace::g_enabled.load(std::memory_order_relaxed))
+#endif
+		VuCachedInterp::Execute(0, cycles, startcycles);
+
 	while ((VU0.cycle - startcycles) < cycles)
 	{
 		if (!(VU0.VI[REG_VPU_STAT].UL & 0x1))

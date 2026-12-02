@@ -365,6 +365,242 @@ static __fi void MaddSubVec(VURegs* VU, VECTOR* dst, uint32x4_t acc,
 	MaddSubScalarFallback(VU, dst, acc, a, b, xyzw, issub);
 }
 
+static __fi u32 PackMacGeneral(VECTOR* dst, uint32x4_t val,
+	uint32x4_t ovMask, uint32x4_t ufMask, u32 xyzw, u32 extraSticky)
+{
+	const uint32x4_t active = vld1q_u32(kLaneMask[xyzw]);
+	const uint32x4_t outVal = vorrq_u32(val, vshrq_n_u32(ovMask, 1));
+	if (dst)
+		StoreMasked(dst->UL, outVal, xyzw);
+
+	const uint32x4_t uf = vbicq_u32(ufMask, ovMask);
+	const uint32x4_t signMask = vreinterpretq_u32_s32(vcltzq_s32(vreinterpretq_s32_u32(val)));
+	const uint32x4_t zeroVal = vceqzq_u32(vbicq_u32(val, vdupq_n_u32(0x80000000u)));
+	const uint32x4_t zMask = vbicq_u32(vorrq_u32(uf, zeroVal), ovMask);
+
+	const uint32x4_t w = vandq_u32(active, vld1q_u32(kMacWeightZ));
+	uint32x4_t bits = vandq_u32(zMask, w);
+	bits = vorrq_u32(bits, vshlq_n_u32(vandq_u32(signMask, w), 4));
+	bits = vorrq_u32(bits, vshlq_n_u32(vandq_u32(uf, w), 8));
+	bits = vorrq_u32(bits, vshlq_n_u32(vandq_u32(ovMask, w), 12));
+	return (extraSticky << 16) | vaddvq_u32(bits);
+}
+
+static __fi u32 PackMacNoOvUf(VECTOR* dst, uint32x4_t val,
+	uint32x4_t active, u32 xyzw, u32 extraSticky)
+{
+	if (dst)
+		StoreMasked(dst->UL, val, xyzw);
+
+	const uint32x4_t w = vandq_u32(active, vld1q_u32(kMacWeightZ));
+	const uint32x4_t sMask = vreinterpretq_u32_s32(vcltzq_s32(vreinterpretq_s32_u32(val)));
+	const uint32x4_t zMask = vceqzq_u32(vbicq_u32(val, vdupq_n_u32(0x80000000u)));
+	const uint32x4_t bits = vorrq_u32(vandq_u32(zMask, w), vshlq_n_u32(vandq_u32(sMask, w), 4));
+	return (extraSticky << 16) | vaddvq_u32(bits);
+}
+
+template <bool NeedFlags>
+static __noinline u32 AddSubScalarRet(VECTOR* dst, uint32x4_t a, uint32x4_t b, u32 xyzw, bool issub)
+{
+	alignas(16) u32 aArr[4], bArr[4], rArr[4]{}, ovArr[4]{}, ufArr[4]{};
+	vst1q_u32(aArr, a);
+	vst1q_u32(bArr, b);
+	for (int lane = 0; lane < 4; ++lane)
+	{
+		if (((xyzw >> (3 - lane)) & 1u) == 0u)
+			continue;
+		const EeFpuModel::Result r = EeFpuModel::AddSub(aArr[lane], bArr[lane], issub);
+		rArr[lane] = r.bits;
+		ovArr[lane] = r.overflow ? ~0u : 0u;
+		ufArr[lane] = r.underflow ? ~0u : 0u;
+	}
+	const uint32x4_t rv = vld1q_u32(rArr);
+	const uint32x4_t ov = vld1q_u32(ovArr);
+	if constexpr (!NeedFlags)
+	{
+		if (dst)
+			StoreMasked(dst->UL, vorrq_u32(rv, vshrq_n_u32(ov, 1)), xyzw);
+		return 0u;
+	}
+	else
+	{
+		return PackMacGeneral(dst, rv, ov, vld1q_u32(ufArr), xyzw, 0u);
+	}
+}
+
+template <bool NeedFlags>
+static __noinline u32 MulScalarRet(VECTOR* dst, uint32x4_t a, uint32x4_t b, u32 xyzw)
+{
+	alignas(16) u32 aArr[4], bArr[4], rArr[4]{}, ovArr[4]{}, ufArr[4]{};
+	vst1q_u32(aArr, a);
+	vst1q_u32(bArr, b);
+	for (int lane = 0; lane < 4; ++lane)
+	{
+		if (((xyzw >> (3 - lane)) & 1u) == 0u)
+			continue;
+		const EeFpuModel::Result r = EeFpuModel::Mul(aArr[lane], bArr[lane]);
+		rArr[lane] = r.bits;
+		ovArr[lane] = r.overflow ? ~0u : 0u;
+		ufArr[lane] = r.underflow ? ~0u : 0u;
+	}
+	const uint32x4_t rv = vld1q_u32(rArr);
+	const uint32x4_t ov = vld1q_u32(ovArr);
+	if constexpr (!NeedFlags)
+	{
+		if (dst)
+			StoreMasked(dst->UL, vorrq_u32(rv, vshrq_n_u32(ov, 1)), xyzw);
+		return 0u;
+	}
+	else
+	{
+		return PackMacGeneral(dst, rv, ov, vld1q_u32(ufArr), xyzw, 0u);
+	}
+}
+
+template <bool NeedFlags>
+static __noinline u32 MaddSubScalarRet(VECTOR* dst, uint32x4_t acc,
+	uint32x4_t a, uint32x4_t b, u32 xyzw, bool issub)
+{
+	alignas(16) u32 accArr[4], aArr[4], bArr[4], rArr[4]{}, ovArr[4]{}, ufArr[4]{};
+	vst1q_u32(accArr, acc);
+	vst1q_u32(aArr, a);
+	vst1q_u32(bArr, b);
+	u32 sticky = 0u;
+	for (int lane = 0; lane < 4; ++lane)
+	{
+		if (((xyzw >> (3 - lane)) & 1u) == 0u)
+			continue;
+		const EeFpuModel::Accumulate r = EeFpuModel::MulAccumulate(accArr[lane], aArr[lane], bArr[lane], issub);
+		rArr[lane] = r.result.bits;
+		ovArr[lane] = r.result.overflow ? ~0u : 0u;
+		ufArr[lane] = r.result.underflow ? ~0u : 0u;
+		if constexpr (NeedFlags)
+			sticky |= ProductStickyScalar(r.product);
+	}
+	const uint32x4_t rv = vld1q_u32(rArr);
+	const uint32x4_t ov = vld1q_u32(ovArr);
+	if constexpr (!NeedFlags)
+	{
+		if (dst)
+			StoreMasked(dst->UL, vorrq_u32(rv, vshrq_n_u32(ov, 1)), xyzw);
+		return 0u;
+	}
+	else
+	{
+		return PackMacGeneral(dst, rv, ov, vld1q_u32(ufArr), xyzw, sticky);
+	}
+}
+
+template <bool NeedFlags>
+static __fi u32 AddSubVecChop(VECTOR* dst, uint32x4_t a, uint32x4_t b, u32 xyzw, bool issub)
+{
+	const uint32x4_t active = vld1q_u32(kLaneMask[xyzw]);
+	const uint32x4_t signBit = vdupq_n_u32(0x80000000u);
+	const uint32x4_t magA = vbicq_u32(a, signBit);
+	const uint32x4_t magB = vbicq_u32(b, signBit);
+	const uint32x4_t expA = vshrq_n_u32(magA, 23);
+	const uint32x4_t expB = vshrq_n_u32(magB, 23);
+	const uint32x4_t ok = vandq_u32(AddSubValidMask(magA, expA), AddSubValidMask(magB, expB));
+	if (vmaxvq_u32(vbicq_u32(active, ok)) == 0u) [[likely]]
+	{
+		uint32x4_t am = a;
+		uint32x4_t bm = b;
+		GuardMaskAddSub(am, bm, expA, expB);
+		if (issub)
+			bm = veorq_u32(bm, signBit);
+		const uint32x4_t res = vreinterpretq_u32_f32(vaddq_f32(vreinterpretq_f32_u32(am), vreinterpretq_f32_u32(bm)));
+		if constexpr (!NeedFlags)
+		{
+			if (dst)
+				StoreMasked(dst->UL, res, xyzw);
+			return 0u;
+		}
+		else
+		{
+			return PackMacNoOvUf(dst, res, active, xyzw, 0u);
+		}
+	}
+	return AddSubScalarRet<NeedFlags>(dst, a, b, xyzw, issub);
+}
+
+template <bool NeedFlags>
+static __fi u32 MulVecChop(VECTOR* dst, uint32x4_t a, uint32x4_t b, u32 xyzw)
+{
+	const uint32x4_t active = vld1q_u32(kLaneMask[xyzw]);
+	if (vmaxvq_u32(vbicq_u32(active, MulValidMask(a, b))) == 0u) [[likely]]
+	{
+		const uint32x4_t res = GuardedMulCore(a, b, active);
+		if constexpr (!NeedFlags)
+		{
+			if (dst)
+				StoreMasked(dst->UL, res, xyzw);
+			return 0u;
+		}
+		else
+		{
+			return PackMacNoOvUf(dst, res, active, xyzw, 0u);
+		}
+	}
+	return MulScalarRet<NeedFlags>(dst, a, b, xyzw);
+}
+
+template <bool NeedFlags>
+static __fi u32 MaddSubVecChop(VECTOR* dst, uint32x4_t acc,
+	uint32x4_t a, uint32x4_t b, u32 xyzw, bool issub)
+{
+	const uint32x4_t active = vld1q_u32(kLaneMask[xyzw]);
+	const uint32x4_t signBit = vdupq_n_u32(0x80000000u);
+	const uint32x4_t magAcc = vbicq_u32(acc, signBit);
+	const uint32x4_t expAcc = vshrq_n_u32(magAcc, 23);
+	const uint32x4_t ok = vandq_u32(MulValidMask(a, b), AddSubValidMask(magAcc, expAcc));
+	if (vmaxvq_u32(vbicq_u32(active, ok)) == 0u) [[likely]]
+	{
+		const uint32x4_t prod = GuardedMulCore(a, b, active);
+		const uint32x4_t pMag = vbicq_u32(prod, signBit);
+		u32 extraSticky = 0u;
+		if constexpr (NeedFlags)
+		{
+			const uint32x4_t w = vandq_u32(active, vld1q_u32(kMacWeightZ));
+			const uint32x4_t pS = vreinterpretq_u32_s32(vcltzq_s32(vreinterpretq_s32_u32(prod)));
+			const uint32x4_t pZ = vceqzq_u32(pMag);
+			const u32 pm = vaddvq_u32(vorrq_u32(vandq_u32(pZ, w), vshlq_n_u32(vandq_u32(pS, w), 4)));
+			extraSticky = ((pm & 0x000Fu) ? 0x1u : 0u) | ((pm & 0x00F0u) ? 0x2u : 0u);
+		}
+		uint32x4_t accM = acc;
+		uint32x4_t prodM = prod;
+		const uint32x4_t expProd = vshrq_n_u32(pMag, 23);
+		GuardMaskAddSub(accM, prodM, expAcc, expProd);
+		if (issub)
+			prodM = veorq_u32(prodM, signBit);
+		const uint32x4_t res = vreinterpretq_u32_f32(vaddq_f32(vreinterpretq_f32_u32(accM), vreinterpretq_f32_u32(prodM)));
+		if constexpr (!NeedFlags)
+		{
+			if (dst)
+				StoreMasked(dst->UL, res, xyzw);
+			return 0u;
+		}
+		else
+		{
+			return PackMacNoOvUf(dst, res, active, xyzw, extraSticky);
+		}
+	}
+	return MaddSubScalarRet<NeedFlags>(dst, acc, a, b, xyzw, issub);
+}
+
+#else
+
+static __fi u32 PackLaneMac(u32 bits, bool ov, bool uf, int lane)
+{
+	const u32 shift = static_cast<u32>(3 - lane);
+	const u32 sign = (bits >> 31) & 1u;
+	if (ov)
+		return (1u << (12u + shift)) | (sign << (4u + shift));
+	if (uf)
+		return (1u << (8u + shift)) | (1u << shift) | (sign << (4u + shift));
+	const u32 z = ((bits & 0x7FFFFFFFu) == 0u) ? 1u : 0u;
+	return (z << shift) | (sign << (4u + shift));
+}
+
 #endif // VU_NEON_INTERP
 } // namespace detail
 
@@ -668,6 +904,206 @@ static __fi void OpMsub(VURegs* VU, VECTOR* dst, const VECTOR& acc, const VECTOR
 	fsRot.UL[0] = fs.UL[1]; fsRot.UL[1] = fs.UL[2]; fsRot.UL[2] = fs.UL[0]; fsRot.UL[3] = fs.UL[3];
 	ftRot.UL[0] = ft.UL[2]; ftRot.UL[1] = ft.UL[0]; ftRot.UL[2] = ft.UL[1]; ftRot.UL[3] = 0u;
 	MaddSub(VU, dst, acc, fsRot, ftRot, xyzw, true);
+#endif
+}
+
+// --- Cached-interpreter helpers (caller guarantees FPCR chop-to-zero on ARM64) ---
+
+static __fi bool IsHostChopZero()
+{
+#if VU_NEON_INTERP
+	return detail::IsFpcrChopZero();
+#else
+	return true;
+#endif
+}
+
+static __fi u32 ClipBits(const VECTOR& fs, u32 ftW)
+{
+#if VU_NEON_INTERP
+	const s32 limit = (ftW & 0x7f800000u) ? static_cast<s32>(ftW & 0x7fffffffu) : 0x007fffff;
+	const int32x4_t vLim = vdupq_n_s32(limit);
+	const uint32x4_t vFs = vld1q_u32(fs.UL);
+	const uint32x4_t vFsNeg = veorq_u32(vFs, vdupq_n_u32(0x80000000u));
+	const uint32x4_t gtPos = vcgtq_s32(vreinterpretq_s32_u32(vFs), vLim);
+	const uint32x4_t gtNeg = vcgtq_s32(vreinterpretq_s32_u32(vFsNeg), vLim);
+	const uint32x4_t bits = vorrq_u32(
+		vandq_u32(gtPos, vld1q_u32(detail::kClipWeightPos)),
+		vandq_u32(gtNeg, vld1q_u32(detail::kClipWeightNeg)));
+	return vaddvq_u32(bits);
+#else
+	s32 value = static_cast<s32>(ftW);
+	value = (value & 0x7f800000) ? (value & 0x7fffffff) : 0x007fffff;
+	u32 bits = 0u;
+	if (static_cast<s32>(fs.i.x) > value) bits |= 0x01u;
+	if (static_cast<s32>(fs.i.x ^ 0x80000000u) > value) bits |= 0x02u;
+	if (static_cast<s32>(fs.i.y) > value) bits |= 0x04u;
+	if (static_cast<s32>(fs.i.y ^ 0x80000000u) > value) bits |= 0x08u;
+	if (static_cast<s32>(fs.i.z) > value) bits |= 0x10u;
+	if (static_cast<s32>(fs.i.z ^ 0x80000000u) > value) bits |= 0x20u;
+	return bits;
+#endif
+}
+
+template <bool NeedFlags>
+static __fi u32 AddSubChop(VECTOR* dst, const VECTOR& fs, const VECTOR& ft, u32 xyzw, bool issub)
+{
+#if VU_NEON_INTERP
+	return detail::AddSubVecChop<NeedFlags>(dst, vld1q_u32(fs.UL), vld1q_u32(ft.UL), xyzw, issub);
+#else
+	u32 mac = 0u;
+	for (int lane = 0; lane < 4; ++lane)
+	{
+		if (((xyzw >> (3 - lane)) & 1u) == 0u)
+			continue;
+		const auto r = EeFpuModel::AddSub(fs.UL[lane], ft.UL[lane], issub);
+		if (dst)
+			dst->UL[lane] = r.overflow ? (r.bits | 0x7FFFFFFFu) : r.bits;
+		if constexpr (NeedFlags)
+			mac |= detail::PackLaneMac(r.bits, r.overflow, r.underflow, lane);
+	}
+	return mac;
+#endif
+}
+
+template <bool NeedFlags>
+static __fi u32 AddSubBroadcastChop(VECTOR* dst, const VECTOR& fs, u32 bc, u32 xyzw, bool issub)
+{
+#if VU_NEON_INTERP
+	return detail::AddSubVecChop<NeedFlags>(dst, vld1q_u32(fs.UL), vdupq_n_u32(bc), xyzw, issub);
+#else
+	u32 mac = 0u;
+	for (int lane = 0; lane < 4; ++lane)
+	{
+		if (((xyzw >> (3 - lane)) & 1u) == 0u)
+			continue;
+		const auto r = EeFpuModel::AddSub(fs.UL[lane], bc, issub);
+		if (dst)
+			dst->UL[lane] = r.overflow ? (r.bits | 0x7FFFFFFFu) : r.bits;
+		if constexpr (NeedFlags)
+			mac |= detail::PackLaneMac(r.bits, r.overflow, r.underflow, lane);
+	}
+	return mac;
+#endif
+}
+
+template <bool NeedFlags>
+static __fi u32 MulChop(VECTOR* dst, const VECTOR& fs, const VECTOR& ft, u32 xyzw)
+{
+#if VU_NEON_INTERP
+	return detail::MulVecChop<NeedFlags>(dst, vld1q_u32(fs.UL), vld1q_u32(ft.UL), xyzw);
+#else
+	u32 mac = 0u;
+	for (int lane = 0; lane < 4; ++lane)
+	{
+		if (((xyzw >> (3 - lane)) & 1u) == 0u)
+			continue;
+		const auto r = EeFpuModel::Mul(fs.UL[lane], ft.UL[lane]);
+		if (dst)
+			dst->UL[lane] = r.overflow ? (r.bits | 0x7FFFFFFFu) : r.bits;
+		if constexpr (NeedFlags)
+			mac |= detail::PackLaneMac(r.bits, r.overflow, r.underflow, lane);
+	}
+	return mac;
+#endif
+}
+
+template <bool NeedFlags>
+static __fi u32 MulBroadcastChop(VECTOR* dst, const VECTOR& fs, u32 bc, u32 xyzw)
+{
+#if VU_NEON_INTERP
+	return detail::MulVecChop<NeedFlags>(dst, vld1q_u32(fs.UL), vdupq_n_u32(bc), xyzw);
+#else
+	u32 mac = 0u;
+	for (int lane = 0; lane < 4; ++lane)
+	{
+		if (((xyzw >> (3 - lane)) & 1u) == 0u)
+			continue;
+		const auto r = EeFpuModel::Mul(fs.UL[lane], bc);
+		if (dst)
+			dst->UL[lane] = r.overflow ? (r.bits | 0x7FFFFFFFu) : r.bits;
+		if constexpr (NeedFlags)
+			mac |= detail::PackLaneMac(r.bits, r.overflow, r.underflow, lane);
+	}
+	return mac;
+#endif
+}
+
+template <bool NeedFlags>
+static __fi u32 MaddSubChop(VECTOR* dst, const VECTOR& acc, const VECTOR& fs, const VECTOR& ft, u32 xyzw, bool issub)
+{
+#if VU_NEON_INTERP
+	return detail::MaddSubVecChop<NeedFlags>(dst, vld1q_u32(acc.UL), vld1q_u32(fs.UL), vld1q_u32(ft.UL), xyzw, issub);
+#else
+	u32 mac = 0u, sticky = 0u;
+	for (int lane = 0; lane < 4; ++lane)
+	{
+		if (((xyzw >> (3 - lane)) & 1u) == 0u)
+			continue;
+		const auto r = EeFpuModel::MulAccumulate(acc.UL[lane], fs.UL[lane], ft.UL[lane], issub);
+		if (dst)
+			dst->UL[lane] = r.result.overflow ? (r.result.bits | 0x7FFFFFFFu) : r.result.bits;
+		if constexpr (NeedFlags)
+		{
+			mac |= detail::PackLaneMac(r.result.bits, r.result.overflow, r.result.underflow, lane);
+			sticky |= detail::ProductStickyScalar(r.product);
+		}
+	}
+	return (sticky << 16) | mac;
+#endif
+}
+
+template <bool NeedFlags>
+static __fi u32 MaddSubBroadcastChop(VECTOR* dst, const VECTOR& acc, const VECTOR& fs, u32 bc, u32 xyzw, bool issub)
+{
+#if VU_NEON_INTERP
+	return detail::MaddSubVecChop<NeedFlags>(dst, vld1q_u32(acc.UL), vld1q_u32(fs.UL), vdupq_n_u32(bc), xyzw, issub);
+#else
+	u32 mac = 0u, sticky = 0u;
+	for (int lane = 0; lane < 4; ++lane)
+	{
+		if (((xyzw >> (3 - lane)) & 1u) == 0u)
+			continue;
+		const auto r = EeFpuModel::MulAccumulate(acc.UL[lane], fs.UL[lane], bc, issub);
+		if (dst)
+			dst->UL[lane] = r.result.overflow ? (r.result.bits | 0x7FFFFFFFu) : r.result.bits;
+		if constexpr (NeedFlags)
+		{
+			mac |= detail::PackLaneMac(r.result.bits, r.result.overflow, r.result.underflow, lane);
+			sticky |= detail::ProductStickyScalar(r.product);
+		}
+	}
+	return (sticky << 16) | mac;
+#endif
+}
+
+template <bool NeedFlags>
+static __fi u32 OpMulaChop(VECTOR* acc, const VECTOR& fs, const VECTOR& ft, u32 xyzw)
+{
+#if VU_NEON_INTERP
+	const uint32x4_t fsRot = vreinterpretq_u32_u8(vqtbl1q_u8(vreinterpretq_u8_u32(vld1q_u32(fs.UL)), vld1q_u8(detail::kOpRotFs)));
+	const uint32x4_t ftRot = vreinterpretq_u32_u8(vqtbl1q_u8(vreinterpretq_u8_u32(vld1q_u32(ft.UL)), vld1q_u8(detail::kOpRotFt)));
+	return detail::MulVecChop<NeedFlags>(acc, fsRot, ftRot, xyzw);
+#else
+	VECTOR fsRot, ftRot;
+	fsRot.UL[0] = fs.UL[1]; fsRot.UL[1] = fs.UL[2]; fsRot.UL[2] = fs.UL[0]; fsRot.UL[3] = fs.UL[3];
+	ftRot.UL[0] = ft.UL[2]; ftRot.UL[1] = ft.UL[0]; ftRot.UL[2] = ft.UL[1]; ftRot.UL[3] = 0u;
+	return MulChop<NeedFlags>(acc, fsRot, ftRot, xyzw);
+#endif
+}
+
+template <bool NeedFlags>
+static __fi u32 OpMsubChop(VECTOR* dst, const VECTOR& acc, const VECTOR& fs, const VECTOR& ft, u32 xyzw)
+{
+#if VU_NEON_INTERP
+	const uint32x4_t fsRot = vreinterpretq_u32_u8(vqtbl1q_u8(vreinterpretq_u8_u32(vld1q_u32(fs.UL)), vld1q_u8(detail::kOpRotFs)));
+	const uint32x4_t ftRot = vreinterpretq_u32_u8(vqtbl1q_u8(vreinterpretq_u8_u32(vld1q_u32(ft.UL)), vld1q_u8(detail::kOpRotFt)));
+	return detail::MaddSubVecChop<NeedFlags>(dst, vld1q_u32(acc.UL), fsRot, ftRot, xyzw, true);
+#else
+	VECTOR fsRot, ftRot;
+	fsRot.UL[0] = fs.UL[1]; fsRot.UL[1] = fs.UL[2]; fsRot.UL[2] = fs.UL[0]; fsRot.UL[3] = fs.UL[3];
+	ftRot.UL[0] = ft.UL[2]; ftRot.UL[1] = ft.UL[0]; ftRot.UL[2] = ft.UL[1]; ftRot.UL[3] = 0u;
+	return MaddSubChop<NeedFlags>(dst, acc, fsRot, ftRot, xyzw, true);
 #endif
 }
 

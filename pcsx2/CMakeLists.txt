@@ -166,6 +166,9 @@ set(pcsx2Sources
 	VU0microInterp.cpp
 	VU1micro.cpp
 	VU1microInterp.cpp
+	VuCachedInterp.cpp
+	arm64/vuaot/VuAotDecode.cpp
+	arm64/vuaot/VuAotPipe.cpp
 	VU1Trace.cpp
 	VUflags.cpp
 	vu_capture.cpp
@@ -272,6 +275,11 @@ set(pcsx2Headers
 	VUflags.h
 	VUmicro.h
 	VuMulBand.h
+	VuCachedInterp.h
+	VuNeonInterp.h
+	arm64/vuaot/VuAotDecode.h
+	arm64/vuaot/VuAotMvuTrace.h
+	arm64/vuaot/VuAotPipe.h
 	VUops.h)
 
 # CDVD sources
@@ -1486,12 +1494,10 @@ set(pcsx2arm64Sources
 	arm64/microVU-arm64.cpp
 	arm64/microVU_JumpTable-arm64.cpp
 	arm64/vuaot/VuAotBackground.cpp
-	arm64/vuaot/VuAotDecode.cpp
 	arm64/vuaot/VuAotGraph.cpp
 	arm64/vuaot/VuAotIR.cpp
 	arm64/vuaot/VuAotLower.cpp
 	arm64/vuaot/VuAotMvuTrace.cpp
-	arm64/vuaot/VuAotPipe.cpp
 	arm64/vuaot/VuAotTier.cpp
 	arm64/vuaot/VuAotRegion.cpp
 	x86/iR5900Analysis.cpp  # arch-neutral EE instruction-liveness analysis, shared with the x86 build
@@ -1520,13 +1526,10 @@ set(pcsx2arm64Headers
 	arm64/VuFmacFlags-arm64.h
 	arm64/microVU_JumpTable-arm64.h
 	arm64/vuaot/VuAotBackground.h
-	arm64/vuaot/VuAotDecode.h
 	arm64/vuaot/VuAotGraph.h
 	arm64/vuaot/VuAotIR.h
 	arm64/vuaot/VuAotLive.h
 	arm64/vuaot/VuAotLower.h
-	arm64/vuaot/VuAotMvuTrace.h
-	arm64/vuaot/VuAotPipe.h
 	arm64/vuaot/VuAotTier.h
 	arm64/vuaot/VuAotRegion.h
 )
