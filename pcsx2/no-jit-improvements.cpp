@@ -2498,5 +2498,10 @@ namespace NoJITImprovements
 	{
 		return s_tape_mmi_ops;
 	}
+
+	u64 GetTapeFpuOpCountForTest()
+	{
+		return 0;
+	}
 #endif
 }

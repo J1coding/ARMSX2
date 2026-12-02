@@ -182,5 +182,6 @@ namespace NoJITImprovements
 	u64 GetTapeChainCountForTest();
 	u64 GetTapeFusedOpCountForTest();
 	u64 GetTapeMmiOpCountForTest();
+	u64 GetTapeFpuOpCountForTest();
 #endif
 }

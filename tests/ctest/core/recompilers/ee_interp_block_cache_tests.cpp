@@ -2924,3 +2924,289 @@ TEST(EeInterpBlockCache, TapeMmiNeonPackedAndEdgeCasesExact)
 
 	EXPECT_GT(NoJITImprovements::GetTapeMmiOpCountForTest(), 0u);
 }
+
+TEST(EeInterpBlockCache, TapeCop1FpuFastpathAndBoundaryExact)
+{
+	const ScopedInterpCacheEnv env;
+	struct ScopedFpuFullMode
+	{
+		bool saved;
+		ScopedFpuFullMode() : saved(EmuConfig.Cpu.Recompiler.fpuFullMode) {}
+		~ScopedFpuFullMode()
+		{
+			EmuConfig.Cpu.Recompiler.fpuFullMode = saved;
+			eeFprSyncSlotFormat();
+		}
+	};
+
+	auto make_rec = [](std::vector<u32>& prog, s16& slot) {
+		return [&](u32 f) {
+			prog.push_back(SWC1(f, slot, reg::a0));
+			slot += 4;
+			prog.push_back(CFC1(reg::v0, 31));
+			prog.push_back(SW(reg::v0, slot, reg::a0));
+			slot += 4;
+		};
+	};
+	auto make_rec_flags = [](std::vector<u32>& prog, s16& slot) {
+		return [&]() {
+			prog.push_back(CFC1(reg::v0, 31));
+			prog.push_back(SW(reg::v0, slot, reg::a0));
+			slot += 4;
+		};
+	};
+
+	// Part A: All 21 COP1 ops in normal domain + CVT/MAX/MIN/C.* edge cases under both FPR layouts.
+	{
+		ScopedFpuFullMode fpu_guard;
+		std::vector<u32> prog = {
+			MFC0(reg::t8, kCp0Count),
+			LUI(reg::a0, kScratch >> 16),
+		};
+		s16 slot = 0;
+		auto rec = make_rec(prog, slot);
+		auto recf = make_rec_flags(prog, slot);
+
+		// Normal arithmetic, unary ops, and ACC forms (including fd==fs / fd==ft aliasing).
+		prog.push_back(ADD_S(10, 0, 1)); rec(10);
+		prog.push_back(SUB_S(10, 0, 1)); rec(10);
+		prog.push_back(MUL_S(10, 0, 1)); rec(10);
+		prog.push_back(ABS_S(11, 2));    rec(11);
+		prog.push_back(NEG_S(11, 0));    rec(11);
+		prog.push_back(MOV_S(12, 2));    rec(12);
+		prog.push_back(ADD_S(12, 12, 1)); rec(12); // fd == fs
+		prog.push_back(MUL_S(12, 1, 12)); rec(12); // fd == ft
+		prog.push_back(ADDA_S(0, 1));     recf();
+		prog.push_back(MADD_S(13, 0, 2)); rec(13);
+		prog.push_back(SUBA_S(0, 2));     recf();
+		prog.push_back(MSUB_S(13, 1, 2)); rec(13);
+		prog.push_back(MULA_S(1, 2));     recf();
+		prog.push_back(MADDA_S(0, 1));    recf();
+		prog.push_back(MSUBA_S(2, 3));    recf();
+		prog.push_back(ADD_S(14, 3, 4));  rec(14); // +0.0 + -0.0
+		prog.push_back(SUB_S(14, 4, 3));  rec(14); // -0.0 - +0.0
+
+		// MAX.S / MIN.S across normal, signed zeros, and top-binade values.
+		prog.push_back(MAX_S(15, 0, 2)); rec(15);
+		prog.push_back(MIN_S(15, 0, 2)); rec(15);
+		prog.push_back(MAX_S(15, 3, 4)); rec(15);
+		prog.push_back(MIN_S(15, 3, 4)); rec(15);
+		prog.push_back(MAX_S(15, 5, 6)); rec(15);
+		prog.push_back(MIN_S(15, 7, 8)); rec(15);
+
+		// CVT.W.S (normal, negative, saturation, top-binade) and CVT.S.W (rounding + extremes).
+		for (u32 f : {0u, 2u, 3u, 4u, 5u, 6u, 7u, 8u, 20u, 21u, 22u, 23u})
+		{
+			prog.push_back(CVT_W_S(16, f));
+			rec(16);
+		}
+		for (u32 f : {24u, 25u, 26u, 27u, 28u, 29u})
+		{
+			prog.push_back(CVT_S_W(17, f));
+			rec(17);
+		}
+
+		// C.F.S / C.EQ.S / C.LT.S / C.LE.S on normal, +/-0, denormals, and top-binade.
+		const std::pair<u32, u32> cmp_pairs[] = {
+			{0, 1}, {1, 0}, {0, 0}, {3, 4}, {4, 3}, {3, 18}, {4, 19}, {5, 6}, {6, 5}, {7, 8},
+		};
+		for (const auto& [fs, ft] : cmp_pairs)
+		{
+			prog.push_back(C_EQ_S(fs, ft)); recf();
+			prog.push_back(C_LT_S(fs, ft)); recf();
+			prog.push_back(C_LE_S(fs, ft)); recf();
+			prog.push_back(C_F_S(fs, ft));  recf();
+		}
+
+		prog.push_back(MFC0(reg::t9, kCp0Count));
+		prog.push_back(JR(reg::ra));
+		prog.push_back(NOP);
+
+		const std::vector<MemWindow> mem_win = {{kScratch, std::vector<u8>(static_cast<size_t>(slot))}};
+		for (const bool full_mode : {false, true})
+		{
+			SCOPED_TRACE(full_mode ? "fpuFullMode=true" : "fpuFullMode=false");
+			EmuConfig.Cpu.Recompiler.fpuFullMode = full_mode;
+			eeFprSyncSlotFormat();
+			ASSERT_EQ(g_eeFprSlotsRelocated, full_mode);
+
+			RunAndCompare(
+				kProgPc, prog,
+				[]() {
+					fpuRegs.fpr[0].SetWord(0x3FC00000u);  // +1.5
+					fpuRegs.fpr[1].SetWord(0x40200000u);  // +2.5
+					fpuRegs.fpr[2].SetWord(0xC0500000u);  // -3.25
+					fpuRegs.fpr[3].SetWord(0x00000000u);  // +0.0
+					fpuRegs.fpr[4].SetWord(0x80000000u);  // -0.0
+					fpuRegs.fpr[5].SetWord(0x7F800000u);  // +2^128 (top binade)
+					fpuRegs.fpr[6].SetWord(0x7FFFFFFFu);  // +EE max
+					fpuRegs.fpr[7].SetWord(0xFF800000u);  // -2^128
+					fpuRegs.fpr[8].SetWord(0xFFFFFFFFu);  // -EE max
+					fpuRegs.fpr[18].SetWord(0x00000001u); // +min denorm
+					fpuRegs.fpr[19].SetWord(0x80000001u); // -min denorm
+					fpuRegs.fpr[20].SetWord(0x4EFFFFFFu); // near +2^31
+					fpuRegs.fpr[21].SetWord(0x4F000000u); // +2^31 (saturates)
+					fpuRegs.fpr[22].SetWord(0xCF000000u); // -2^31
+					fpuRegs.fpr[23].SetWord(0xCF800000u); // -2^32 (saturates)
+					fpuRegs.fpr[24].SetWord(0x00000000u);
+					fpuRegs.fpr[25].SetWord(0x00000001u);
+					fpuRegs.fpr[26].SetWord(0xFFFFFFFFu); // -1
+					fpuRegs.fpr[27].SetWord(0x7FFFFFFFu); // INT32_MAX
+					fpuRegs.fpr[28].SetWord(0x80000000u); // INT32_MIN
+					fpuRegs.fpr[29].SetWord(0x01000001u); // rounding boundary
+					fpuRegs.ACC.SetWord(0x3F800000u);
+				},
+				{}, mem_win);
+		}
+	}
+
+	// Part B: Guard-bit cancellation + Booth 1-ULP multiplier deficit (exact + short-tail + MADD/MSUB).
+	{
+		std::vector<u32> prog = {
+			MFC0(reg::t8, kCp0Count),
+			LUI(reg::a0, kScratch >> 16),
+		};
+		s16 slot = 0;
+		auto rec = make_rec(prog, slot);
+
+		// Guard-bit cancellation.
+		prog.push_back(SUB_S(10, 0, 1)); rec(10); // 0x00800000 - 0x3F000000 -> 0xBF000000
+		prog.push_back(ADD_S(10, 2, 3)); rec(10); // diff=24 unlike signs
+		prog.push_back(SUB_S(10, 4, 5)); rec(10); // diff=2 near-equal
+		prog.push_back(SUBA_S(0, 1));
+		prog.push_back(MADD_S(10, 6, 7)); rec(10); // Booth 1-ULP deficit on exact product (1.0 * 0x3F8002AA)
+		prog.push_back(MUL_S(10, 6, 7));  rec(10); // 1.0 * 0x3F8002AA -> 1 ULP low
+		prog.push_back(MUL_S(10, 7, 6));  rec(10); // 0x3F8002AA * 1.0 -> exact (asymmetric)
+		prog.push_back(MUL_S(10, 8, 7));  rec(10); // short-tail non-exact (k=23, eeMulArray path)
+		prog.push_back(MUL_S(10, 9, 11)); rec(10); // short-tail non-exact (k=24, eeMulArray path)
+		prog.push_back(MULA_S(8, 7));
+		prog.push_back(MADDA_S(6, 7));
+		prog.push_back(MSUB_S(12, 8, 7)); rec(12);
+		prog.push_back(MSUBA_S(9, 11));
+		prog.push_back(MADD_S(12, 6, 7)); rec(12);
+
+		prog.push_back(MFC0(reg::t9, kCp0Count));
+		prog.push_back(JR(reg::ra));
+		prog.push_back(NOP);
+
+		const std::vector<MemWindow> mem_win = {{kScratch, std::vector<u8>(static_cast<size_t>(slot))}};
+		RunAndCompare(
+			kProgPc, prog,
+			[]() {
+				fpuRegs.fpr[0].SetWord(0x00800000u);
+				fpuRegs.fpr[1].SetWord(0x3F000000u);
+				fpuRegs.fpr[2].SetWord(0x3F800000u);
+				fpuRegs.fpr[3].SetWord(0xB3800001u);
+				fpuRegs.fpr[4].SetWord(0x40000001u);
+				fpuRegs.fpr[5].SetWord(0x3F000001u);
+				fpuRegs.fpr[6].SetWord(0x3F800000u);  // 1.0
+				fpuRegs.fpr[7].SetWord(0x3F8002AAu);  // negative Booth digits 0..4
+				fpuRegs.fpr[8].SetWord(0x3F800001u);  // short-tail k=23
+				fpuRegs.fpr[9].SetWord(0x3FC00003u);  // short-tail k=24
+				fpuRegs.fpr[11].SetWord(0x3FC00555u);
+				fpuRegs.ACC.SetWord(0x3F800000u);
+			},
+			{}, mem_win);
+	}
+
+	// Part C: Top-binade overflow/clamp, ADD/SUB vs MUL underflow, MADD/MSUB product-overflow abort, flags.
+	{
+		std::vector<u32> prog = {
+			MFC0(reg::t8, kCp0Count),
+			LUI(reg::a0, kScratch >> 16),
+		};
+		s16 slot = 0;
+		auto rec = make_rec(prog, slot);
+
+		prog.push_back(ADD_S(10, 0, 0));  rec(10); // 2^128 + 2^128 -> overflow clamp + O/SO
+		prog.push_back(MOV_S(11, 10));    rec(11); // MOV.S leaves O/SO untouched
+		prog.push_back(ABS_S(11, 2));     rec(11); // ABS.S clears O/U, preserves SO/SU
+		prog.push_back(SUB_S(10, 1, 0));  rec(10); // 0x7FFFFFFF - 0x7F800000 (in-range top binade)
+		prog.push_back(ADD_S(10, 1, 4));  rec(10); // 0x7FFFFFFF + 2^104 -> chops to 0x7FFFFFFF (no O)
+		prog.push_back(MUL_S(10, 0, 5));  rec(10); // 2^128 * 2.0 -> overflow + O/SO
+		prog.push_back(MUL_S(10, 0, 6));  rec(10); // 2^128 * 0.5 -> normal 2^127
+		prog.push_back(SUB_S(10, 7, 8));  rec(10); // underflow: ADD/SUB preserves mantissa + U/SU
+		prog.push_back(MUL_S(10, 7, 6));  rec(10); // underflow: MUL flushes to +0 + U/SU
+		prog.push_back(MUL_S(10, 9, 12)); rec(10); // 1.0 * denorm -> +0, clears U
+		// Product-overflow aborts MADD/MSUB/MADDA/MSUBA accumulate.
+		prog.push_back(MADD_S(13, 0, 5));  rec(13);
+		prog.push_back(MSUB_S(13, 0, 5));  rec(13);
+		prog.push_back(MADDA_S(0, 5));     rec(13);
+		prog.push_back(MSUBA_S(2, 5));     rec(13);
+		prog.push_back(NEG_S(14, 1));      rec(14); // clears O/U
+
+		prog.push_back(MFC0(reg::t9, kCp0Count));
+		prog.push_back(JR(reg::ra));
+		prog.push_back(NOP);
+
+		const std::vector<MemWindow> mem_win = {{kScratch, std::vector<u8>(static_cast<size_t>(slot))}};
+		RunAndCompare(
+			kProgPc, prog,
+			[]() {
+				fpuRegs.fpr[0].SetWord(0x7F800000u);  // +2^128
+				fpuRegs.fpr[1].SetWord(0x7FFFFFFFu);  // +EE max
+				fpuRegs.fpr[2].SetWord(0xFF800000u);  // -2^128
+				fpuRegs.fpr[3].SetWord(0xFFFFFFFFu);  // -EE max
+				fpuRegs.fpr[4].SetWord(0x73800000u);  // 2^104
+				fpuRegs.fpr[5].SetWord(0x40000000u);  // 2.0
+				fpuRegs.fpr[6].SetWord(0x3F000000u);  // 0.5
+				fpuRegs.fpr[7].SetWord(0x00800003u);  // min normal + 3 ulp
+				fpuRegs.fpr[8].SetWord(0x00800001u);  // min normal + 1 ulp
+				fpuRegs.fpr[9].SetWord(0x3F800000u);  // 1.0
+				fpuRegs.fpr[12].SetWord(0x00000001u); // min denorm
+				fpuRegs.ACC.SetWord(0xFF800000u);
+			},
+			{}, mem_win);
+	}
+
+	// Part D: Non-chop host rounding mode (FPRoundMode::Nearest) fallback parity.
+	{
+		struct ScopedNearestFpcr
+		{
+			FPControlRegister saved;
+			ScopedNearestFpcr() : saved(FPControlRegister::GetCurrent())
+			{
+				FPControlRegister nearest = saved;
+				nearest.SetRoundMode(FPRoundMode::Nearest);
+				FPControlRegister::SetCurrent(nearest);
+			}
+			~ScopedNearestFpcr() { FPControlRegister::SetCurrent(saved); }
+		} fpcr_guard;
+
+		std::vector<u32> prog = {
+			MFC0(reg::t8, kCp0Count),
+			LUI(reg::a0, kScratch >> 16),
+		};
+		s16 slot = 0;
+		auto rec = make_rec(prog, slot);
+
+		prog.push_back(ADD_S(10, 0, 1)); rec(10); // 1.0 + 2^-24 (Nearest rounds vs Chop)
+		prog.push_back(ADD_S(10, 2, 3)); rec(10); // 0x7FFFFFFF + 2^104 (Nearest overflows!)
+		prog.push_back(SUB_S(10, 0, 1)); rec(10);
+		prog.push_back(MUL_S(10, 4, 5)); rec(10);
+		prog.push_back(MADD_S(10, 4, 5)); rec(10);
+		prog.push_back(MSUB_S(10, 4, 5)); rec(10);
+		prog.push_back(CVT_S_W(10, 6));   rec(10);
+
+		prog.push_back(MFC0(reg::t9, kCp0Count));
+		prog.push_back(JR(reg::ra));
+		prog.push_back(NOP);
+
+		const std::vector<MemWindow> mem_win = {{kScratch, std::vector<u8>(static_cast<size_t>(slot))}};
+		RunAndCompare(
+			kProgPc, prog,
+			[]() {
+				fpuRegs.fpr[0].SetWord(0x3F800001u);
+				fpuRegs.fpr[1].SetWord(0x33800000u);  // 2^-24
+				fpuRegs.fpr[2].SetWord(0x7FFFFFFFu);
+				fpuRegs.fpr[3].SetWord(0x73800000u);  // 2^104
+				fpuRegs.fpr[4].SetWord(0x3F800003u);
+				fpuRegs.fpr[5].SetWord(0x3FC00005u);
+				fpuRegs.fpr[6].SetWord(0x01000001u);
+				fpuRegs.ACC.SetWord(0x3F800001u);
+			},
+			{}, mem_win);
+	}
+
+	EXPECT_GT(NoJITImprovements::GetTapeFpuOpCountForTest(), 0u);
+}
