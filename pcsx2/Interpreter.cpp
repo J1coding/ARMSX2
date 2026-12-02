@@ -36,7 +36,7 @@ static R5900::Issue::State s_issue;
 // intMaterializeIssue() to replay Step() on the executed prefix into s_issue.
 struct DeferredIssue
 {
-	const NoJITImprovements::EEBlock* block = nullptr;
+	const NoJITImprovements::EEBlockHeader* block = nullptr;
 	u32 count = 0;
 	bool delay_ran = false;
 	u32 eighths = 0;
@@ -53,21 +53,22 @@ static __fi u32 intIssueEighths()
 
 static __noinline void intMaterializeIssue()
 {
-	const NoJITImprovements::EEBlock* const block = s_deferred.block;
+	const NoJITImprovements::EEBlockHeader* const block = s_deferred.block;
 	if (!block)
 		return;
 
 	const u32 count = s_deferred.count;
 	const bool delay_ran = s_deferred.delay_ran;
 	const u32 eighths = s_deferred.eighths;
+	const u32* const codes = &NoJITImprovements::g_ee_pool_code[block->pool_offset];
 	s_deferred.block = nullptr;
 
 	u32 cycles = 0;
 	u32 pc = block->start_pc;
 	for (u32 i = 0; i < count; ++i, pc += 4)
-		cycles += R5900::Issue::Step(s_issue, pc, block->code[i]);
+		cycles += R5900::Issue::Step(s_issue, pc, codes[i]);
 	if (delay_ran)
-		cycles += R5900::Issue::Step(s_issue, pc, block->code[block->instruction_count]);
+		cycles += R5900::Issue::Step(s_issue, pc, codes[block->instruction_count]);
 
 	cpuBlockCycles += cycles * eighths;
 }
@@ -364,9 +365,21 @@ static void execI()
 #endif
 }
 
-static void execEEBlock(const NoJITImprovements::EEBlock& block)
+static void execEEBlock(const NoJITImprovements::EEBlockHeader& block)
 {
+	struct ScopedActiveBlock
+	{
+		explicit ScopedActiveBlock(u32 phys_page) { NoJITImprovements::BeginActiveBlock(phys_page); }
+		~ScopedActiveBlock() { NoJITImprovements::ClearActiveBlock(); }
+	} active_guard(block.phys_page);
+
 	const u32 start_pc = block.start_pc;
+	const u32* const codes = &NoJITImprovements::g_ee_pool_code[block.pool_offset];
+	const NoJITImprovements::EEInterpretFn* const fns = &NoJITImprovements::g_ee_pool_fn[block.pool_offset];
+	const u8 flags = block.flags;
+	const bool ends_with_branch = (flags & NoJITImprovements::BLOCK_FLAG_ENDS_WITH_BRANCH) != 0;
+	const bool has_cached_delay = (flags & NoJITImprovements::BLOCK_FLAG_HAS_CACHED_DELAY) != 0;
+	const bool ends_issue_path = (flags & NoJITImprovements::BLOCK_FLAG_ENDS_ISSUE_PATH) != 0;
 
 	if (s_issue.complete || (s_issue.steps != 0 && !s_issue.branch_pending && (start_pc & 0xFFF) == 0))
 	{
@@ -375,7 +388,7 @@ static void execEEBlock(const NoJITImprovements::EEBlock& block)
 	}
 
 	const u32 n = block.instruction_count;
-	if (s_issue.steps == 0 && block.ends_issue_path)
+	if (s_issue.steps == 0 && ends_issue_path)
 	{
 		const u32 eighths = intIssueEighths();
 		s_deferred.block = &block;
@@ -383,17 +396,22 @@ static void execEEBlock(const NoJITImprovements::EEBlock& block)
 		s_deferred.delay_ran = false;
 		s_deferred.eighths = eighths;
 
-		const u32 body_end = block.ends_with_branch ? (n - 1) : n;
+		const u32 body_end = ends_with_branch ? (n - 1) : n;
 		u32 pc = start_pc;
 		for (u32 i = 0; i < body_end; ++i, pc += 4)
 		{
 			cpuRegs.pc = pc + 4;
-			cpuRegs.code = block.code[i];
+			cpuRegs.code = codes[i];
 			s_deferred.count = i + 1;
-			block.opcodes[i]->interpret();
+			fns[i]();
 
 			if (!s_deferred.block) [[unlikely]]
 				return;
+			if (NoJITImprovements::ConsumeActiveBlockInvalidated()) [[unlikely]]
+			{
+				intMaterializeIssue();
+				return;
+			}
 			if (cpuRegs.pc != pc + 4 && i + 1 < body_end) [[unlikely]]
 			{
 				intMaterializeIssue();
@@ -401,29 +419,29 @@ static void execEEBlock(const NoJITImprovements::EEBlock& block)
 			}
 		}
 
-		if (block.ends_with_branch)
+		if (ends_with_branch)
 		{
 			s_branch_handled = false;
 			cpuRegs.pc = pc + 4;
-			cpuRegs.code = block.code[n - 1];
+			cpuRegs.code = codes[n - 1];
 			s_deferred.count = n;
-			block.opcodes[n - 1]->interpret();
+			fns[n - 1]();
 
 			if (s_branch_handled || !s_deferred.block)
 				return;
 
 			// Non-likely branch not taken: run cached delay slot or materialize.
-			if (block.has_cached_delay)
+			if (has_cached_delay)
 			{
 				const u32 delay_pc = pc + 4;
-				const u32 delay_code = block.code[n];
-				const OPCODE* const delay_opcode = block.delay_opcode;
+				const u32 delay_code = codes[n];
+				const NoJITImprovements::EEInterpretFn delay_fn = fns[n];
 				const u32 not_taken_total = block.not_taken_total;
 
 				cpuRegs.pc = delay_pc + 4;
 				cpuRegs.code = delay_code;
 				s_deferred.delay_ran = true;
-				delay_opcode->interpret();
+				delay_fn();
 
 				if (s_deferred.block)
 				{
@@ -449,13 +467,13 @@ static void execEEBlock(const NoJITImprovements::EEBlock& block)
 			break;
 
 		cpuRegs.pc = pc + 4;
-		cpuRegs.code = block.code[i];
-		intIssueStep(pc, block.code[i]);
-		block.opcodes[i]->interpret();
+		cpuRegs.code = codes[i];
+		intIssueStep(pc, codes[i]);
+		fns[i]();
 
-		if (block.ends_with_branch && i == n - 1)
+		if (ends_with_branch && i == n - 1)
 			break;
-		if (cpuRegs.pc != pc + 4) [[unlikely]]
+		if (cpuRegs.pc != pc + 4 || NoJITImprovements::ConsumeActiveBlockInvalidated()) [[unlikely]]
 			break;
 	}
 }
@@ -465,20 +483,22 @@ static __fi void _doBranch_shared(u32 tar)
 	s_branch_handled = true;
 	branch2 = cpuRegs.branch = 1;
 
-	if (s_deferred.block && s_deferred.block->has_cached_delay &&
+	if (s_deferred.block &&
+		(s_deferred.block->flags & NoJITImprovements::BLOCK_FLAG_HAS_CACHED_DELAY) != 0 &&
 		s_deferred.count == s_deferred.block->instruction_count && !s_deferred.delay_ran)
 	{
-		const NoJITImprovements::EEBlock* const block = s_deferred.block;
+		const NoJITImprovements::EEBlockHeader* const block = s_deferred.block;
 		const u32 delay_pc = cpuRegs.pc;
-		const u32 delay_code = block->code[block->instruction_count];
-		const OPCODE* const delay_opcode = block->delay_opcode;
+		const u32 delay_idx = block->pool_offset + block->instruction_count;
+		const u32 delay_code = NoJITImprovements::g_ee_pool_code[delay_idx];
+		const NoJITImprovements::EEInterpretFn delay_fn = NoJITImprovements::g_ee_pool_fn[delay_idx];
 		const u32 taken_total = block->taken_total;
 		const u32 eighths = s_deferred.eighths;
 
 		cpuRegs.pc = delay_pc + 4;
 		cpuRegs.code = delay_code;
 		s_deferred.delay_ran = true;
-		delay_opcode->interpret();
+		delay_fn();
 
 		// branch being 0 means an exception was thrown, since only the exception
 		// handler should ever clear it.
@@ -848,6 +868,7 @@ static void intReset()
 	R5900::Issue::Reset(s_issue);
 	cpuRegs.branch = 0;
 	branch2 = 0;
+	NoJITImprovements::ClearActiveBlock();
 	NoJITImprovements::ResetEEBlockCache();
 }
 
@@ -865,6 +886,7 @@ void intEventTest()
 	{
 		if (s_deferred.block)
 			intMaterializeIssue();
+		NoJITImprovements::ClearActiveBlock();
 		intExitExecution = false;
 		if (CHECK_EEREC)
 			writebackCache();
@@ -882,6 +904,7 @@ static void intSafeExitExecution()
 	{
 		if (s_deferred.block)
 			intMaterializeIssue();
+		NoJITImprovements::ClearActiveBlock();
 		if (CHECK_EEREC)
 			writebackCache();
 		fastjmp_jmp(&intJmpBuf, 1);
@@ -893,6 +916,7 @@ static void intCancelInstruction()
 	// See execute function.
 	if (s_deferred.block)
 		intMaterializeIssue();
+	NoJITImprovements::ClearActiveBlock();
 	fastjmp_jmp(&intJmpBuf, 0);
 }
 
@@ -962,7 +986,7 @@ static void intExecute()
 		{
 			while (true)
 			{
-				if (const NoJITImprovements::EEBlock* const block = NoJITImprovements::LookupOrBuildEEBlock(cpuRegs.pc))
+				if (const NoJITImprovements::EEBlockHeader* const block = NoJITImprovements::LookupOrBuildEEBlock(cpuRegs.pc))
 					execEEBlock(*block);
 				else
 					execI();
@@ -993,7 +1017,7 @@ u64 intEeExecuteCachedForTest(u32 park_pc, u32 max_iters)
 
 	while (cpuRegs.pc != park_pc && iters < max_iters)
 	{
-		if (const NoJITImprovements::EEBlock* const block = NoJITImprovements::LookupOrBuildEEBlock(cpuRegs.pc))
+		if (const NoJITImprovements::EEBlockHeader* const block = NoJITImprovements::LookupOrBuildEEBlock(cpuRegs.pc))
 			execEEBlock(*block);
 		else
 			execI();
@@ -1013,6 +1037,7 @@ static void intClear(u32 Addr, u32 Size)
 static void intShutdown() {
 	s_deferred = {};
 	s_branch_handled = false;
+	NoJITImprovements::ClearActiveBlock();
 	NoJITImprovements::ResetEEBlockCache();
 }
 

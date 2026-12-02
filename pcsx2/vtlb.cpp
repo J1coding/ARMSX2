@@ -23,6 +23,7 @@
 #include "IopMem.h"
 #include "Host.h"
 #include "VMManager.h"
+#include "no-jit-improvements.h"
 
 #if defined(__APPLE__)
 #include <TargetConditionals.h>
@@ -305,7 +306,10 @@ void vtlb_memWrite(u32 addr, DataType data)
 			}
 		}
 
-		*reinterpret_cast<DataType*>(vmv.assumePtr(addr)) = data;
+		const uptr host_ptr = vmv.assumePtr(addr);
+		*reinterpret_cast<DataType*>(host_ptr) = data;
+		if (!CHECK_EEREC)
+			NoJITImprovements::NotifyHostWrite(host_ptr);
 	}
 	else
 	{
@@ -332,7 +336,10 @@ void TAKES_R128 vtlb_memWrite128(u32 mem, r128 value)
 			}
 		}
 
-		r128_store_unaligned((void*)vmv.assumePtr(mem), value);
+		const uptr host_ptr = vmv.assumePtr(mem);
+		r128_store_unaligned((void*)host_ptr, value);
+		if (!CHECK_EEREC)
+			NoJITImprovements::NotifyHostWrite(host_ptr);
 	}
 	else
 	{
@@ -379,7 +386,10 @@ bool vtlb_ramWrite(u32 addr, const DataType& data)
 	if (vmv.isHandler(addr)) [[unlikely]]
 		return false;
 
-	std::memcpy(reinterpret_cast<DataType*>(vmv.assumePtr(addr)), &data, sizeof(DataType));
+	void* const dst = reinterpret_cast<void*>(vmv.assumePtr(addr));
+	std::memcpy(dst, &data, sizeof(DataType));
+	if (!CHECK_EEREC)
+		NoJITImprovements::InvalidateHostRange(dst, sizeof(DataType));
 	return true;
 }
 
@@ -453,7 +463,10 @@ bool vtlb_memSafeWriteBytes(u32 mem, const void* src, u32 size)
 
 		const size_t remaining_in_page =
 			std::min(VTLB_PAGE_SIZE - (mem & VTLB_PAGE_MASK), static_cast<u32>(sptr_end - sptr));
-		std::memcpy(reinterpret_cast<void*>(vmv.assumePtr(mem)), sptr, remaining_in_page);
+		const uptr dst = vmv.assumePtr(mem);
+		std::memcpy(reinterpret_cast<void*>(dst), sptr, remaining_in_page);
+		if (!CHECK_EEREC)
+			NoJITImprovements::NotifyHostWrite(dst);
 		sptr += remaining_in_page;
 		mem += remaining_in_page;
 	}
@@ -1219,6 +1232,8 @@ void vtlb_VMap(u32 vaddr, u32 paddr, u32 size)
 	verify(0 == (vaddr & VTLB_PAGE_MASK));
 	verify(0 == (paddr & VTLB_PAGE_MASK));
 	verify(0 == (size & VTLB_PAGE_MASK) && size > 0);
+	const u32 vaddr_orig = vaddr;
+	const u32 size_orig = size;
 
 	if (CHECK_FASTMEM)
 	{
@@ -1256,12 +1271,17 @@ void vtlb_VMap(u32 vaddr, u32 paddr, u32 size)
 		paddr += VTLB_PAGE_SIZE;
 		size -= VTLB_PAGE_SIZE;
 	}
+
+	if (!CHECK_EEREC)
+		NoJITImprovements::InvalidateEEBlockCache(vaddr_orig, size_orig >> 2);
 }
 
 void vtlb_VMapBuffer(u32 vaddr, void* buffer, u32 size)
 {
 	verify(0 == (vaddr & VTLB_PAGE_MASK));
 	verify(0 == (size & VTLB_PAGE_MASK) && size > 0);
+	const u32 vaddr_orig = vaddr;
+	const u32 size_orig = size;
 
 	if (CHECK_FASTMEM)
 	{
@@ -1287,12 +1307,17 @@ void vtlb_VMapBuffer(u32 vaddr, void* buffer, u32 size)
 		bu8 += VTLB_PAGE_SIZE;
 		size -= VTLB_PAGE_SIZE;
 	}
+
+	if (!CHECK_EEREC)
+		NoJITImprovements::InvalidateEEBlockCache(vaddr_orig, size_orig >> 2);
 }
 
 void vtlb_VMapUnmap(u32 vaddr, u32 size)
 {
 	verify(0 == (vaddr & VTLB_PAGE_MASK));
 	verify(0 == (size & VTLB_PAGE_MASK) && size > 0);
+	const u32 vaddr_orig = vaddr;
+	const u32 size_orig = size;
 
 	vtlb_RemoveFastmemMappings(vaddr, size);
 
@@ -1302,6 +1327,9 @@ void vtlb_VMapUnmap(u32 vaddr, u32 size)
 		vaddr += VTLB_PAGE_SIZE;
 		size -= VTLB_PAGE_SIZE;
 	}
+
+	if (!CHECK_EEREC)
+		NoJITImprovements::InvalidateEEBlockCache(vaddr_orig, size_orig >> 2);
 }
 
 // vtlb_Init -- Clears vtlb handlers and memory mappings.
