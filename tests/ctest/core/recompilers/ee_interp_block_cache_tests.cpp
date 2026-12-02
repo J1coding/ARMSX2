@@ -11,6 +11,7 @@
 #include "harness/RecompilerTestEnvironment.h"
 #include "harness/StateSnapshot.h"
 
+#include "Cache.h"
 #include "Config.h"
 #include "Counters.h"
 #include "EECycleRate.h"
@@ -921,5 +922,182 @@ TEST(EeInterpBlockCache, MixedCodeDataPageRepeatedStoresAndPoolWrap)
 		EXPECT_LT(iters, 128u);
 		EXPECT_EQ(cpuRegs.pc, kParkingPc);
 		EXPECT_EQ(cpuRegs.GPR.n.v0.UL[0], 38u);
+	}
+}
+
+TEST(EeInterpBlockCache, VtlbFastpathRespectsCacheEmulation)
+{
+	const ScopedInterpCacheEnv env;
+	EmuConfig.Cpu.Recompiler.EnableEECache = true;
+
+	struct ScopedCacheState
+	{
+		cachedTlbs_t saved_tlbs;
+		u32 saved_config;
+		ScopedCacheState()
+			: saved_tlbs(cachedTlbs)
+			, saved_config(cpuRegs.CP0.n.Config)
+		{
+			resetCache();
+		}
+		~ScopedCacheState()
+		{
+			resetCache();
+			cachedTlbs = saved_tlbs;
+			cpuRegs.CP0.n.Config = saved_config;
+		}
+	} cache_guard;
+
+	// Enable D-cache in CP0.Config (DCE bit 16) and register a cached TLB range covering kScratch.
+	cpuRegs.CP0.n.Config |= 0x10000u;
+	std::memset(&cachedTlbs, 0, sizeof(cachedTlbs));
+	cachedTlbs.count = 1;
+	cachedTlbs.PFN0s[0] = kScratch;
+	cachedTlbs.PFN1s[0] = kScratch + 0x1000u;
+	cachedTlbs.PageMasks[0] = 0xFFFu;
+	cachedTlbs.CacheEnabled0[0] = ~0u;
+	cachedTlbs.CacheEnabled1[0] = 0u;
+
+	const u32 init32 = 0x11223344u;
+	alignas(16) u128 init128 = {};
+	init128._u64[0] = 0x0102030405060708ULL;
+	init128._u64[1] = 0x090A0B0C0D0E0F10ULL;
+	const u64 init64 = 0x1020304050607080ULL;
+	std::memcpy(&eeMem->Main[kScratch + 0x00], &init32, sizeof(init32));
+	std::memcpy(&eeMem->Main[kScratch + 0x10], &init128, sizeof(init128));
+	std::memcpy(&eeMem->Main[kScratch + 0x20], &init64, sizeof(init64));
+	resetCache();
+
+	// 32-bit write/read must go through Cache.cpp (write-back), leaving backing RAM untouched.
+	memWrite32(kScratch + 0x00, 0xCAFEBABEu);
+	u32 backing32 = 0;
+	std::memcpy(&backing32, &eeMem->Main[kScratch + 0x00], sizeof(backing32));
+	EXPECT_EQ(backing32, init32) << "memWrite32 bypassed CHECK_CACHE into backing RAM";
+	EXPECT_EQ(memRead32(kScratch + 0x00), 0xCAFEBABEu);
+
+	// 128-bit write/read must likewise stay in D-cache until writeback.
+	alignas(16) u128 qval = {};
+	qval._u64[0] = 0x13579BDFDEADBEEFULL;
+	qval._u64[1] = 0xFEEDFACE2468ACE0ULL;
+	memWrite128(kScratch + 0x10, qval);
+	alignas(16) u128 backing128 = {};
+	std::memcpy(&backing128, &eeMem->Main[kScratch + 0x10], sizeof(backing128));
+	EXPECT_EQ(backing128._u64[0], init128._u64[0]) << "memWrite128 bypassed CHECK_CACHE into backing RAM";
+	EXPECT_EQ(backing128._u64[1], init128._u64[1]) << "memWrite128 bypassed CHECK_CACHE into backing RAM";
+
+	alignas(16) u128 qout = {};
+	memRead128(kScratch + 0x10, &qout);
+	EXPECT_EQ(qout._u64[0], qval._u64[0]);
+	EXPECT_EQ(qout._u64[1], qval._u64[1]);
+
+	// 8/16/64-bit widths also route to Cache.cpp.
+	memWrite64(kScratch + 0x20, 0xAABBCCDDEEFF0011ULL);
+	memWrite16(kScratch + 0x20, 0x4455u);
+	memWrite8(kScratch + 0x20, 0x99u);
+	u64 backing64 = 0;
+	std::memcpy(&backing64, &eeMem->Main[kScratch + 0x20], sizeof(backing64));
+	EXPECT_EQ(backing64, init64) << "memWrite8/16/64 bypassed CHECK_CACHE into backing RAM";
+	EXPECT_EQ(memRead8(kScratch + 0x20), 0x99u);
+	EXPECT_EQ(memRead16(kScratch + 0x20), 0x4499u);
+	EXPECT_EQ(memRead64(kScratch + 0x20), 0xAABBCCDDEEFF4499ULL);
+
+	// Mutating backing RAM behind the cache must not be visible through cached memRead32/128.
+	const u32 clobber32 = 0x55555555u;
+	alignas(16) u128 clobber128 = {};
+	clobber128._u64[0] = 0x7777777777777777ULL;
+	clobber128._u64[1] = 0x8888888888888888ULL;
+	std::memcpy(&eeMem->Main[kScratch + 0x00], &clobber32, sizeof(clobber32));
+	std::memcpy(&eeMem->Main[kScratch + 0x10], &clobber128, sizeof(clobber128));
+	EXPECT_EQ(memRead32(kScratch + 0x00), 0xCAFEBABEu) << "memRead32 bypassed CHECK_CACHE";
+	memRead128(kScratch + 0x10, &qout);
+	EXPECT_EQ(qout._u64[0], qval._u64[0]) << "memRead128 bypassed CHECK_CACHE";
+	EXPECT_EQ(qout._u64[1], qval._u64[1]) << "memRead128 bypassed CHECK_CACHE";
+
+	// Explicit writeback flushes the dirty cache lines into backing RAM.
+	writebackCache();
+	std::memcpy(&backing32, &eeMem->Main[kScratch + 0x00], sizeof(backing32));
+	std::memcpy(&backing128, &eeMem->Main[kScratch + 0x10], sizeof(backing128));
+	EXPECT_EQ(backing32, 0xCAFEBABEu);
+	EXPECT_EQ(backing128._u64[0], qval._u64[0]);
+	EXPECT_EQ(backing128._u64[1], qval._u64[1]);
+
+	// With EnableEECache disabled, writes take the direct-RAM fastpath immediately.
+	resetCache();
+	EmuConfig.Cpu.Recompiler.EnableEECache = false;
+	memWrite32(kScratch + 0x00, 0x12345678u);
+	std::memcpy(&backing32, &eeMem->Main[kScratch + 0x00], sizeof(backing32));
+	EXPECT_EQ(backing32, 0x12345678u);
+	EXPECT_EQ(memRead32(kScratch + 0x00), 0x12345678u);
+}
+
+TEST(EeInterpBlockCache, VtlbFastpathHandlerAndTlbMissSlowpath)
+{
+	const ScopedInterpCacheEnv env;
+
+	// Part A: MMIO handler page (Timer 0 RCNT0_COUNT / RCNT0_MODE at 0x10000000).
+	ASSERT_TRUE(vtlb_private::vtlbdata.vmap[RCNT0_COUNT >> vtlb_private::VTLB_PAGE_BITS].isHandler(RCNT0_COUNT));
+	rcntInit();
+	psHu32(INTC_STAT) = 0;
+	cpuRegs.cycle = 0;
+
+	// CLKS=bus/16 (32 EE cycles/tick), CUE=1, OVFE=1.
+	memWrite32(RCNT0_COUNT, 0u);
+	memWrite32(RCNT0_MODE, 0x281u);
+	cpuRegs.cycle += 32u * 0x123u;
+
+	EXPECT_EQ(memRead32(RCNT0_COUNT), 0x123u);
+	EXPECT_EQ(memRead16(RCNT0_COUNT), 0x123u);
+	EXPECT_EQ(memRead8(RCNT0_COUNT), 0x23u);
+	EXPECT_EQ(memRead64(RCNT0_COUNT), 0x123ULL);
+	alignas(16) u128 qcnt = {};
+	memRead128(RCNT0_COUNT, &qcnt);
+	EXPECT_EQ(qcnt._u32[0], 0x123u);
+
+	memWrite32(RCNT0_COUNT, 0x456u);
+	EXPECT_EQ(memRead32(RCNT0_COUNT), 0x456u);
+
+	// Part B: Unmapped page (kUnmapped) must route to vtlb_Miss across every width.
+	ASSERT_TRUE(vtlb_private::vtlbdata.vmap[kUnmapped >> vtlb_private::VTLB_PAGE_BITS].isHandler(kUnmapped));
+	const ScopedVectorHandler tlb_guard(kTlbVector, {
+		JR(reg::ra),
+		ADDIU(reg::s2, reg::s2, 1),
+	});
+
+	struct AccessCase
+	{
+		const char* name;
+		u32 insn;
+		u32 expected_exccode;
+	};
+	const AccessCase cases[] = {
+		{"LB", LB(reg::v0, 0, reg::a0), 2u},
+		{"LH", LH(reg::v0, 0, reg::a0), 2u},
+		{"LW", LW(reg::v0, 0, reg::a0), 2u},
+		{"LD", LD(reg::v0, 0, reg::a0), 2u},
+		{"LQ", LQ(reg::v0, 0, reg::a0), 2u},
+		{"SB", SB(reg::v0, 0, reg::a0), 3u},
+		{"SH", SH(reg::v0, 0, reg::a0), 3u},
+		{"SW", SW(reg::v0, 0, reg::a0), 3u},
+		{"SD", SD(reg::v0, 0, reg::a0), 3u},
+		{"SQ", SQ(reg::v0, 0, reg::a0), 3u},
+	};
+
+	for (const auto& c : cases)
+	{
+		SCOPED_TRACE(c.name);
+		LoadWords(kProgPc, {c.insn, NOP});
+		intCpu.Reset();
+		DrainBlockCycles();
+		ResetAndSeedBase(kProgPc);
+		cpuRegs.GPR.n.a0.UD[0] = kUnmapped;
+
+		intCpu.Step();
+
+		EXPECT_EQ(cpuRegs.pc, kParkingPc);
+		EXPECT_EQ(cpuRegs.GPR.n.s2.UL[0], 1u) << "TLB refill vector did not run";
+		EXPECT_EQ(cpuRegs.CP0.n.BadVAddr, kUnmapped);
+		EXPECT_EQ((cpuRegs.CP0.n.Cause >> 2) & 0x1Fu, c.expected_exccode);
+		EXPECT_EQ(cpuRegs.CP0.n.EPC, kProgPc);
+		EXPECT_NE(cpuRegs.CP0.n.Status.val & 0x2u, 0u);
 	}
 }
