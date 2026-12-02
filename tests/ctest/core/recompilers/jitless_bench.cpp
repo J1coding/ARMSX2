@@ -865,6 +865,104 @@ void RunBenchmark()
 
 } // namespace k_ee_vu1_mtvu_overlap
 
+// 8. ee_mmi_packed: 128-bit packed MMI loop across 64 KB RAM (~4.46M guest insns).
+namespace k_ee_mmi_packed {
+
+constexpr u32 kSrcAddr = 0x00140000u;
+constexpr u32 kDstAddr = 0x00150000u;
+constexpr u32 kBytes = 65536u;
+constexpr u32 kInnerIters = kBytes / 32u;
+constexpr u32 kOuterIters = 128u;
+constexpr u64 kGuestInsns = static_cast<u64>(kOuterIters) * (3u + static_cast<u64>(kInnerIters) * 17u + 3u) + 2u;
+
+void SetupProgram()
+{
+	using namespace mips;
+	using namespace mips::ee;
+	using namespace mips::reg;
+	const std::vector<u32> prog = {
+		OR(a0, s0, zero),
+		OR(a1, s1, zero),
+		OR(t0, s2, zero),
+		LQ(t2, 0, a0),
+		LQ(t3, 16, a0),
+		PADDSH(t4, t2, t3),
+		PADDUB(t5, t2, t3),
+		PMAXH(t6, t4, t5),
+		PEXTLH(t7, t6, t2),
+		PPACB(t8, t7, t5),
+		PAND(t4, t8, s3),
+		PSLLH(t5, t4, 3),
+		PMULTH(t6, t5, t3),
+		PABSW(t7, t6),
+		SQ(t7, 0, a1),
+		SQ(t8, 16, a1),
+		ADDIU(a0, a0, 32),
+		ADDIU(t0, t0, -1),
+		BNE(t0, zero, -16),
+		ADDIU(a1, a1, 32),
+		ADDIU(t1, t1, -1),
+		BNE(t1, zero, -22),
+		PADDW(s3, s3, s4),
+		JR(ra),
+		NOP,
+	};
+	LoadEeProgram(prog);
+
+	u32 state = 0x13579BDFu;
+	for (u32 off = 0; off < kBytes; off += 4)
+	{
+		state = state * 1664525u + 1013904223u;
+		memWrite32(kSrcAddr + off, state);
+	}
+}
+
+void PrepareRep()
+{
+	ResetEeRegsForRun();
+	for (u32 off = 0; off < kBytes; off += 4)
+		memWrite32(kDstAddr + off, 0);
+	cpuRegs.GPR.n.s0.UD[0] = kSrcAddr;
+	cpuRegs.GPR.n.s1.UD[0] = kDstAddr;
+	cpuRegs.GPR.n.s2.UD[0] = kInnerIters;
+	cpuRegs.GPR.n.t1.UD[0] = kOuterIters;
+	cpuRegs.GPR.n.s3.UD[0] = UINT64_C(0x7FFF55AA33CC11EE);
+	cpuRegs.GPR.n.s3.UD[1] = UINT64_C(0xAA55CC33EE117FFF);
+	cpuRegs.GPR.n.s4.UD[0] = UINT64_C(0x0001000300050007);
+	cpuRegs.GPR.n.s4.UD[1] = UINT64_C(0x000B000D00110013);
+}
+
+void Run()
+{
+	const u32 max_iters = static_cast<u32>(kGuestInsns) + 1024u;
+	const u64 iters = intEeExecuteCachedForTest(kParkingPc, max_iters);
+	if (cpuRegs.pc != kParkingPc || iters >= max_iters)
+	{
+		std::fprintf(stderr, "ee_mmi_packed failed to park (pc=0x%08x, iters=%" PRIu64 ")\n", cpuRegs.pc, iters);
+		std::abort();
+	}
+}
+
+u64 Checksum()
+{
+	u64 h = kFnvOffset;
+	for (u32 off = 0; off < kBytes; off += 4)
+		h = HashU32(h, memRead32(kDstAddr + off));
+	h = HashU64(h, cpuRegs.GPR.n.t6.UD[0]);
+	h = HashU64(h, cpuRegs.GPR.n.t6.UD[1]);
+	h = HashU64(h, cpuRegs.GPR.n.t7.UD[0]);
+	h = HashU64(h, cpuRegs.GPR.n.t7.UD[1]);
+	h = HashU64(h, cpuRegs.GPR.n.s3.UD[0]);
+	h = HashU64(h, cpuRegs.GPR.n.s3.UD[1]);
+	h = HashU64(h, cpuRegs.HI.UD[0]);
+	h = HashU64(h, cpuRegs.HI.UD[1]);
+	h = HashU64(h, cpuRegs.LO.UD[0]);
+	h = HashU64(h, cpuRegs.LO.UD[1]);
+	return h;
+}
+
+} // namespace k_ee_mmi_packed
+
 void RunBenchmark(const KernelSpec& spec)
 {
 	spec.setup_program();
@@ -947,6 +1045,7 @@ int main(int argc, char** argv)
 		{"vu1_micro_skin", k_vu1_skin::kGuestPairs, k_vu1_skin::SetupProgram, k_vu1_skin::PrepareRep, k_vu1_skin::Run, k_vu1_skin::Checksum},
 		{"vu0_micro_transform", k_vu0_transform::kGuestPairs, k_vu0_transform::SetupProgram, k_vu0_transform::PrepareRep, k_vu0_transform::Run, k_vu0_transform::Checksum},
 		{"iop_alu_mem", k_iop_alu_mem::kGuestInsns, k_iop_alu_mem::SetupProgram, k_iop_alu_mem::PrepareRep, k_iop_alu_mem::Run, k_iop_alu_mem::Checksum},
+		{"ee_mmi_packed", k_ee_mmi_packed::kGuestInsns, k_ee_mmi_packed::SetupProgram, k_ee_mmi_packed::PrepareRep, k_ee_mmi_packed::Run, k_ee_mmi_packed::Checksum},
 	};
 
 	std::printf("kernel, median_ms, min_ms, max_ms, guest_mips, ns_per_insn, checksum\n");

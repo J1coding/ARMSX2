@@ -2049,5 +2049,10 @@ namespace NoJITImprovements
 	{
 		return s_tape_fused_ops;
 	}
+
+	u64 GetTapeMmiOpCountForTest()
+	{
+		return 0;
+	}
 #endif
 }
