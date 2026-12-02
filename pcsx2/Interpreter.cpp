@@ -19,7 +19,7 @@
 
 using namespace R5900;		// for OPCODE and OpcodeImpl
 
-extern int vu0branch, vu1branch;
+extern int vu0branch;
 
 static int branch2 = 0;
 static u32 cpuBlockCycles = 0;		// 3 bit fixed point version of cycle count

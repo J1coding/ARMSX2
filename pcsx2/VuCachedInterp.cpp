@@ -193,6 +193,8 @@ static __fi u32* GetVuMemPtr(VURegs* vu, u32 addr)
 	{
 		if (addr & 0x4000u) [[unlikely]]
 		{
+			if (THREAD_VU1)
+				vu1Thread.WaitVU();
 			if (((addr & 0x3FFu) >> 4) == VU0_WINDOW_VU1_STATUS_QWORD)
 				vuAotNoteOutsideStatusRead();
 			return reinterpret_cast<u32*>(reinterpret_cast<u8*>(vuRegs[1].VF) + (addr & 0x3FFu));
@@ -961,6 +963,13 @@ static VU_RET_TYPE Op_Xitop(VuExecCtx* ctx, const VuTapeOp* op, VURegs* vu)
 
 static VU_RET_TYPE Op_XgKick(VuExecCtx* ctx, const VuTapeOp* op, VURegs* vu)
 {
+	if (THREAD_VU1 && !CHECK_XGKICKHACK)
+	{
+		if (vu->xgkickenable) [[unlikely]]
+			_vuXGKICKTransfer(0, true);
+		_vuXGKICKTransferMTVU(vu->VI[op->fs].US[0]);
+		VU_NEXT();
+	}
 	const u64 curCycle = ctx->blockStartCycle + op->pairCyc;
 	if (vu->xgkickenable) [[unlikely]]
 	{
@@ -979,7 +988,8 @@ static VU_RET_TYPE Op_XgKick(VuExecCtx* ctx, const VuTapeOp* op, VURegs* vu)
 	vu->xgkickendpacket = false;
 	vu->xgkicklastcycle = ctx->blockStartCycle + op->pairCyc;
 	vu->xgkickcyclecount = 1;
-	VU0.VI[REG_VPU_STAT].UL |= (1u << 12);
+	if (!THREAD_VU1)
+		VU0.VI[REG_VPU_STAT].UL |= (1u << 12);
 	VU_NEXT();
 }
 
@@ -1167,12 +1177,21 @@ static VU_RET_TYPE Op_Term_EBit(VuExecCtx* ctx, const VuTapeOp* op, VURegs* vu)
 
 	if (ctx->vuIndex != 0u)
 	{
-		VU0.VI[REG_VPU_STAT].UL &= ~0x100u;
-		vif1Regs.stat.VEW = false;
-		if (VU1.xgkickenable)
-			_vuXGKICKTransfer(0, true);
-		if (INSTANT_VU1)
-			VU1.xgkicklastcycle = cpuRegs.cycle;
+		if (THREAD_VU1)
+		{
+			if (VU1.xgkickenable)
+				_vuXGKICKTransfer(0, true);
+			vu1Thread.mtvuInterrupts.fetch_or(VU_Thread::InterruptFlagVUEBit, std::memory_order_release);
+		}
+		else
+		{
+			VU0.VI[REG_VPU_STAT].UL &= ~0x100u;
+			vif1Regs.stat.VEW = false;
+			if (VU1.xgkickenable)
+				_vuXGKICKTransfer(0, true);
+			if (INSTANT_VU1)
+				VU1.xgkicklastcycle = cpuRegs.cycle;
+		}
 	}
 	else
 	{
@@ -2514,15 +2533,24 @@ static bool InitCtxFromVuRegs(VuExecCtx& ctx, vuaot::PipeState& entryState, cons
 	return true;
 }
 
-void Execute(u32 vuIndex, u32 maxCycles, u64 startCycles)
+void Execute(u32 vuIndex, u32 maxCycles, u64 startCycles, bool* mtvuRunning)
 {
 	if (!g_enabled)
 		return;
 
 	VURegs* vu = &vuRegs[vuIndex];
-	const u32 runBit = vuIndex ? 0x100u : 0x1u;
-	if (!(VU0.VI[REG_VPU_STAT].UL & runBit))
-		return;
+	const bool mtvu = (vuIndex != 0u) && THREAD_VU1;
+	if (mtvu)
+	{
+		if (mtvuRunning && !*mtvuRunning)
+			return;
+	}
+	else
+	{
+		const u32 runBit = vuIndex ? 0x100u : 0x1u;
+		if (!(VU0.VI[REG_VPU_STAT].UL & runBit))
+			return;
+	}
 	if (vuIndex == 0 && (vu->flags & VUFLAG_MFLAGSET))
 		return;
 	if (!VuNeonInterp::IsHostChopZero())
@@ -2557,7 +2585,8 @@ void Execute(u32 vuIndex, u32 maxCycles, u64 startCycles)
 			ctx.prevBlock = nullptr;
 		}
 
-		if (blk->scalarFallback || (blk->hasDTBit && (VU0.VI[REG_FBRST].UL & dtMask)))
+		const u32 fbrst = mtvu ? vu1Thread.vuFBRST : VU0.VI[REG_FBRST].UL;
+		if (blk->scalarFallback || (blk->hasDTBit && (fbrst & dtMask)))
 		{
 			cache.MutableStats().scalarFallbacks++;
 			break;
@@ -2582,6 +2611,8 @@ void Execute(u32 vuIndex, u32 maxCycles, u64 startCycles)
 
 		if (ctx.stopReason == static_cast<u8>(StopReason::EBit))
 		{
+			if (mtvu && mtvuRunning)
+				*mtvuRunning = false;
 			cache.MutableStats().cacheHits += ctx.cacheHits;
 			return;
 		}

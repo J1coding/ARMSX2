@@ -1860,7 +1860,7 @@ namespace EmuFolders
 // take its `!REC_VU1` path and return the XGKICK packet size with the bit31 EOP flag set,
 // which mVU_XGKICK_ then mis-reads as a multi-GB transfer (memcpy crash on the first kick).
 #define REC_VU1 (EmuConfig.Cpu.Recompiler.EnableVU1)
-#define THREAD_VU1 (REC_VU1 && EmuConfig.Speedhacks.vuThread)
+#define THREAD_VU1 (EmuConfig.Speedhacks.vuThread)
 #define INSTANT_VU1 (EmuConfig.Speedhacks.vu1Instant)
 #define CHECK_EEREC (EmuConfig.Cpu.Recompiler.EnableEE)
 #define CHECK_CACHE (EmuConfig.Cpu.Recompiler.EnableEECache)

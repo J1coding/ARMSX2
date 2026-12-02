@@ -477,15 +477,13 @@ static void ARMSX2StartJITKeepalive()
                 Host::GetBaseBoolSettingValue("EmuCore/CPU/Recompiler", "EnableFastmem", EmuConfig.Cpu.Recompiler.EnableFastmem);
             if (DarwinMisc::iPSX2_FORCE_EE_INTERP)
             {
-                // Per-game settings are loaded after the JIT gate. Keep the
-                // no-JIT capability as a boot-scoped runtime override without
-                // rewriting the user's saved preferences.
+                // Keep no-JIT as a boot-scoped runtime override without
+                // rewriting saved preferences; MTVU remains available.
                 EmuConfig.Cpu.Recompiler.EnableEE = false;
                 EmuConfig.Cpu.Recompiler.EnableIOP = false;
                 EmuConfig.Cpu.Recompiler.EnableVU0 = false;
                 EmuConfig.Cpu.Recompiler.EnableVU1 = false;
                 EmuConfig.Cpu.Recompiler.EnableFastmem = false;
-                EmuConfig.Speedhacks.vuThread = false;
             }
             // The INI read above can turn fastmem back on. If the 4 GB reservation failed at
             // boot, loads and stores would hit fastmem_base=0, so re-apply the sticky disable.

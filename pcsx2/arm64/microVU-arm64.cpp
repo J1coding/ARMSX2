@@ -785,17 +785,10 @@ static void mVUdispatcherAB(mV)
 
 	if (isVU1)
 	{
-		// THREAD_VU1 = REC_VU1 && Speedhacks.vuThread.
-		// EnableVU1 = bit 3 of EmuConfig.Cpu.Recompiler.bitset.
-		// vuThread  = bit 4 of EmuConfig.Speedhacks.bitset.
-		a64::Label vu1DoEEAdjust;
-		armMoveAddressToReg(a64::x8, &EmuConfig.Cpu.Recompiler.bitset);
-		armAsm->Ldr(a64::w10, a64::MemOperand(a64::x8));
-		armAsm->Tbz(a64::w10, 3, &vu1DoEEAdjust);                // !EnableVU1 → !THREAD_VU1
+		// THREAD_VU1 = Speedhacks.vuThread (bit 4 of EmuConfig.Speedhacks.bitset).
 		armMoveAddressToReg(a64::x8, &EmuConfig.Speedhacks.bitset);
 		armAsm->Ldr(a64::w10, a64::MemOperand(a64::x8));
 		armAsm->Tbnz(a64::w10, 4, &eeSkipDone);                  // vuThread → THREAD_VU1, skip
-		armAsm->Bind(&vu1DoEEAdjust);
 	}
 
 	// cycles_passed = min(mVU.cycles, 3000) * EECycleSkip (w11)

@@ -3647,6 +3647,7 @@ void VMManager::LogCPUCapabilities()
 void VMManager::InitializeCPUProviders()
 {
 	pxAssert(!s_cpu_providers_initialized);
+	vu1Thread.Open();
 	if (!SysMemory::HasCodeMemory())
 	{
 		Console.Warning("Executable code memory is unavailable; skipping recompiler provider initialization");
@@ -3665,22 +3666,24 @@ void VMManager::InitializeCPUProviders()
 
 void VMManager::ShutdownCPUProviders()
 {
-	if (!s_cpu_providers_initialized)
-		return;
-
-	if (newVifDynaRec)
+	if (s_cpu_providers_initialized)
 	{
-		dVifRelease(1);
-		dVifRelease(0);
+		if (newVifDynaRec)
+		{
+			dVifRelease(1);
+			dVifRelease(0);
+		}
+
+		CpuMicroVU1.Shutdown();
+		CpuMicroVU0.Shutdown();
+
+		psxRec.Shutdown();
+		recCpu.Shutdown();
+
+		s_cpu_providers_initialized = false;
 	}
 
-	CpuMicroVU1.Shutdown();
-	CpuMicroVU0.Shutdown();
-
-	psxRec.Shutdown();
-	recCpu.Shutdown();
-
-	s_cpu_providers_initialized = false;
+	vu1Thread.Close();
 }
 
 void VMManager::UpdateCPUImplementations()
@@ -3748,20 +3751,18 @@ void VMManager::ClampRuntimeConfigToAvailableCPUProviders()
 		EmuConfig.Cpu.Recompiler.EnableIOP ||
 		EmuConfig.Cpu.Recompiler.EnableVU0 ||
 		EmuConfig.Cpu.Recompiler.EnableVU1 ||
-		EmuConfig.Cpu.Recompiler.EnableFastmem ||
-		EmuConfig.Speedhacks.vuThread;
+		EmuConfig.Cpu.Recompiler.EnableFastmem;
 
 	EmuConfig.Cpu.Recompiler.EnableEE = false;
 	EmuConfig.Cpu.Recompiler.EnableIOP = false;
 	EmuConfig.Cpu.Recompiler.EnableVU0 = false;
 	EmuConfig.Cpu.Recompiler.EnableVU1 = false;
 	EmuConfig.Cpu.Recompiler.EnableFastmem = false;
-	EmuConfig.Speedhacks.vuThread = false;
 
 	if (was_using_recompiler)
 	{
 		Console.Warning(
-			"Executable code memory is unavailable; using EE, IOP, VU0, and VU1 interpreters with fastmem and MTVU disabled");
+			"Executable code memory is unavailable; using EE, IOP, VU0, and VU1 interpreters with fastmem disabled (MTVU remains available)");
 	}
 }
 

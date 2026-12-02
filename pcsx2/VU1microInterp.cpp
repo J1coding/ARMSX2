@@ -33,9 +33,7 @@ void _vu1ExecLower(VURegs* VU, u32* ptr)
 	VU1_LOWER_OPCODE[VU->code >> 25]();
 }
 
-int vu1branch = 0;
-
-static void _vu1Exec(VURegs* VU)
+static void _vu1Exec(VURegs* VU, bool* mtvuRunning = nullptr, bool* mtvuDTStop = nullptr)
 {
 	_VURegsNum lregs;
 	_VURegsNum uregs;
@@ -45,25 +43,42 @@ static void _vu1Exec(VURegs* VU)
 	ptr = (u32*)&VU->Micro[VU->VI[REG_TPC].UL];
 	VU->VI[REG_TPC].UL += 8;
 
+	const bool mtvu = THREAD_VU1;
+	const u32 fbrst = mtvu ? vu1Thread.vuFBRST : VU0.VI[REG_FBRST].UL;
+
 	if (ptr[1] & 0x40000000) // E flag
 	{
 		VU->ebit = 2;
 	}
 	if (ptr[1] & 0x10000000) // D flag
 	{
-		if (VU0.VI[REG_FBRST].UL & 0x400)
+		if (fbrst & 0x400)
 		{
-			VU0.VI[REG_VPU_STAT].UL |= 0x200;
-			hwIntcIrq(INTC_VU1);
+			if (!mtvu)
+			{
+				VU0.VI[REG_VPU_STAT].UL |= 0x200;
+				hwIntcIrq(INTC_VU1);
+			}
+			else if (mtvuDTStop)
+			{
+				*mtvuDTStop = true;
+			}
 			stopbit = true;
 		}
 	}
 	if (ptr[1] & 0x08000000) // T flag
 	{
-		if (VU0.VI[REG_FBRST].UL & 0x800)
+		if (fbrst & 0x800)
 		{
-			VU0.VI[REG_VPU_STAT].UL |= 0x400;
-			hwIntcIrq(INTC_VU1);
+			if (!mtvu)
+			{
+				VU0.VI[REG_VPU_STAT].UL |= 0x400;
+				hwIntcIrq(INTC_VU1);
+			}
+			else if (mtvuDTStop)
+			{
+				*mtvuDTStop = true;
+			}
 			stopbit = true;
 		}
 	}
@@ -204,16 +219,31 @@ static void _vu1Exec(VURegs* VU)
 		{
 			VU->VIBackupCycles = 0;
 			_vuFlushAll(VU);
-			VU0.VI[REG_VPU_STAT].UL &= ~0x100;
-			vif1Regs.stat.VEW = false;
 
-			if(VU1.xgkickenable)
-				_vuXGKICKTransfer(0, true);
-			// In instant VU mode, VU1 goes WAY ahead of the CPU, making the XGKick fall way behind
-			// We also have some code to update it in VIF Unpacks too, since in some games (Aggressive Inline) overwrite the XGKick data
-			// VU currently flushes XGKICK on end, so this isn't needed, yet
-			if (INSTANT_VU1)
-				VU1.xgkicklastcycle = cpuRegs.cycle;
+			if (mtvu)
+			{
+				if (VU1.xgkickenable)
+					_vuXGKICKTransfer(0, true);
+				if (mtvuRunning)
+					*mtvuRunning = false;
+				const u32 flag = (mtvuDTStop && *mtvuDTStop)
+					? VU_Thread::InterruptFlagVUTBit
+					: VU_Thread::InterruptFlagVUEBit;
+				vu1Thread.mtvuInterrupts.fetch_or(flag, std::memory_order_release);
+			}
+			else
+			{
+				VU0.VI[REG_VPU_STAT].UL &= ~0x100;
+				vif1Regs.stat.VEW = false;
+
+				if (VU1.xgkickenable)
+					_vuXGKICKTransfer(0, true);
+				// In instant VU mode, VU1 goes WAY ahead of the CPU, making the XGKick fall way behind
+				// We also have some code to update it in VIF Unpacks too, since in some games (Aggressive Inline) overwrite the XGKick data
+				// VU currently flushes XGKICK on end, so this isn't needed, yet
+				if (INSTANT_VU1)
+					VU1.xgkicklastcycle = cpuRegs.cycle;
+			}
 		}
 	}
 
@@ -222,10 +252,10 @@ static void _vu1Exec(VURegs* VU)
 		VU->fmacwritepos = (VU->fmacwritepos + 1) & 3;
 }
 
-void vu1Exec(VURegs* VU)
+static void vu1ExecInternal(VURegs* VU, bool* mtvuRunning, bool* mtvuDTStop)
 {
 	VU->cycle++;
-	_vu1Exec(VU);
+	_vu1Exec(VU, mtvuRunning, mtvuDTStop);
 
 	if (VU->VI[0].UL != 0)
 		DbgCon.Error("VI[0] != 0!!!!\n");
@@ -239,6 +269,11 @@ void vu1Exec(VURegs* VU)
 		DbgCon.Error("VF[0].w != 1.0!!!!\n");
 }
 
+void vu1Exec(VURegs* VU)
+{
+	vu1ExecInternal(VU, nullptr, nullptr);
+}
+
 InterpVU1 CpuIntVU1;
 
 InterpVU1::InterpVU1()
@@ -250,6 +285,11 @@ InterpVU1::InterpVU1()
 void InterpVU1::Reset()
 {
 	DevCon.Warning("VU1 Int Reset");
+	if (vu1Thread.IsOpen())
+	{
+		vu1Thread.WaitVU();
+		vu1Thread.Get_MTVUChanges();
+	}
 	VU1.fmacwritepos = 0;
 	VU1.fmacreadpos = 0;
 	VU1.fmaccount = 0;
@@ -299,15 +339,19 @@ void InterpVU1::Execute(u32 cycles)
 #endif
 
 	u64 startcycles = VU1.cycle;
+	const bool mtvu = THREAD_VU1;
+	bool mtvuRunning = true;
+	bool mtvuDTStop = false;
 
 #ifdef PCSX2_RECOMPILER_TESTS
 	if (!mvu_divtrace::g_enabled.load(std::memory_order_relaxed))
 #endif
-		VuCachedInterp::Execute(1, cycles, startcycles);
+		VuCachedInterp::Execute(1, cycles, startcycles, mtvu ? &mtvuRunning : nullptr);
 
 	while ((VU1.cycle - startcycles) < cycles)
 	{
-		if (!(VU0.VI[REG_VPU_STAT].UL & 0x100))
+		const bool running = mtvu ? mtvuRunning : ((VU0.VI[REG_VPU_STAT].UL & 0x100) != 0);
+		if (!running)
 		{
 			if (VU1.branch == 1)
 			{
@@ -322,7 +366,8 @@ void InterpVU1::Execute(u32 cycles)
 		// so it already holds the byte address — do NOT shift again.
 		const u32 dt_pre_xPC = VU1.VI[REG_TPC].UL;
 #endif
-		Step();
+		VU1.VI[REG_TPC].UL &= VU1_PROGMASK;
+		vu1ExecInternal(&VU1, mtvu ? &mtvuRunning : nullptr, mtvu ? &mtvuDTStop : nullptr);
 
 #ifdef PCSX2_RECOMPILER_TESTS
 		// vudivtrace: snapshot VU1 architectural state after each interp op
@@ -348,7 +393,8 @@ void InterpVU1::Execute(u32 cycles)
 	}
 	// TPC wraps: a stop after the last pair leaves pair 0, not 0x800.
 	VU1.VI[REG_TPC].UL = (VU1.VI[REG_TPC].UL & VU1_PROGMASK) >> 3;
-	VU1.nextBlockCycles = (VU1.cycle - cpuRegs.cycle) + 1;
+	if (!mtvu)
+		VU1.nextBlockCycles = (VU1.cycle - cpuRegs.cycle) + 1;
 
 #ifdef PCSX2_RECOMPILER_TESTS
 	vu1_trace::finish(trace);
