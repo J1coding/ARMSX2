@@ -3,7 +3,9 @@
 
 #pragma once
 
+#include "Config.h"
 #include "MemoryTypes.h"
+#include "no-jit-improvements.h"
 
 #include "common/HostSys.h"
 #include "common/SingleRegisterTypes.h"
@@ -259,6 +261,60 @@ namespace vtlb_private
 		using FP = vtlbMemFP<Width, Write>;
 		return (typename FP::fn *)assumeHandlerGetRaw(FP::Index, Write);
 	}
+}
+
+template <typename DataType>
+static __fi DataType vtlb_memReadFast(u32 addr)
+{
+	const auto vmv = vtlb_private::vtlbdata.vmap[addr >> vtlb_private::VTLB_PAGE_BITS];
+	if (!vmv.isHandler(addr) && (CHECK_EEREC || !CHECK_CACHE)) [[likely]]
+		return *reinterpret_cast<const DataType*>(vmv.assumePtr(addr));
+	return vtlb_memRead<DataType>(addr);
+}
+
+static __fi RETURNS_R128 vtlb_memRead128Fast(u32 addr)
+{
+	const auto vmv = vtlb_private::vtlbdata.vmap[addr >> vtlb_private::VTLB_PAGE_BITS];
+	if (!vmv.isHandler(addr) && (CHECK_EEREC || !CHECK_CACHE)) [[likely]]
+		return r128_load(reinterpret_cast<const void*>(vmv.assumePtr(addr)));
+	return vtlb_memRead128(addr);
+}
+
+template <typename DataType>
+static __fi void vtlb_memWriteFast(u32 addr, DataType data)
+{
+	const auto vmv = vtlb_private::vtlbdata.vmap[addr >> vtlb_private::VTLB_PAGE_BITS];
+	if (!vmv.isHandler(addr)) [[likely]]
+	{
+		const bool ee_rec = CHECK_EEREC;
+		if (ee_rec || !CHECK_CACHE) [[likely]]
+		{
+			const uptr host_ptr = vmv.assumePtr(addr);
+			*reinterpret_cast<DataType*>(host_ptr) = data;
+			if (!ee_rec)
+				NoJITImprovements::NotifyHostWrite(host_ptr);
+			return;
+		}
+	}
+	vtlb_memWrite<DataType>(addr, data);
+}
+
+static __fi void TAKES_R128 vtlb_memWrite128Fast(u32 addr, r128 value)
+{
+	const auto vmv = vtlb_private::vtlbdata.vmap[addr >> vtlb_private::VTLB_PAGE_BITS];
+	if (!vmv.isHandler(addr)) [[likely]]
+	{
+		const bool ee_rec = CHECK_EEREC;
+		if (ee_rec || !CHECK_CACHE) [[likely]]
+		{
+			const uptr host_ptr = vmv.assumePtr(addr);
+			r128_store_unaligned(reinterpret_cast<void*>(host_ptr), value);
+			if (!ee_rec)
+				NoJITImprovements::NotifyHostWrite(host_ptr);
+			return;
+		}
+	}
+	vtlb_memWrite128(addr, value);
 }
 
 enum vtlb_ProtectionMode
