@@ -19,6 +19,10 @@
 #include <limits>
 #include <type_traits>
 
+#if defined(__aarch64__) || defined(_M_ARM64)
+#include <arm_neon.h>
+#endif
+
 namespace NoJITImprovements
 {
 	static_assert(offsetof(EEVM_MemoryAllocMess, Main) == 0);
@@ -52,6 +56,7 @@ namespace NoJITImprovements
 		static u64 s_tape_specialized_ops = 0;
 		static u64 s_tape_chain_count = 0;
 		static u64 s_tape_fused_ops = 0;
+		static u64 s_tape_mmi_ops = 0;
 #define EE_TAPE_NOTE_CHAIN() \
 	do \
 	{ \
@@ -932,6 +937,318 @@ namespace NoJITImprovements
 			EE_NEXT();
 		}
 
+		// Hot 128-bit packed MMI handlers (ARM64 NEON, frameless direct-threaded).
+#if defined(__aarch64__) || defined(_M_ARM64)
+#define EE_MMI_BIN(Name, LoadFn, Field, StoreFn, Expr) \
+		static EE_RET_TYPE Op_##Name( \
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx) \
+		{ \
+			const auto rs = LoadFn(gpr[op->rs].Field); \
+			const auto rt = LoadFn(gpr[op->rt].Field); \
+			StoreFn(gpr[op->rd].Field, (Expr)); \
+			EE_NEXT(); \
+		}
+
+		EE_MMI_BIN(PADDW, vld1q_u32, UL, vst1q_u32, vaddq_u32(rs, rt))
+		EE_MMI_BIN(PSUBW, vld1q_u32, UL, vst1q_u32, vsubq_u32(rs, rt))
+		EE_MMI_BIN(PADDH, vld1q_u16, US, vst1q_u16, vaddq_u16(rs, rt))
+		EE_MMI_BIN(PSUBH, vld1q_u16, US, vst1q_u16, vsubq_u16(rs, rt))
+		EE_MMI_BIN(PADDB, vld1q_u8, UC, vst1q_u8, vaddq_u8(rs, rt))
+		EE_MMI_BIN(PSUBB, vld1q_u8, UC, vst1q_u8, vsubq_u8(rs, rt))
+		EE_MMI_BIN(PADDSW, vld1q_s32, SL, vst1q_s32, vqaddq_s32(rs, rt))
+		EE_MMI_BIN(PSUBSW, vld1q_s32, SL, vst1q_s32, vqsubq_s32(rs, rt))
+		EE_MMI_BIN(PADDSH, vld1q_s16, SS, vst1q_s16, vqaddq_s16(rs, rt))
+		EE_MMI_BIN(PSUBSH, vld1q_s16, SS, vst1q_s16, vqsubq_s16(rs, rt))
+		EE_MMI_BIN(PADDSB, vld1q_s8, SC, vst1q_s8, vqaddq_s8(rs, rt))
+		EE_MMI_BIN(PSUBSB, vld1q_s8, SC, vst1q_s8, vqsubq_s8(rs, rt))
+		EE_MMI_BIN(PADDUW, vld1q_u32, UL, vst1q_u32, vqaddq_u32(rs, rt))
+		EE_MMI_BIN(PSUBUW, vld1q_u32, UL, vst1q_u32, vqsubq_u32(rs, rt))
+		EE_MMI_BIN(PADDUH, vld1q_u16, US, vst1q_u16, vqaddq_u16(rs, rt))
+		EE_MMI_BIN(PSUBUH, vld1q_u16, US, vst1q_u16, vqsubq_u16(rs, rt))
+		EE_MMI_BIN(PADDUB, vld1q_u8, UC, vst1q_u8, vqaddq_u8(rs, rt))
+		EE_MMI_BIN(PSUBUB, vld1q_u8, UC, vst1q_u8, vqsubq_u8(rs, rt))
+		EE_MMI_BIN(PADSBH, vld1q_u16, US, vst1q_u16,
+			vcombine_u16(vsub_u16(vget_low_u16(rs), vget_low_u16(rt)),
+				vadd_u16(vget_high_u16(rs), vget_high_u16(rt))))
+
+		EE_MMI_BIN(PMAXW, vld1q_s32, SL, vst1q_s32, vmaxq_s32(rs, rt))
+		EE_MMI_BIN(PMINW, vld1q_s32, SL, vst1q_s32, vminq_s32(rs, rt))
+		EE_MMI_BIN(PMAXH, vld1q_s16, SS, vst1q_s16, vmaxq_s16(rs, rt))
+		EE_MMI_BIN(PMINH, vld1q_s16, SS, vst1q_s16, vminq_s16(rs, rt))
+		EE_MMI_BIN(PCGTW, vld1q_s32, SL, vst1q_s32, vreinterpretq_s32_u32(vcgtq_s32(rs, rt)))
+		EE_MMI_BIN(PCGTH, vld1q_s16, SS, vst1q_s16, vreinterpretq_s16_u16(vcgtq_s16(rs, rt)))
+		EE_MMI_BIN(PCGTB, vld1q_s8, SC, vst1q_s8, vreinterpretq_s8_u8(vcgtq_s8(rs, rt)))
+		EE_MMI_BIN(PCEQW, vld1q_u32, UL, vst1q_u32, vceqq_u32(rs, rt))
+		EE_MMI_BIN(PCEQH, vld1q_u16, US, vst1q_u16, vceqq_u16(rs, rt))
+		EE_MMI_BIN(PCEQB, vld1q_u8, UC, vst1q_u8, vceqq_u8(rs, rt))
+
+		EE_MMI_BIN(PAND, vld1q_u32, UL, vst1q_u32, vandq_u32(rs, rt))
+		EE_MMI_BIN(POR, vld1q_u32, UL, vst1q_u32, vorrq_u32(rs, rt))
+		EE_MMI_BIN(PXOR, vld1q_u32, UL, vst1q_u32, veorq_u32(rs, rt))
+		EE_MMI_BIN(PNOR, vld1q_u32, UL, vst1q_u32, vmvnq_u32(vorrq_u32(rs, rt)))
+
+		EE_MMI_BIN(PEXTLW, vld1q_u32, UL, vst1q_u32, vzip1q_u32(rt, rs))
+		EE_MMI_BIN(PEXTUW, vld1q_u32, UL, vst1q_u32, vzip2q_u32(rt, rs))
+		EE_MMI_BIN(PEXTLH, vld1q_u16, US, vst1q_u16, vzip1q_u16(rt, rs))
+		EE_MMI_BIN(PEXTUH, vld1q_u16, US, vst1q_u16, vzip2q_u16(rt, rs))
+		EE_MMI_BIN(PEXTLB, vld1q_u8, UC, vst1q_u8, vzip1q_u8(rt, rs))
+		EE_MMI_BIN(PEXTUB, vld1q_u8, UC, vst1q_u8, vzip2q_u8(rt, rs))
+		EE_MMI_BIN(PPACW, vld1q_u32, UL, vst1q_u32, vuzp1q_u32(rt, rs))
+		EE_MMI_BIN(PPACH, vld1q_u16, US, vst1q_u16, vuzp1q_u16(rt, rs))
+		EE_MMI_BIN(PPACB, vld1q_u8, UC, vst1q_u8, vuzp1q_u8(rt, rs))
+		EE_MMI_BIN(PCPYLD, vld1q_u64, UD, vst1q_u64, vzip1q_u64(rt, rs))
+		EE_MMI_BIN(PCPYUD, vld1q_u64, UD, vst1q_u64, vzip2q_u64(rs, rt))
+		EE_MMI_BIN(PINTH, vld1q_u16, US, vst1q_u16, vzip1q_u16(rt, vextq_u16(rs, rs, 4)))
+		EE_MMI_BIN(PINTEH, vld1q_u16, US, vst1q_u16, vtrn1q_u16(rt, rs))
+#undef EE_MMI_BIN
+
+		static EE_RET_TYPE Op_PABSW(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		{
+			vst1q_s32(gpr[op->rd].SL, vqabsq_s32(vld1q_s32(gpr[op->rt].SL)));
+			EE_NEXT();
+		}
+
+		static EE_RET_TYPE Op_PABSH(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		{
+			vst1q_s16(gpr[op->rd].SS, vqabsq_s16(vld1q_s16(gpr[op->rt].SS)));
+			EE_NEXT();
+		}
+
+		static EE_RET_TYPE Op_PREVH(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		{
+			vst1q_u16(gpr[op->rd].US, vrev64q_u16(vld1q_u16(gpr[op->rt].US)));
+			EE_NEXT();
+		}
+
+		static EE_RET_TYPE Op_PCPYH(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		{
+			static constexpr u8 kIdx[16] = {0, 1, 0, 1, 0, 1, 0, 1, 8, 9, 8, 9, 8, 9, 8, 9};
+			vst1q_u8(gpr[op->rd].UC, vqtbl1q_u8(vld1q_u8(gpr[op->rt].UC), vld1q_u8(kIdx)));
+			EE_NEXT();
+		}
+
+		static EE_RET_TYPE Op_PEXCH(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		{
+			static constexpr u8 kIdx[16] = {0, 1, 4, 5, 2, 3, 6, 7, 8, 9, 12, 13, 10, 11, 14, 15};
+			vst1q_u8(gpr[op->rd].UC, vqtbl1q_u8(vld1q_u8(gpr[op->rt].UC), vld1q_u8(kIdx)));
+			EE_NEXT();
+		}
+
+		static EE_RET_TYPE Op_PEXEH(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		{
+			static constexpr u8 kIdx[16] = {4, 5, 2, 3, 0, 1, 6, 7, 12, 13, 10, 11, 8, 9, 14, 15};
+			vst1q_u8(gpr[op->rd].UC, vqtbl1q_u8(vld1q_u8(gpr[op->rt].UC), vld1q_u8(kIdx)));
+			EE_NEXT();
+		}
+
+		static EE_RET_TYPE Op_PEXCW(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		{
+			static constexpr u8 kIdx[16] = {0, 1, 2, 3, 8, 9, 10, 11, 4, 5, 6, 7, 12, 13, 14, 15};
+			vst1q_u8(gpr[op->rd].UC, vqtbl1q_u8(vld1q_u8(gpr[op->rt].UC), vld1q_u8(kIdx)));
+			EE_NEXT();
+		}
+
+		static EE_RET_TYPE Op_PEXEW(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		{
+			static constexpr u8 kIdx[16] = {8, 9, 10, 11, 4, 5, 6, 7, 0, 1, 2, 3, 12, 13, 14, 15};
+			vst1q_u8(gpr[op->rd].UC, vqtbl1q_u8(vld1q_u8(gpr[op->rt].UC), vld1q_u8(kIdx)));
+			EE_NEXT();
+		}
+
+		static EE_RET_TYPE Op_PROT3W(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		{
+			static constexpr u8 kIdx[16] = {4, 5, 6, 7, 8, 9, 10, 11, 0, 1, 2, 3, 12, 13, 14, 15};
+			vst1q_u8(gpr[op->rd].UC, vqtbl1q_u8(vld1q_u8(gpr[op->rt].UC), vld1q_u8(kIdx)));
+			EE_NEXT();
+		}
+
+		static EE_RET_TYPE Op_PEXT5(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		{
+			const uint32x4_t v = vld1q_u32(gpr[op->rt].UL);
+			const uint32x4_t r = vshlq_n_u32(vandq_u32(v, vdupq_n_u32(0x0000001Fu)), 3);
+			const uint32x4_t g = vshlq_n_u32(vandq_u32(v, vdupq_n_u32(0x000003E0u)), 6);
+			const uint32x4_t b = vshlq_n_u32(vandq_u32(v, vdupq_n_u32(0x00007C00u)), 9);
+			const uint32x4_t a = vshlq_n_u32(vandq_u32(v, vdupq_n_u32(0x00008000u)), 16);
+			vst1q_u32(gpr[op->rd].UL, vorrq_u32(vorrq_u32(r, g), vorrq_u32(b, a)));
+			EE_NEXT();
+		}
+
+		static EE_RET_TYPE Op_PPAC5(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		{
+			const uint32x4_t v = vld1q_u32(gpr[op->rt].UL);
+			const uint32x4_t r = vandq_u32(vshrq_n_u32(v, 3), vdupq_n_u32(0x0000001Fu));
+			const uint32x4_t g = vandq_u32(vshrq_n_u32(v, 6), vdupq_n_u32(0x000003E0u));
+			const uint32x4_t b = vandq_u32(vshrq_n_u32(v, 9), vdupq_n_u32(0x00007C00u));
+			const uint32x4_t a = vandq_u32(vshrq_n_u32(v, 16), vdupq_n_u32(0x00008000u));
+			vst1q_u32(gpr[op->rd].UL, vorrq_u32(vorrq_u32(r, g), vorrq_u32(b, a)));
+			EE_NEXT();
+		}
+
+		static EE_RET_TYPE Op_PSLLH(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		{
+			vst1q_u16(gpr[op->rd].US, vshlq_u16(vld1q_u16(gpr[op->rs].US), vdupq_n_s16(static_cast<s16>(op->rt))));
+			EE_NEXT();
+		}
+
+		static EE_RET_TYPE Op_PSRLH(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		{
+			vst1q_u16(gpr[op->rd].US, vshlq_u16(vld1q_u16(gpr[op->rs].US), vdupq_n_s16(-static_cast<s16>(op->rt))));
+			EE_NEXT();
+		}
+
+		static EE_RET_TYPE Op_PSRAH(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		{
+			vst1q_s16(gpr[op->rd].SS, vshlq_s16(vld1q_s16(gpr[op->rs].SS), vdupq_n_s16(-static_cast<s16>(op->rt))));
+			EE_NEXT();
+		}
+
+		static EE_RET_TYPE Op_PSLLW(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		{
+			vst1q_u32(gpr[op->rd].UL, vshlq_u32(vld1q_u32(gpr[op->rs].UL), vdupq_n_s32(static_cast<s32>(op->rt))));
+			EE_NEXT();
+		}
+
+		static EE_RET_TYPE Op_PSRLW(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		{
+			vst1q_u32(gpr[op->rd].UL, vshlq_u32(vld1q_u32(gpr[op->rs].UL), vdupq_n_s32(-static_cast<s32>(op->rt))));
+			EE_NEXT();
+		}
+
+		static EE_RET_TYPE Op_PSRAW(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		{
+			vst1q_s32(gpr[op->rd].SL, vshlq_s32(vld1q_s32(gpr[op->rs].SL), vdupq_n_s32(-static_cast<s32>(op->rt))));
+			EE_NEXT();
+		}
+
+		static EE_RET_TYPE Op_PSLLVW(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		{
+			gpr[op->rd].SD[0] = static_cast<s64>(static_cast<s32>(gpr[op->rt].UL[0] << (gpr[op->rs].UL[0] & 0x1Fu)));
+			gpr[op->rd].SD[1] = static_cast<s64>(static_cast<s32>(gpr[op->rt].UL[2] << (gpr[op->rs].UL[2] & 0x1Fu)));
+			EE_NEXT();
+		}
+
+		static EE_RET_TYPE Op_PSRLVW(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		{
+			gpr[op->rd].SD[0] = static_cast<s64>(static_cast<s32>(gpr[op->rt].UL[0] >> (gpr[op->rs].UL[0] & 0x1Fu)));
+			gpr[op->rd].SD[1] = static_cast<s64>(static_cast<s32>(gpr[op->rt].UL[2] >> (gpr[op->rs].UL[2] & 0x1Fu)));
+			EE_NEXT();
+		}
+
+		static EE_RET_TYPE Op_PSRAVW(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		{
+			gpr[op->rd].SD[0] = static_cast<s64>(gpr[op->rt].SL[0] >> (gpr[op->rs].UL[0] & 0x1Fu));
+			gpr[op->rd].SD[1] = static_cast<s64>(gpr[op->rt].SL[2] >> (gpr[op->rs].UL[2] & 0x1Fu));
+			EE_NEXT();
+		}
+
+		static EE_RET_TYPE Op_PMFHI(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		{
+			vst1q_u64(gpr[op->rd].UD, vld1q_u64(cpuRegs.HI.UD));
+			EE_NEXT();
+		}
+
+		static EE_RET_TYPE Op_PMFLO(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		{
+			vst1q_u64(gpr[op->rd].UD, vld1q_u64(cpuRegs.LO.UD));
+			EE_NEXT();
+		}
+
+		static EE_RET_TYPE Op_PMTHI(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		{
+			vst1q_u64(cpuRegs.HI.UD, vld1q_u64(gpr[op->rs].UD));
+			EE_NEXT();
+		}
+
+		static EE_RET_TYPE Op_PMTLO(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		{
+			vst1q_u64(cpuRegs.LO.UD, vld1q_u64(gpr[op->rs].UD));
+			EE_NEXT();
+		}
+
+		template <bool WriteRd>
+		static EE_RET_TYPE Op_PMULTH(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		{
+			const int16x8_t rs = vld1q_s16(gpr[op->rs].SS);
+			const int16x8_t rt = vld1q_s16(gpr[op->rt].SS);
+			const int32x4_t p_lo = vmull_s16(vget_low_s16(rs), vget_low_s16(rt));
+			const int32x4_t p_hi = vmull_high_s16(rs, rt);
+			const int32x4_t lo = vcombine_s32(vget_low_s32(p_lo), vget_low_s32(p_hi));
+			const int32x4_t hi = vcombine_s32(vget_high_s32(p_lo), vget_high_s32(p_hi));
+			vst1q_s32(cpuRegs.LO.SL, lo);
+			vst1q_s32(cpuRegs.HI.SL, hi);
+			if constexpr (WriteRd)
+				vst1q_s32(gpr[op->rd].SL, vtrn1q_s32(lo, hi));
+			EE_NEXT();
+		}
+
+		template <bool WriteRd, bool Sub>
+		static EE_RET_TYPE Op_PMADDH_Sub(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		{
+			const int16x8_t rs = vld1q_s16(gpr[op->rs].SS);
+			const int16x8_t rt = vld1q_s16(gpr[op->rt].SS);
+			const int32x4_t p_lo = vmull_s16(vget_low_s16(rs), vget_low_s16(rt));
+			const int32x4_t p_hi = vmull_high_s16(rs, rt);
+			const int32x4_t lo_p = vcombine_s32(vget_low_s32(p_lo), vget_low_s32(p_hi));
+			const int32x4_t hi_p = vcombine_s32(vget_high_s32(p_lo), vget_high_s32(p_hi));
+			const int32x4_t lo = Sub ? vsubq_s32(vld1q_s32(cpuRegs.LO.SL), lo_p) : vaddq_s32(vld1q_s32(cpuRegs.LO.SL), lo_p);
+			const int32x4_t hi = Sub ? vsubq_s32(vld1q_s32(cpuRegs.HI.SL), hi_p) : vaddq_s32(vld1q_s32(cpuRegs.HI.SL), hi_p);
+			vst1q_s32(cpuRegs.LO.SL, lo);
+			vst1q_s32(cpuRegs.HI.SL, hi);
+			if constexpr (WriteRd)
+				vst1q_s32(gpr[op->rd].SL, vtrn1q_s32(lo, hi));
+			EE_NEXT();
+		}
+
+		template <bool WriteRd, bool Sub>
+		static EE_RET_TYPE Op_PHMADH_Sub(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		{
+			const int16x8_t rs = vld1q_s16(gpr[op->rs].SS);
+			const int16x8_t rt = vld1q_s16(gpr[op->rt].SS);
+			const int32x4_t p_lo = vmull_s16(vget_low_s16(rs), vget_low_s16(rt));
+			const int32x4_t p_hi = vmull_high_s16(rs, rt);
+			const int32x4_t lo_p = vcombine_s32(vget_low_s32(p_lo), vget_low_s32(p_hi));
+			const int32x4_t hi_p = vcombine_s32(vget_high_s32(p_lo), vget_high_s32(p_hi));
+			const int32x4_t even = vuzp1q_s32(lo_p, hi_p);
+			const int32x4_t odd = vuzp2q_s32(lo_p, hi_p);
+			const int32x4_t acc = Sub ? vsubq_s32(odd, even) : vaddq_s32(odd, even);
+			const int32x4_t odd_out = Sub ? vmvnq_s32(odd) : odd;
+			const int32x4_t lo = vzip1q_s32(acc, odd_out);
+			const int32x4_t hi = vzip2q_s32(acc, odd_out);
+			vst1q_s32(cpuRegs.LO.SL, lo);
+			vst1q_s32(cpuRegs.HI.SL, hi);
+			if constexpr (WriteRd)
+				vst1q_s32(gpr[op->rd].SL, vtrn1q_s32(lo, hi));
+			EE_NEXT();
+		}
+#endif
+
 		// Hot branch / jump handlers (used when BLOCK_FLAG_HAS_CACHED_DELAY is set).
 		static EE_RET_TYPE Op_BEQ(
 			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
@@ -1437,6 +1754,132 @@ namespace NoJITImprovements
 					break;
 				}
 				case 0x19: out.fn = rt ? Op_DADDIU : Op_NOP; out.rd = rt; out.rs = rs; out.imm = sext16; return true;
+#if defined(__aarch64__) || defined(_M_ARM64)
+				case 0x1C: // MMI
+				{
+					const u32 funct = code & 0x3Fu;
+					EeTapeFn fn = nullptr;
+					u8 m_rd = rd;
+					u8 m_rs = rs;
+					u8 m_rt = rt;
+					bool elide_zero = true;
+					switch (funct)
+					{
+						case 0x08: // MMI0
+							switch (sa)
+							{
+								case 0x00: fn = Op_PADDW; break;
+								case 0x01: fn = Op_PSUBW; break;
+								case 0x02: fn = Op_PCGTW; break;
+								case 0x03: fn = Op_PMAXW; break;
+								case 0x04: fn = Op_PADDH; break;
+								case 0x05: fn = Op_PSUBH; break;
+								case 0x06: fn = Op_PCGTH; break;
+								case 0x07: fn = Op_PMAXH; break;
+								case 0x08: fn = Op_PADDB; break;
+								case 0x09: fn = Op_PSUBB; break;
+								case 0x0A: fn = Op_PCGTB; break;
+								case 0x10: fn = Op_PADDSW; break;
+								case 0x11: fn = Op_PSUBSW; break;
+								case 0x12: fn = Op_PEXTLW; break;
+								case 0x13: fn = Op_PPACW; break;
+								case 0x14: fn = Op_PADDSH; break;
+								case 0x15: fn = Op_PSUBSH; break;
+								case 0x16: fn = Op_PEXTLH; break;
+								case 0x17: fn = Op_PPACH; break;
+								case 0x18: fn = Op_PADDSB; break;
+								case 0x19: fn = Op_PSUBSB; break;
+								case 0x1A: fn = Op_PEXTLB; break;
+								case 0x1B: fn = Op_PPACB; break;
+								case 0x1E: fn = Op_PEXT5; break;
+								case 0x1F: fn = Op_PPAC5; break;
+								default: break;
+							}
+							break;
+						case 0x09: // MMI2
+							switch (sa)
+							{
+								case 0x02: fn = Op_PSLLVW; break;
+								case 0x03: fn = Op_PSRLVW; break;
+								case 0x08: fn = Op_PMFHI; break;
+								case 0x09: fn = Op_PMFLO; break;
+								case 0x0A: fn = Op_PINTH; break;
+								case 0x0E: fn = Op_PCPYLD; break;
+								case 0x10: fn = rd ? Op_PMADDH_Sub<true, false> : Op_PMADDH_Sub<false, false>; elide_zero = false; break;
+								case 0x11: fn = rd ? Op_PHMADH_Sub<true, false> : Op_PHMADH_Sub<false, false>; elide_zero = false; break;
+								case 0x12: fn = Op_PAND; break;
+								case 0x13: fn = Op_PXOR; break;
+								case 0x14: fn = rd ? Op_PMADDH_Sub<true, true> : Op_PMADDH_Sub<false, true>; elide_zero = false; break;
+								case 0x15: fn = rd ? Op_PHMADH_Sub<true, true> : Op_PHMADH_Sub<false, true>; elide_zero = false; break;
+								case 0x1A: fn = Op_PEXEH; break;
+								case 0x1B: fn = Op_PREVH; break;
+								case 0x1C: fn = rd ? Op_PMULTH<true> : Op_PMULTH<false>; elide_zero = false; break;
+								case 0x1E: fn = Op_PEXEW; break;
+								case 0x1F: fn = Op_PROT3W; break;
+								default: break;
+							}
+							break;
+						case 0x28: // MMI1
+							switch (sa)
+							{
+								case 0x01: fn = Op_PABSW; break;
+								case 0x02: fn = Op_PCEQW; break;
+								case 0x03: fn = Op_PMINW; break;
+								case 0x04: fn = Op_PADSBH; break;
+								case 0x05: fn = Op_PABSH; break;
+								case 0x06: fn = Op_PCEQH; break;
+								case 0x07: fn = Op_PMINH; break;
+								case 0x0A: fn = Op_PCEQB; break;
+								case 0x10: fn = Op_PADDUW; break;
+								case 0x11: fn = Op_PSUBUW; break;
+								case 0x12: fn = Op_PEXTUW; break;
+								case 0x14: fn = Op_PADDUH; break;
+								case 0x15: fn = Op_PSUBUH; break;
+								case 0x16: fn = Op_PEXTUH; break;
+								case 0x18: fn = Op_PADDUB; break;
+								case 0x19: fn = Op_PSUBUB; break;
+								case 0x1A: fn = Op_PEXTUB; break;
+								default: break;
+							}
+							break;
+						case 0x29: // MMI3
+							switch (sa)
+							{
+								case 0x03: fn = Op_PSRAVW; break;
+								case 0x08: fn = Op_PMTHI; elide_zero = false; break;
+								case 0x09: fn = Op_PMTLO; elide_zero = false; break;
+								case 0x0A: fn = Op_PINTEH; break;
+								case 0x0E: fn = Op_PCPYUD; break;
+								case 0x12: fn = Op_POR; break;
+								case 0x13: fn = Op_PNOR; break;
+								case 0x1A: fn = Op_PEXCH; break;
+								case 0x1B: fn = Op_PCPYH; break;
+								case 0x1E: fn = Op_PEXCW; break;
+								default: break;
+							}
+							break;
+						case 0x34: fn = Op_PSLLH; m_rs = rt; m_rt = sa & 0xFu; break;
+						case 0x36: fn = Op_PSRLH; m_rs = rt; m_rt = sa & 0xFu; break;
+						case 0x37: fn = Op_PSRAH; m_rs = rt; m_rt = sa & 0xFu; break;
+						case 0x3C: fn = Op_PSLLW; m_rs = rt; m_rt = sa; break;
+						case 0x3E: fn = Op_PSRLW; m_rs = rt; m_rt = sa; break;
+						case 0x3F: fn = Op_PSRAW; m_rs = rt; m_rt = sa; break;
+						default: break;
+					}
+					if (fn)
+					{
+						out.fn = (elide_zero && rd == 0) ? Op_NOP : fn;
+						out.rd = m_rd;
+						out.rs = m_rs;
+						out.rt = m_rt;
+#ifdef PCSX2_RECOMPILER_TESTS
+						++s_tape_mmi_ops;
+#endif
+						return true;
+					}
+					break;
+				}
+#endif
 				case 0x1E: out.fn = rt ? Op_LQ<true> : Op_LQ<false>; out.rd = rt; out.rs = rs; out.imm = sext16; return true;
 				case 0x1F: out.fn = Op_SQ; out.rs = rs; out.rt = rt; out.imm = sext16; return true;
 				case 0x20: out.fn = rt ? Op_Load<u8, true, 0, true, true> : Op_Load<u8, true, 0, false, true>; out.rd = rt; out.rs = rs; out.imm = sext16; return true;
@@ -1943,6 +2386,7 @@ namespace NoJITImprovements
 		s_tape_specialized_ops = 0;
 		s_tape_chain_count = 0;
 		s_tape_fused_ops = 0;
+		s_tape_mmi_ops = 0;
 #endif
 	}
 
@@ -2052,7 +2496,7 @@ namespace NoJITImprovements
 
 	u64 GetTapeMmiOpCountForTest()
 	{
-		return 0;
+		return s_tape_mmi_ops;
 	}
 #endif
 }
