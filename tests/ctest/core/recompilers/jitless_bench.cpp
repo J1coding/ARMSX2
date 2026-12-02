@@ -6,8 +6,10 @@
 #include "harness/VuEncode.h"
 
 #include "Config.h"
+#include "Gif_Unit.h"
 #include "IopCounters.h"
 #include "IopMem.h"
+#include "MTVU.h"
 #include "Memory.h"
 #include "R3000A.h"
 #include "R5900.h"
@@ -661,6 +663,208 @@ u64 Checksum()
 
 } // namespace k_iop_alu_mem
 
+// 7. ee_vu1_mtvu_overlap: alternating EE ALU slices + VU1 skinning kicks,
+// comparing synchronous single-thread execution against concurrent MTVU.
+namespace k_ee_vu1_mtvu_overlap {
+
+constexpr u32 kSlices = 16u;
+constexpr u32 kEeSliceIters = 52083u;
+constexpr u32 kVuVerts = 256u;
+constexpr u32 kVuOuterIters = 50u;
+constexpr u32 kSrcQword = 16u;
+constexpr u32 kDstQword = 272u;
+constexpr u64 kEeInsnsPerSlice = static_cast<u64>(kEeSliceIters) * 12u + 2u;
+constexpr u64 kVuPairsPerSlice = 5u + static_cast<u64>(kVuOuterIters) * (4u + static_cast<u64>(kVuVerts) * 10u + 2u) + 2u;
+constexpr u64 kTotalOps = static_cast<u64>(kSlices) * (kEeInsnsPerSlice + kVuPairsPerSlice);
+
+void SetupPrograms()
+{
+	k_ee_alu::SetupProgram();
+
+	using namespace vu;
+	const u32 nop_l = VIADD_L(vi::vi0, vi::vi0, vi::vi0);
+	const std::vector<VuOp> prog = {
+		{VLQ_L(mask::xyzw, vf::vf1, vi::vi0, 0), VNOP_U()},
+		{VLQ_L(mask::xyzw, vf::vf2, vi::vi0, 1), VNOP_U()},
+		{VLQ_L(mask::xyzw, vf::vf3, vi::vi0, 2), VNOP_U()},
+		{VLQ_L(mask::xyzw, vf::vf4, vi::vi0, 3), VNOP_U()},
+		{VIADDIU_L(vi::vi5, vi::vi0, kVuOuterIters), VNOP_U()},
+		{VIADDI_L(vi::vi5, vi::vi5, -1), VNOP_U()},
+		{VIADDIU_L(vi::vi1, vi::vi0, kSrcQword), VNOP_U()},
+		{VIADDIU_L(vi::vi2, vi::vi0, kDstQword), VNOP_U()},
+		{VIADDIU_L(vi::vi3, vi::vi0, kVuVerts), VNOP_U()},
+		{VLQI_L(mask::xyzw, vf::vf5, vi::vi1), VNOP_U()},
+		{VIADDI_L(vi::vi3, vi::vi3, -1), VMULAx_U(mask::xyzw, vf::vf1, vf::vf5)},
+		{nop_l, VMADDAy_U(mask::xyzw, vf::vf2, vf::vf5)},
+		{nop_l, VMADDAz_U(mask::xyzw, vf::vf3, vf::vf5)},
+		{nop_l, VMADDw_U(mask::xyzw, vf::vf6, vf::vf4, vf::vf5)},
+		{nop_l, VCLIP_U(vf::vf6, vf::vf6)},
+		{VSQI_L(mask::xyzw, vf::vf6, vi::vi2), VADD_U(mask::xyzw, vf::vf7, vf::vf6, vf::vf1)},
+		{VFCGET_L(vi::vi4), VMUL_U(mask::xyzw, vf::vf8, vf::vf7, vf::vf2)},
+		{VIBNE_L(vi::vi3, vi::vi0, -9), VMAX_U(mask::xyzw, vf::vf9, vf::vf8, vf::vf6)},
+		{VIADD_L(vi::vi6, vi::vi6, vi::vi4), VMINI_U(mask::xyzw, vf::vf10, vf::vf9, vf::vf7)},
+		{VIBNE_L(vi::vi5, vi::vi0, -15), VNOP_U()},
+		{nop_l, VNOP_U()},
+		EBit(NopPair()),
+		NopPair(),
+	};
+	LoadVuProgram(1, prog);
+}
+
+void PrepareRep()
+{
+	if (vu1Thread.IsOpen())
+	{
+		vu1Thread.WaitVU();
+		vu1Thread.Get_MTVUChanges();
+		vu1Thread.Reset();
+	}
+	gifUnit.Reset();
+
+	ResetEeRegsForRun();
+	cpuRegs.GPR.n.t1.UD[0] = 0x12345678u;
+	cpuRegs.GPR.n.t2.UD[0] = 0x9ABCDEF0u;
+	cpuRegs.GPR.n.t3.UD[0] = 0x0F0F0F0Fu;
+	cpuRegs.GPR.n.t4.UD[0] = 0x55AA55AAu;
+
+	ResetVuForRun(1);
+	std::memset(VU1.Mem, 0, VU1_MEMSIZE);
+	WriteVuMemQuad(1, 0, 0.85f, 0.15f, -0.10f, 0.0f);
+	WriteVuMemQuad(1, 1, -0.15f, 0.90f, 0.12f, 0.0f);
+	WriteVuMemQuad(1, 2, 0.10f, -0.12f, 0.95f, 0.0f);
+	WriteVuMemQuad(1, 3, 0.25f, -0.50f, 1.25f, 1.0f);
+	for (u32 i = 0; i < kVuVerts; ++i)
+	{
+		const float base = static_cast<float>(i) * 0.01f - 1.28f;
+		WriteVuMemQuad(1, kSrcQword + i, base, base * 0.75f + 0.3f, -base * 0.5f + 0.6f, 1.0f);
+	}
+	CpuIntVU1.Reset();
+	CpuIntVU1.SetStartPC(0);
+}
+
+void RunEeSlice()
+{
+	cpuRegs.pc = kProgramPc;
+	cpuRegs.GPR.n.t0.UD[0] = kEeSliceIters;
+	const u64 iters = intEeExecuteCachedForTest(kParkingPc, kEeSliceIters * 4u + 64u);
+	if (cpuRegs.pc != kParkingPc || iters >= kEeSliceIters * 4u + 64u)
+	{
+		std::fprintf(stderr, "ee_vu1_mtvu_overlap EE slice failed to park\n");
+		std::abort();
+	}
+}
+
+void RunMode(bool useMtvu)
+{
+	EmuConfig.Speedhacks.vuThread = useMtvu;
+	EmuConfig.Speedhacks.vu1Instant = true;
+	CpuVU1 = &CpuIntVU1;
+
+	if (useMtvu)
+	{
+		if (!vu1Thread.IsOpen())
+			vu1Thread.Open();
+		for (u32 s = 0; s < kSlices; ++s)
+		{
+			vu1Thread.ExecuteVU(0, 0, 0, 0);
+			RunEeSlice();
+		}
+		vu1Thread.WaitVU();
+		vu1Thread.Get_MTVUChanges();
+	}
+	else
+	{
+		for (u32 s = 0; s < kSlices; ++s)
+		{
+			VU0.VI[REG_VPU_STAT].UL |= 0x100u;
+			VU1.VI[REG_TPC].UL = 0;
+			CpuIntVU1.SetStartPC(0);
+			CpuIntVU1.Execute(static_cast<u32>(kVuPairsPerSlice) * 4u);
+			RunEeSlice();
+		}
+	}
+}
+
+u64 Checksum()
+{
+	u64 h = k_ee_alu::Checksum();
+	h = HashBytes(h, VU1.Mem + kDstQword * 16u, kVuVerts * 16u);
+	for (u32 r = 6; r <= 10; ++r)
+		h = HashBytes(h, &VU1.VF[r], 16u);
+	h = HashU32(h, VU1.VI[6].UL & 0xFFFFu);
+	h = HashU32(h, VU1.VI[REG_CLIP_FLAG].UL);
+	h = HashU32(h, VU1.VI[REG_MAC_FLAG].UL);
+	return h;
+}
+
+void RunBenchmark()
+{
+	SetupPrograms();
+	const bool savedVuThread = EmuConfig.Speedhacks.vuThread;
+	const bool savedVu1Instant = EmuConfig.Speedhacks.vu1Instant;
+
+	auto measure = [](bool useMtvu, u64& outChecksum) {
+		for (int w = 0; w < kWarmupReps; ++w)
+		{
+			PrepareRep();
+			RunMode(useMtvu);
+			const u64 csum = Checksum();
+			if (w == 0)
+				outChecksum = csum;
+			else if (csum != outChecksum)
+			{
+				std::fprintf(stderr, "ee_vu1_mtvu_overlap (%s) warmup mismatch\n", useMtvu ? "mtvu" : "sync");
+				std::abort();
+			}
+		}
+
+		std::array<double, kTimedReps> elapsed_ms{};
+		for (int r = 0; r < kTimedReps; ++r)
+		{
+			PrepareRep();
+			const auto t0 = std::chrono::steady_clock::now();
+			RunMode(useMtvu);
+			const auto t1 = std::chrono::steady_clock::now();
+			if (Checksum() != outChecksum)
+			{
+				std::fprintf(stderr, "ee_vu1_mtvu_overlap (%s) timed mismatch\n", useMtvu ? "mtvu" : "sync");
+				std::abort();
+			}
+			elapsed_ms[r] = std::chrono::duration<double, std::milli>(t1 - t0).count();
+		}
+		std::sort(elapsed_ms.begin(), elapsed_ms.end());
+		return elapsed_ms;
+	};
+
+	u64 syncChecksum = 0;
+	u64 mtvuChecksum = 0;
+	const auto syncMs = measure(false, syncChecksum);
+	const auto mtvuMs = measure(true, mtvuChecksum);
+
+	if (syncChecksum != mtvuChecksum)
+	{
+		std::fprintf(stderr, "ee_vu1_mtvu_overlap sync vs mtvu checksum mismatch (0x%016" PRIx64 " vs 0x%016" PRIx64 ")\n",
+			syncChecksum, mtvuChecksum);
+		std::abort();
+	}
+
+	const double syncMedian = syncMs[kTimedReps / 2];
+	const double mtvuMedian = mtvuMs[kTimedReps / 2];
+	const double speedup = syncMedian / mtvuMedian;
+	const double mtvuMips = (static_cast<double>(kTotalOps) / 1.0e6) / (mtvuMedian / 1.0e3);
+	const double nsPerOp = (mtvuMedian * 1.0e6) / static_cast<double>(kTotalOps);
+
+	std::printf("ee_vu1_mtvu_overlap, %.3f, %.3f, %.3f, %.2f, %.2f, 0x%016" PRIx64 " (sync_ms=%.3f, mtvu_ms=%.3f, speedup=%.2fx)\n",
+		mtvuMedian, mtvuMs.front(), mtvuMs.back(), mtvuMips, nsPerOp, mtvuChecksum,
+		syncMedian, mtvuMedian, speedup);
+	std::fflush(stdout);
+
+	EmuConfig.Speedhacks.vuThread = savedVuThread;
+	EmuConfig.Speedhacks.vu1Instant = savedVu1Instant;
+}
+
+} // namespace k_ee_vu1_mtvu_overlap
+
 void RunBenchmark(const KernelSpec& spec)
 {
 	spec.setup_program();
@@ -752,6 +956,8 @@ int main(int argc, char** argv)
 			continue;
 		RunBenchmark(k);
 	}
+	if (!filter || std::strstr("ee_vu1_mtvu_overlap", filter) != nullptr)
+		k_ee_vu1_mtvu_overlap::RunBenchmark();
 
 	RecompilerTestEnvironment::Shutdown();
 	return 0;
