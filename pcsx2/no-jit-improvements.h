@@ -6,9 +6,25 @@
 #include "MemoryTypes.h"
 #include "common/Pcsx2Defs.h"
 
+union GPR_reg;
+namespace vtlb_private
+{
+	struct VTLBVirtual;
+}
+
+#if defined(__clang__) && (defined(__aarch64__) || defined(_M_ARM64))
+#define EE_TAPE_CC __attribute__((preserve_none))
+#define EE_TAPE_MUSTTAIL [[clang::musttail]]
+#define EE_TAPE_DIRECT_THREADED 1
+#else
+#define EE_TAPE_CC
+#define EE_TAPE_MUSTTAIL
+#define EE_TAPE_DIRECT_THREADED 0
+#endif
+
 namespace NoJITImprovements
 {
-	static constexpr u32 BLOCK_INSTRUCTION_CAPACITY = 64;
+	static constexpr u32 BLOCK_INSTRUCTION_CAPACITY = 192;
 	static constexpr u32 BLOCK_CACHE_SIZE = 65536;
 	static constexpr u32 POOL_CAPACITY = 524288;
 	static constexpr u32 kTrackedRamBytes = Ps2MemSize::TotalRam + Ps2MemSize::Scratch;
@@ -19,6 +35,28 @@ namespace NoJITImprovements
 
 	using EEInterpretFn = void (*)();
 
+	struct EeTapeOp;
+	struct EeExecCtx;
+
+#if EE_TAPE_DIRECT_THREADED
+	using EeTapeFn = void EE_TAPE_CC (*)(
+		const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx);
+#else
+	using EeTapeFn = const EeTapeOp* (*)(
+		const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx);
+#endif
+
+	struct EeTapeOp
+	{
+		EeTapeFn fn = nullptr;
+		u8 rd = 0;
+		u8 rs = 0;
+		u8 rt = 0;
+		u8 meta = 0;
+		u32 imm = 0;
+	};
+	static_assert(sizeof(EeTapeOp) == 16);
+
 	enum EEBlockFlags : u8
 	{
 		BLOCK_FLAG_ENDS_WITH_BRANCH = 1u << 0,
@@ -27,7 +65,7 @@ namespace NoJITImprovements
 		BLOCK_FLAG_ENDS_ISSUE_PATH = 1u << 3,
 	};
 
-	struct EEBlockHeader
+	struct alignas(64) EEBlockHeader
 	{
 		u32 start_pc = 0;
 		u32 phys_page = 0;
@@ -41,20 +79,53 @@ namespace NoJITImprovements
 		u8 instruction_count = 0;
 		u8 flags = 0;
 		u16 pad = 0;
+		const EEBlockHeader* taken_link = nullptr;
+		const EEBlockHeader* fallthrough_link = nullptr;
+		u32 taken_pc = 0;
+		u32 fallthrough_pc = 0;
+		u32 link_pad[2] = {};
 	};
-	static_assert(sizeof(EEBlockHeader) == 32);
+	static_assert(sizeof(EEBlockHeader) == 64);
+
+	struct EeExecCtx
+	{
+		const EEBlockHeader* curBlock = nullptr;
+		uptr eeMemBase = 0;
+		const u64* codePageBits = nullptr;
+		u32* cpuBlockCycles = nullptr;
+		u32 eighths = 0;
+		u32 branchTarget = 0;
+		u8 branchTaken = 0;
+		u8 pad[3] = {};
+	};
+
+	struct DeferredIssue
+	{
+		const EEBlockHeader* block = nullptr;
+		u32 count = 0;
+		bool delay_ran = false;
+		u32 eighths = 0;
+	};
 
 	alignas(64) extern u64 g_ee_code_page_bits[kCodePageBitmapWords];
 	extern u32 g_ee_pool_code[POOL_CAPACITY];
 	extern EEInterpretFn g_ee_pool_fn[POOL_CAPACITY];
+	alignas(64) extern EeTapeOp g_ee_pool_tape[POOL_CAPACITY];
 	extern u32 g_active_block_phys_page;
 	extern bool g_active_block_invalidated;
+	extern DeferredIssue g_deferred;
+	extern bool g_branch_handled;
 
 	const EEBlockHeader* LookupOrBuildEEBlock(u32 pc);
+	void ExecuteEEBlockTape(const EEBlockHeader& block, u32* cpu_block_cycles, u32 eighths);
 	void ResetEEBlockCache();
 	void InvalidateEEBlockCache(u32 address, u32 size_in_words);
 	void OnCodePageWritten(u32 phys_page);
 	void InvalidateHostRange(const void* host_ptr, u32 byte_size);
+
+	void IntMaterializeIssue();
+	void IntIssueEndPathForTarget(u32 target);
+	void IntFinishTakenBranch(u32 target);
 
 	static __fi void NotifyHostWrite(uptr host_ptr)
 	{

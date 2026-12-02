@@ -1855,3 +1855,94 @@ TEST(EeInterpBlockCache, TapeSmcAndMidBlockGenericFallbackExact)
 
 	EXPECT_GT(NoJITImprovements::GetTapeSpecializedOpCountForTest(), 0u);
 }
+
+TEST(EeInterpBlockCache, TapeLongBlockAndCop0SyscallExact)
+{
+	const ScopedInterpCacheEnv env;
+	constexpr u32 kCp0Status = 12;
+
+	// Part A: 96-insn straight-line sequence ending in JR exceeds old 64-op cap in one block.
+	{
+		std::vector<u32> prog;
+		prog.reserve(100);
+		prog.push_back(LUI(reg::a0, kScratch >> 16));
+		for (u32 i = 0; i < 30; ++i)
+		{
+			prog.push_back(ADDIU(reg::t2, reg::t2, 3));
+			prog.push_back(SQ(reg::t2, static_cast<s16>((i & 7u) * 16u), reg::a0));
+			prog.push_back(LQ(reg::t3, static_cast<s16>((i & 7u) * 16u), reg::a0));
+		}
+		for (u32 i = 0; i < 5; ++i)
+			prog.push_back(DADDU(reg::t4, reg::t4, reg::t3));
+		prog.push_back(JR(reg::ra));
+		prog.push_back(NOP);
+
+		LoadWords(kProgPc, prog);
+		intCpu.Reset();
+		const auto* const blk = NoJITImprovements::LookupOrBuildEEBlock(kProgPc);
+		ASSERT_NE(blk, nullptr);
+		EXPECT_EQ(blk->instruction_count, 97u);
+		EXPECT_NE(blk->flags & NoJITImprovements::BLOCK_FLAG_ENDS_ISSUE_PATH, 0u);
+
+		const std::vector<MemWindow> mem_win = {{kScratch, std::vector<u8>(0x80)}};
+		const RunResult res = RunAndCompare(kProgPc, prog, {}, {}, mem_win);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.t2.UL[0], 90u);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.t4.UL[0], 450u);
+	}
+
+	// Part B: Non-Config MFC0/MTC0 span a single SYSCALL block; MTC0(Config) still cuts.
+	{
+		const std::vector<u32> common_handler = {
+			MFC0(reg::k0, kCp0Cause),
+			MFC0(reg::k1, kCp0Status),
+			MTC0(reg::k1, kCp0Status),
+			MFC0(reg::k0, kCp0Epc),
+			ADDIU(reg::k0, reg::k0, 4),
+			MTC0(reg::k0, kCp0Epc),
+			ADDIU(reg::s1, reg::s1, 1),
+			ERET,
+		};
+		const ScopedVectorHandler common_guard(kCommonVector, common_handler);
+
+		const std::vector<u32> prog = {
+			MFC0(reg::t0, kCp0Cause),
+			MFC0(reg::t2, kCp0Status),
+			MTC0(reg::t2, kCp0Status),
+			MFC0(reg::t3, kCp0Epc),
+			MTC0(reg::t3, kCp0Epc),
+			ADDIU(reg::s0, reg::zero, 10),
+			SYSCALL_(0),
+			// Flip Config.DIE 1 -> 0 -> 1; MTC0(Config) must end the block.
+			ORI(reg::a0, reg::zero, kConfigBase),
+			MTC0(reg::a0, kCp0Config),
+			ADDIU(reg::s0, reg::s0, 5),
+			BEQ(reg::zero, reg::zero, Off(10, 12)),
+			ADDIU(reg::s0, reg::s0, 7),
+			LUI(reg::a1, kConfigDie >> 16),
+			ORI(reg::a1, reg::a1, kConfigBase),
+			MTC0(reg::a1, kCp0Config),
+			ADDIU(reg::s0, reg::s0, 3),
+			JR(reg::ra),
+			NOP,
+		};
+
+		LoadWords(kProgPc, prog);
+		intCpu.Reset();
+		const auto* const sys_blk = NoJITImprovements::LookupOrBuildEEBlock(kProgPc);
+		ASSERT_NE(sys_blk, nullptr);
+		EXPECT_EQ(sys_blk->instruction_count, 7u) << "non-Config COP0 must not split SYSCALL block";
+		EXPECT_NE(sys_blk->flags & NoJITImprovements::BLOCK_FLAG_ENDS_ISSUE_PATH, 0u);
+
+		const auto* const cfg_blk = NoJITImprovements::LookupOrBuildEEBlock(kProgPc + 7u * 4u);
+		ASSERT_NE(cfg_blk, nullptr);
+		EXPECT_EQ(cfg_blk->instruction_count, 2u) << "MTC0(Config) must still end block";
+		EXPECT_EQ(cfg_blk->flags & NoJITImprovements::BLOCK_FLAG_ENDS_ISSUE_PATH, 0u);
+
+		const RunResult res = RunAndCompare(kProgPc, prog);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.s1.UL[0], 1u);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.s0.UL[0], 25u);
+		EXPECT_EQ(res.cached_cold.regs.CP0.n.Config & kConfigDie, kConfigDie);
+	}
+
+	EXPECT_GT(NoJITImprovements::GetTapeSpecializedOpCountForTest(), 0u);
+}
