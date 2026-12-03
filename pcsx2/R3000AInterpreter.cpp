@@ -875,8 +875,9 @@ static IOP_RET Op_Branch(IOP_ARGS)
 	IOP_NEXT();
 }
 
-// Folded runs the branch itself: its delay op was elided or already ran before it.
-template <bool Folded, IopBr B = IopBr::BEQ>
+// Folded runs the branch itself: its delay op was elided or already ran before it. IdleSpin is a
+// block of one branch back to its start that links nothing, so a trip changes only the clock.
+template <bool Folded, IopBr B = IopBr::BEQ, bool IdleSpin = false>
 static IOP_RET Op_TermBranch(IOP_ARGS)
 {
 	u32 target;
@@ -891,7 +892,7 @@ static IOP_RET Op_TermBranch(IOP_ARGS)
 		target = ctx->branchTarget;
 	}
 	IopBlockHeader* const blk = ctx->curBlock;
-	const u64 cycle = ctx->cycleBase + blk->insn_count;
+	u64 cycle = ctx->cycleBase + blk->insn_count;
 	ctx->cycleBase = cycle;
 	if (!taken)
 	{
@@ -921,6 +922,21 @@ static IOP_RET Op_TermBranch(IOP_ARGS)
 		IOP_STOP();
 	}
 	ctx->iterStartCycle = cycle;
+	if (IdleSpin && target == blk->start_pc)
+	{
+		// Take at once every whole trip that reaches neither the counter nor the end of the slice; the next runs for real.
+		const s64 step = blk->insn_count;
+		const s64 trips = std::min((delta - 1 - static_cast<s32>(cycle - start)) / step, (psxRegs.iopCycleEE - 1) / (step * 8));
+		cycle += static_cast<u64>(trips * step);
+		psxRegs.iopCycleEE -= static_cast<s32>(trips * step * 8);
+		ctx->cycleBase = cycle;
+		ctx->iterStartCycle = cycle;
+		const u64 skipped_wait = cycle + iopWaitCycles;
+		psxRegs.iopNextEventCycle = delta < static_cast<s32>(skipped_wait - start) ? start + delta : skipped_wait;
+#ifdef PCSX2_RECOMPILER_TESTS
+		s_tape_idle_trips += static_cast<u64>(trips);
+#endif
+	}
 	if (target == blk->taken_pc && blk->taken_epoch == s_link_epoch) [[likely]]
 		IOP_CHAIN_TO(blk->taken_link);
 	PublishTaken(ctx, target, cycle);
@@ -965,29 +981,29 @@ static bool DecodeBranch(u32 code, u32 pc, IopBr* kind, u32* target)
 }
 
 template <IopBr B>
-static IopTapeFn BranchFn(bool folded)
+static IopTapeFn BranchFn(bool folded, bool idle)
 {
-	return folded ? Op_TermBranch<true, B> : Op_Branch<B>;
+	return idle ? Op_TermBranch<true, B, true> : folded ? Op_TermBranch<true, B> : Op_Branch<B>;
 }
 
-static IopTapeFn BranchHandler(IopBr kind, bool folded)
+static IopTapeFn BranchHandler(IopBr kind, bool folded, bool idle)
 {
 	switch (kind)
 	{
-		case IopBr::BEQ: return BranchFn<IopBr::BEQ>(folded);
-		case IopBr::BNE: return BranchFn<IopBr::BNE>(folded);
-		case IopBr::BLEZ: return BranchFn<IopBr::BLEZ>(folded);
-		case IopBr::BGTZ: return BranchFn<IopBr::BGTZ>(folded);
-		case IopBr::BLTZ: return BranchFn<IopBr::BLTZ>(folded);
-		case IopBr::BGEZ: return BranchFn<IopBr::BGEZ>(folded);
-		case IopBr::BLTZAL: return BranchFn<IopBr::BLTZAL>(folded);
-		case IopBr::BGEZAL: return BranchFn<IopBr::BGEZAL>(folded);
-		case IopBr::J: return BranchFn<IopBr::J>(folded);
-		case IopBr::JAL: return BranchFn<IopBr::JAL>(folded);
-		case IopBr::JR: return BranchFn<IopBr::JR>(folded);
-		case IopBr::JALR: return BranchFn<IopBr::JALR>(folded);
+		case IopBr::BEQ: return BranchFn<IopBr::BEQ>(folded, idle);
+		case IopBr::BNE: return BranchFn<IopBr::BNE>(folded, idle);
+		case IopBr::BLEZ: return BranchFn<IopBr::BLEZ>(folded, idle);
+		case IopBr::BGTZ: return BranchFn<IopBr::BGTZ>(folded, idle);
+		case IopBr::BLTZ: return BranchFn<IopBr::BLTZ>(folded, idle);
+		case IopBr::BGEZ: return BranchFn<IopBr::BGEZ>(folded, idle);
+		case IopBr::BLTZAL: return BranchFn<IopBr::BLTZAL>(folded, false);
+		case IopBr::BGEZAL: return BranchFn<IopBr::BGEZAL>(folded, false);
+		case IopBr::J: return BranchFn<IopBr::J>(folded, idle);
+		case IopBr::JAL: return BranchFn<IopBr::JAL>(folded, false);
+		case IopBr::JR: return BranchFn<IopBr::JR>(folded, false);
+		case IopBr::JALR: return BranchFn<IopBr::JALR>(folded, false);
 	}
-	return BranchFn<IopBr::BEQ>(folded);
+	return BranchFn<IopBr::BEQ>(folded, false);
 }
 
 static __fi bool IsExceptionWord(u32 code)
@@ -1183,7 +1199,7 @@ static void BuildIopBlock(IopBlockHeader& h, u32 pc)
 			EmitInstruction(delay_end, dcode, n + 1, 0, false);
 			const bool has_delay = delay_end != &delay;
 			const bool folded = !has_delay || CanRunBeforeBranch(kind, branch, delay, dcode);
-			branch.fn = BranchHandler(kind, folded);
+			branch.fn = BranchHandler(kind, folded, n == 0 && !has_delay && target == pc);
 			if (folded && has_delay)
 				*out++ = delay;
 			*out++ = branch;
