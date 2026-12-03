@@ -1008,6 +1008,8 @@ static void PrintCommandLineHelp(const char* progname)
 	std::fprintf(stderr, "  --liverun:   Reproduce the in-game HANG headlessly: single EE-jit pass with the LIVE subsystems\n");
 	std::fprintf(stderr, "               the diff modes suppress (real GS so GIF is consumed, MTVU on). A 10s no-frame-\n");
 	std::fprintf(stderr, "               progress watchdog samples the live EE PC to fingerprint the spin loop, then exits 42.\n");
+	std::fprintf(stderr, "               With no per-frame option (--frame-hashes, --shots, --settings-churn, ...) the frames run\n");
+	std::fprintf(stderr, "               without a pause between them, as a player's VM does; otherwise it pauses after each frame.\n");
 	std::fprintf(stderr, "  --vu0diff:   Pin EE interp in both passes, toggle only VU0 micro engine; diff COP2 read-streams.\n");
 	std::fprintf(stderr, "  --localize / --repro: aliases of --stepdiff (the old jittery frame-boundary funnel was removed).\n");
 	std::fprintf(stderr, "  --selfcheck: Characterize run-to-run determinism (interp only). Expected to flag benign ~10-cycle\n");
@@ -5136,7 +5138,6 @@ static int RunStateReport()
 	return EXIT_SUCCESS;
 }
 
-static std::atomic<uint32_t> s_liverun_frame{0};
 static u32 s_liverun_first_frame = 0; // g_FrameCount when the liverun's frames began, for per-frame figures
 static std::atomic<bool>     s_liverun_done{false};
 
@@ -5608,7 +5609,8 @@ static int RunLiveRun()
 				std::this_thread::sleep_for(std::chrono::milliseconds(10));
 			if (s_liverun_done.load(std::memory_order_relaxed))
 				return;
-			const uint32_t cur = s_liverun_frame.load(std::memory_order_relaxed);
+			// g_FrameCount, not the loop counter: a free run advances every frame in one Execute().
+			const uint32_t cur = g_FrameCount - s_liverun_first_frame;
 			if (cur != last)
 			{
 				last = cur;
@@ -5708,7 +5710,20 @@ static int RunLiveRun()
 
 	EeRateDriver rate("liverun");
 
-	for (uint32_t f = 0; f < s_frames && VMManager::GetState() != VMState::Shutdown; ++f)
+	// Without per-frame work the run advances every frame at once: each pause makes the EE wait for VU1 and the GS
+	// (VMManager::SetState), which a player never does, and MTVU loses its overlap.
+	const bool step_frames = frame_hashes || s_churn_every || s_stress || s_reload_state_at || s_pause_toggle_at ||
+		s_iop_stats_every || s_change_disc_at || !s_host_actions.empty() || !s_gsdump_path.empty() ||
+		!s_shots_prefix.empty() || watch_addr || !s_ee_rate_script.empty() || s_ee_rate_hitch || s_vuaot_trip_at;
+	if (!step_frames && s_frames > 0)
+	{
+		VMManager::FrameAdvance(s_frames);
+		while (VMManager::GetState() == VMState::Running)
+			VMManager::Execute();
+		Console.WriteLn(fmt::format("PLACEMENT@{}: {}", s_frames, VMManager::Internal::GetThreadPlacementDebug()));
+	}
+
+	for (uint32_t f = 0; step_frames && f < s_frames && VMManager::GetState() != VMState::Shutdown; ++f)
 	{
 		const EeRateFrameTimer frame_timer; // starts before the transition: the reset is part of the frame that pays it
 		rate.BeforeFrame(f);
@@ -5725,7 +5740,6 @@ static int RunLiveRun()
 			s_churn_pending = true;
 		if (s_stress)
 			StressStep(f + 1);
-		s_liverun_frame.store(f + 1, std::memory_order_relaxed);
 #if defined(ARCH_ARM64) && defined(PCSX2_RECOMPILER_TESTS)
 		if (s_vuaot_trip_at && (f + 1) == s_vuaot_trip_at)
 		{
