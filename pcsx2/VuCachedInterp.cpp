@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstring>
 #include <memory>
 #include <vector>
@@ -129,6 +130,8 @@ struct VuTapeBlock
 	bool hasDTBit = false;
 	bool scalarFallback = false;
 	bool invalid = false;
+	// The readMask lines as compiled, in line order: a cleared block comes back only if these match.
+	std::unique_ptr<u8[]> src;
 };
 
 struct alignas(16) VuExecCtx
@@ -1803,13 +1806,17 @@ public:
 		, m_arenaCapacity((vuIndex ? kVu1ArenaBytes : kVu0ArenaBytes) / sizeof(VuTapeOp))
 	{
 		m_buckets.assign(m_numSlots, nullptr);
+		m_retired.assign(m_numSlots, nullptr);
 		m_opArena = std::make_unique<VuTapeOp[]>(m_arenaCapacity);
 		m_blocks.reserve(512);
+		m_live.reserve(512);
 	}
 
 	void Reset()
 	{
 		std::fill(m_buckets.begin(), m_buckets.end(), nullptr);
+		std::fill(m_retired.begin(), m_retired.end(), nullptr);
+		m_live.clear();
 		m_blocks.clear();
 		m_opCursor = 0;
 		m_resetGen++;
@@ -1823,7 +1830,7 @@ public:
 		if (size == 0)
 			return;
 		m_stats.invalidations++;
-		if (m_blocks.empty())
+		if (m_live.empty())
 			return;
 
 		addr &= (m_memSize - 1u);
@@ -1847,37 +1854,34 @@ public:
 			rem -= step;
 		}
 
+		// A block the clear touches moves from its bucket to the retired list at the same slot.
 		bool anyInvalid = false;
-		for (auto& bp : m_blocks)
+		for (size_t i = 0; i < m_live.size();)
 		{
-			if (bp->invalid)
-				continue;
-			if ((bp->readMask[0] & clearMask[0]) | (bp->readMask[1] & clearMask[1]) |
-				(bp->readMask[2] & clearMask[2]) | (bp->readMask[3] & clearMask[3]))
+			VuTapeBlock* bp = m_live[i];
+			if (!((bp->readMask[0] & clearMask[0]) | (bp->readMask[1] & clearMask[1]) |
+					(bp->readMask[2] & clearMask[2]) | (bp->readMask[3] & clearMask[3])))
 			{
-				bp->invalid = true;
-				anyInvalid = true;
+				i++;
+				continue;
 			}
+			bp->invalid = true;
+			anyInvalid = true;
+			const u32 slot = (bp->startPC / 8u) & (m_numSlots - 1u);
+			VuTapeBlock** pp = &m_buckets[slot];
+			while (*pp != bp)
+				pp = &((*pp)->nextInBucket);
+			*pp = bp->nextInBucket;
+			bp->nextInBucket = m_retired[slot];
+			m_retired[slot] = bp;
+			m_live[i] = m_live.back();
+			m_live.pop_back();
 		}
 		if (!anyInvalid)
 			return;
 
-		// Unlink invalidated blocks from buckets and break any incoming direct links.
-		for (auto& head : m_buckets)
+		for (VuTapeBlock* bp : m_live)
 		{
-			VuTapeBlock** pp = &head;
-			while (*pp)
-			{
-				if ((*pp)->invalid)
-					*pp = (*pp)->nextInBucket;
-				else
-					pp = &((*pp)->nextInBucket);
-			}
-		}
-		for (auto& bp : m_blocks)
-		{
-			if (bp->invalid)
-				continue;
 			if (bp->takenLink && bp->takenLink->invalid)
 				bp->takenLink = nullptr;
 			if (bp->fallLink && bp->fallLink->invalid)
@@ -1906,6 +1910,21 @@ public:
 		}
 
 		m_stats.cacheMisses++;
+		for (VuTapeBlock** pp = &m_retired[slot]; *pp; pp = &((*pp)->nextInBucket))
+		{
+			VuTapeBlock* b = *pp;
+			if (!(b->entry == entry) || !SourceMatches(b, micro))
+				continue;
+			// Blocks it linked to may have been retired or replaced since.
+			*pp = b->nextInBucket;
+			b->invalid = false;
+			b->takenLink = nullptr;
+			b->fallLink = nullptr;
+			b->nextInBucket = m_buckets[slot];
+			m_buckets[slot] = b;
+			m_live.push_back(b);
+			return b;
+		}
 		return Compile(pc, entry, micro);
 	}
 
@@ -1913,6 +1932,21 @@ public:
 	const Stats& GetStats() const { return m_stats; }
 
 private:
+	static bool SourceMatches(const VuTapeBlock* b, const u8* micro)
+	{
+		const u8* src = b->src.get();
+		for (u32 i = 0; i < 4; i++)
+		{
+			for (u64 bits = b->readMask[i]; bits; bits &= bits - 1u)
+			{
+				if (std::memcmp(src, micro + (i * 64u + static_cast<u32>(std::countr_zero(bits))) * 64u, 64u) != 0)
+					return false;
+				src += 64;
+			}
+		}
+		return true;
+	}
+
 	VuTapeBlock* Compile(u32 startPC, const vuaot::PipeState& entry, const u8* micro)
 	{
 		if (!m_analyzer || m_analyzerMicro != micro)
@@ -1952,6 +1986,19 @@ private:
 			{
 				const u32 line = w >> 4;
 				blk->readMask[line >> 6] |= (UINT64_C(1) << (line & 63u));
+			}
+		}
+		u32 numReadLines = 0;
+		for (const u64 bits : blk->readMask)
+			numReadLines += static_cast<u32>(std::popcount(bits));
+		blk->src = std::make_unique<u8[]>(numReadLines * 64u);
+		u8* srcOut = blk->src.get();
+		for (u32 i = 0; i < 4; i++)
+		{
+			for (u64 bits = blk->readMask[i]; bits; bits &= bits - 1u)
+			{
+				std::memcpy(srcOut, micro + (i * 64u + static_cast<u32>(std::countr_zero(bits))) * 64u, 64u);
+				srcOut += 64;
 			}
 		}
 
@@ -2166,6 +2213,7 @@ private:
 		const u32 slot = (startPC / 8u) & (m_numSlots - 1u);
 		raw->nextInBucket = m_buckets[slot];
 		m_buckets[slot] = raw;
+		m_live.push_back(raw);
 		m_blocks.push_back(std::move(blk));
 		return raw;
 	}
@@ -2181,6 +2229,8 @@ private:
 	std::unique_ptr<vuaot::PipeAnalyzer> m_analyzer;
 	std::unique_ptr<VuTapeOp[]> m_opArena;
 	std::vector<VuTapeBlock*> m_buckets;
+	std::vector<VuTapeBlock*> m_retired; // per slot, chained through nextInBucket
+	std::vector<VuTapeBlock*> m_live;
 	std::vector<std::unique_ptr<VuTapeBlock>> m_blocks;
 	std::vector<VuTapeOp> m_scratchTape;
 	Stats m_stats{};
