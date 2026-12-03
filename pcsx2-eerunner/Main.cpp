@@ -5603,7 +5603,9 @@ static int RunLiveRun()
 		int stalled = 0;
 		while (!s_liverun_done.load(std::memory_order_relaxed))
 		{
-			std::this_thread::sleep_for(std::chrono::milliseconds(500));
+			// 10 ms slices: the run joins this thread, so a whole 500 ms sleep would land in its wall time.
+			for (int i = 0; i < 50 && !s_liverun_done.load(std::memory_order_relaxed); i++)
+				std::this_thread::sleep_for(std::chrono::milliseconds(10));
 			if (s_liverun_done.load(std::memory_order_relaxed))
 				return;
 			const uint32_t cur = s_liverun_frame.load(std::memory_order_relaxed);
