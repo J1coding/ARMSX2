@@ -1953,7 +1953,7 @@ private:
 		{
 			vuaot::PipeConfig cfg;
 			cfg.vuIndex = m_vuIndex;
-			cfg.flagHack = false;
+			cfg.flagHack = EmuConfig.Speedhacks.vuFlagHack;
 			cfg.xgkickHack = EmuConfig.Gamefixes.XgKickHack;
 			cfg.ibitHack = false;
 			m_analyzer = std::make_unique<vuaot::PipeAnalyzer>(micro, cfg);
