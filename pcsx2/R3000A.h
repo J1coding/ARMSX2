@@ -202,6 +202,7 @@ extern void iopExecuteOneInst();
 void psxIntSetTapeEnabledForTest(bool enabled);
 u64 psxIntGetTapeOpCountForTest();
 u64 psxIntGetTapeChainCountForTest();
+u64 psxIntGetTapeIdleTripsSkippedForTest();
 #endif
 
 int psxIsBreakpointNeeded(u32 addr);

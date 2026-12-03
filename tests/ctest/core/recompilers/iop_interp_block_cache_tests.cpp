@@ -140,14 +140,14 @@ struct Pre
 	{
 	}
 
-	void Apply(bool tape) const
+	void Apply(bool tape, s32 counter_delta = 0x7FFFFFFF) const
 	{
 		psxIntSetTapeEnabledForTest(tape);
 		snap.Restore();
 		std::memcpy(iopHw, hw.data(), hw.size());
 		std::memcpy(psxCounters, counters.data(), sizeof(psxCounters));
 		psxNextStartCounter = snap.regs.cycle;
-		psxNextDeltaCounter = 0x7FFFFFFF;
+		psxNextDeltaCounter = counter_delta;
 	}
 };
 
@@ -193,15 +193,16 @@ void ExpectSamePass(const std::string& label, const Pass& got, const Pass& want)
 }
 
 // Legacy pass, then the tape cold and warm; returns the legacy pass for the scenario's witnesses.
-Pass RunAndCompare(const std::string& label, const std::vector<MemWindow>& windows, s32 budget)
+Pass RunAndCompare(const std::string& label, const std::vector<MemWindow>& windows, s32 budget,
+	s32 counter_delta = 0x7FFFFFFF)
 {
 	const Pre pre(windows);
 	psxInt.Reset();
-	pre.Apply(false);
+	pre.Apply(false, counter_delta);
 	const Pass legacy = Execute(budget, windows);
-	pre.Apply(true);
+	pre.Apply(true, counter_delta);
 	const Pass cold = Execute(budget, windows);
-	pre.Apply(true);
+	pre.Apply(true, counter_delta);
 	const Pass warm = Execute(budget, windows);
 	ExpectSamePass(label + ", tape cold", cold, legacy);
 	ExpectSamePass(label + ", tape warm", warm, legacy);
@@ -509,4 +510,43 @@ TEST(IopInterpBlockCache, IrxImportSyscallRfeInterruptHooksAndPs1ModeCycleExact)
 	EXPECT_EQ(hooks.snap.regs.pc, kPark);
 
 	EXPECT_GT(psxIntGetTapeOpCountForTest(), 0u);
+}
+
+TEST(IopInterpBlockCache, IdleSpinSkipsWholeTripsAndLandsWhereTheLoopWould)
+{
+	const ScopedIopTapeEnv env;
+	using namespace reg;
+	// Spins on J, BEQ and BNE, two of them entered from the block before them.
+	const std::vector<std::vector<u32>> programs = {
+		{J(At(0)), NOP},
+		{ADDIU(t0, zero, 1), J(At(1)), NOP},
+		{BEQ(zero, zero, Off(0, 0)), NOP},
+		{ADDIU(t0, zero, 1), BNE(t0, zero, Off(1, 1)), NOP},
+	};
+	const std::vector<MemWindow> windows = {Window(kScratch, 0x10)};
+	for (size_t p = 0; p < programs.size(); p++)
+	{
+		Fill(kProg, 0x10);
+		for (size_t i = 0; i < programs[p].size(); i++)
+			iopMemWrite32(At(static_cast<u32>(i)), programs[p][i]);
+		for (const s32 budget : {8, 8 * 3, 8 * 1001, 8 * 100000})
+		{
+			// A counter update needs SPU2 and DEV9, which the test environment does not start, so
+			// each counter comes due just after the slice ends. The hash gates cover a spin cut short by one.
+			for (const s32 delta : {budget / 8 + 3, budget / 8 + 4, 0x7FFFFFFF})
+			{
+				Seed(kProg);
+				const Pass legacy = RunAndCompare("program " + std::to_string(p) + ", budget " + std::to_string(budget) +
+					", counter in " + std::to_string(delta), windows, budget, delta);
+				EXPECT_EQ(legacy.snap.regs.pc, p % 2 ? At(1) : kProg);
+			}
+		}
+	}
+
+	// Each tape pass runs 50,000 trips; all but the first and last few are skipped.
+	Fill(kProg, 0x10);
+	Load(kProg, {J(At(0)), NOP});
+	Seed(kProg);
+	RunAndCompare("long idle", windows, 8 * 100000);
+	EXPECT_GT(psxIntGetTapeIdleTripsSkippedForTest(), 2u * 49990u);
 }

@@ -407,6 +407,7 @@ namespace
 	bool s_tape_enabled_for_test = true;
 	u64 s_tape_op_count = 0;
 	u64 s_tape_chain_count = 0;
+	u64 s_tape_idle_trips = 0;
 #endif
 } // namespace
 
@@ -1304,6 +1305,7 @@ static void intReset()
 #ifdef PCSX2_RECOMPILER_TESTS
 	s_tape_op_count = 0;
 	s_tape_chain_count = 0;
+	s_tape_idle_trips = 0;
 #endif
 }
 
@@ -1331,6 +1333,11 @@ u64 psxIntGetTapeOpCountForTest()
 u64 psxIntGetTapeChainCountForTest()
 {
 	return s_tape_chain_count;
+}
+
+u64 psxIntGetTapeIdleTripsSkippedForTest()
+{
+	return s_tape_idle_trips;
 }
 #endif
 
