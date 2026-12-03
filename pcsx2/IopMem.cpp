@@ -436,6 +436,7 @@ void iopMemWrite8(u32 mem, u8 value)
 		{
 			*(u8  *)(p + (mem & 0xffff)) = value;
 			psxCpu->Clear(mem&~3, 1);
+			psxIntNotifyRamWrite(mem, 1);
 		}
 		else
 		{
@@ -480,6 +481,7 @@ void iopMemWrite16(u32 mem, u16 value)
 			if( t==0x1D00 ) Console.WriteLn("sw16 [0x%08X]=0x%08X", mem, value);
 			*(u16 *)(p + (mem & 0xffff)) = value;
 			psxCpu->Clear(mem&~3, 1);
+			psxIntNotifyRamWrite(mem, 2);
 		}
 		else
 		{
@@ -542,6 +544,7 @@ void iopMemWrite32(u32 mem, u32 value)
 		{
 			*(u32 *)(p + (mem & 0xffff)) = value;
 			psxCpu->Clear(mem&~3, 1);
+			psxIntNotifyRamWrite(mem, 4);
 		}
 		else
 		{
@@ -648,6 +651,7 @@ bool iopMemSafeWriteBytes(u32 mem, const void* src, u32 size)
 
 		const u32 remaining_in_page = std::min(0x1000 - (mem & 0xfff), static_cast<u32>(sptr_end - sptr));
 		std::memcpy(dst, sptr, remaining_in_page);
+		psxIntNotifyRamWrite(mem, remaining_in_page);
 		sptr += remaining_in_page;
 		mem += remaining_in_page;
 	}

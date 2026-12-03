@@ -229,23 +229,24 @@ u32 WindowWord(const Pass& p, size_t window, u32 offset)
 TEST(IopInterpBlockCache, AluShiftMulDivLoadStoreBranchChainCycleExact)
 {
 	const ScopedIopTapeEnv env;
-	Seed(kProg);
-	psxRegs.GPR.n.s0 = kScratch;
-	psxRegs.GPR.n.s1 = 5;
-	psxRegs.GPR.n.t0 = 0x7F;
-	psxRegs.GPR.n.t1 = 0xFFFFFFFD;
-	psxRegs.GPR.n.k1 = 0x1F800000;
-	psxRegs.cycle = 0xFFFFFF00;
-	psxRegs.iopNextEventCycle = psxRegs.cycle + 40;
-	// counter 3 counts one per cycle from the seeded clock, so a read returns the cycles run since the seed
-	psxCounters[3].count = 0;
-	psxCounters[3].rate = 1;
-	psxCounters[3].startCycle = 0xFFFFFF00;
-	psxCounters[3].mode.modeval = 0;
-
-	Fill(kScratch, 0x40);
-	Load(kScratch, {0x80FF7F01, 0x12345678, 0xFFFF8000, kScratch + 0x30});
-	Load(kScratch + 0x30, {0xCAFEBABE});
+	const auto seed = [] {
+		Seed(kProg);
+		psxRegs.GPR.n.s0 = kScratch;
+		psxRegs.GPR.n.s1 = 5;
+		psxRegs.GPR.n.t0 = 0x7F;
+		psxRegs.GPR.n.t1 = 0xFFFFFFFD;
+		psxRegs.GPR.n.k1 = 0x1F800000;
+		psxRegs.cycle = 0xFFFFFF00;
+		psxRegs.iopNextEventCycle = psxRegs.cycle + 40;
+		// counter 3 counts one per cycle from the seeded clock, so a read returns the cycles run since the seed
+		psxCounters[3].count = 0;
+		psxCounters[3].rate = 1;
+		psxCounters[3].startCycle = 0xFFFFFF00;
+		psxCounters[3].mode.modeval = 0;
+		Fill(kScratch, 0x40);
+		Load(kScratch, {0x80FF7F01, 0x12345678, 0xFFFF8000, kScratch + 0x30});
+		Load(kScratch + 0x30, {0xCAFEBABE});
+	};
 
 	using namespace reg;
 	Load(kProg, {
@@ -282,15 +283,16 @@ TEST(IopInterpBlockCache, AluShiftMulDivLoadStoreBranchChainCycleExact)
 	const std::vector<MemWindow> windows = {Window(kScratch, 0x40)};
 	for (const s32 budget : {8, 8 * 70, 8 * 200, 8 * 4000})
 	{
+		seed();
 		const Pass legacy = RunAndCompare("budget " + std::to_string(budget), windows, budget);
 		const psxRegisters& r = legacy.snap.regs;
-		if (budget == 8)
-		{
-			EXPECT_EQ(r.pc, At(4)) << "the first slice ends at the first taken branch";
-			EXPECT_EQ(r.cycle, 0xFFFFFF00ull + 65);
-		}
 		if (budget != 8 * 4000)
+		{
+			const u32 trips = budget == 8 ? 1 : budget == 8 * 70 ? 2 : 4;
+			EXPECT_EQ(r.pc, At(4)) << "the slice ends at the loop's taken branch";
+			EXPECT_EQ(r.cycle, 0xFFFFFF00ull + 65 + 61 * (trips - 1));
 			continue;
+		}
 		EXPECT_EQ(r.pc, kPark);
 		EXPECT_EQ(WindowWord(legacy, 0, 40), 305u) << "counter 3 read on the fifth trip";
 		EXPECT_EQ(r.GPR.n.v0, 305u + 0xF1u);
@@ -444,14 +446,14 @@ TEST(IopInterpBlockCache, IrxImportSyscallRfeInterruptHooksAndPs1ModeCycleExact)
 	EXPECT_EQ(irq.snap.regs.pc, kPark);
 
 	// PS1 mode: the 1280/147 ratio with carry, and the BIOS hook at 0xA0 with t1 matching no call.
-	Seed(kProg);
-	psxRegs.iopCycleEECarry = 5;
 	psxHu32(HW_ICFG) |= 8;
 	Load(0xA0, {JR(ra), NOP});
 	Load(kProg, {ADDIU(s1, zero, 3), ADDIU(s1, s1, -1), JAL(0xA0), ADDIU(v0, v0, 1), BNE(s1, zero, Off(4, 1)),
 		ADDIU(v1, v1, 1), J(kPark), NOP});
 	for (const s32 budget : {8 * 10, 8 * 200})
 	{
+		Seed(kProg);
+		psxRegs.iopCycleEECarry = 5;
 		const Pass ps1 = RunAndCompare("PS1 mode, budget " + std::to_string(budget), {}, budget);
 		EXPECT_NE(ps1.snap.regs.iopCycleEECarry, 5u);
 		if (budget == 8 * 10)
