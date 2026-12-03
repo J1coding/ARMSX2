@@ -134,12 +134,15 @@ struct ParityState
 	u32 vpuStat = 0;
 };
 
+// The uncached interpreter has no flag hack, so parity runs pin it off.
 ParityState RunSinglePass(int vuIdx, const std::vector<VuOp>& prog,
-	const std::function<void()>& seedFn, u32 budget, bool cached)
+	const std::function<void()>& seedFn, u32 budget, bool cached, bool flagHack = false)
 {
 	ScopedCachedEnable mode(cached);
 	const bool savedEnableVu1 = EmuConfig.Cpu.Recompiler.EnableVU1;
+	const bool savedFlagHack = EmuConfig.Speedhacks.vuFlagHack;
 	EmuConfig.Cpu.Recompiler.EnableVU1 = false;
+	EmuConfig.Speedhacks.vuFlagHack = flagHack;
 
 	ParityState out{};
 	std::vector<u8> path1Sink;
@@ -159,6 +162,7 @@ ParityState RunSinglePass(int vuIdx, const std::vector<VuOp>& prog,
 	out.vpuStat = vuRegs[0].VI[REG_VPU_STAT].UL;
 
 	gif_test_hooks::g_path1_sink = nullptr;
+	EmuConfig.Speedhacks.vuFlagHack = savedFlagHack;
 	EmuConfig.Cpu.Recompiler.EnableVU1 = savedEnableVu1;
 	return out;
 }
@@ -748,6 +752,39 @@ TEST(VuCachedInterp, SavestateFreezeRoundTrip)
 		std::vector<u8> gotMem(vuRegs[vuIdx].Mem, vuRegs[vuIdx].Mem + MemSize(vuIdx));
 		EXPECT_EQ(gotMem, ref.mem);
 	}
+}
+
+TEST(VuCachedInterp, FlagHackDropsTheStatusOfAnFmacNothingReads)
+{
+	ASSERT_TRUE(RecompilerTestEnvironment::IsReady());
+	const u32 nopL = VIADD_L(vi::vi0, vi::vi0, vi::vi0);
+	// Only the second ADD's status reaches the block end; nothing reads the first one's.
+	const std::vector<VuOp> prog = {
+		{nopL, VADD_U(mask::x, vf::vf3, vf::vf1, vf::vf1)},
+		{nopL, VNOP_U()},
+		{nopL, VNOP_U()},
+		{nopL, VNOP_U()},
+		{nopL, VNOP_U()},
+		{nopL, VADD_U(mask::x, vf::vf4, vf::vf2, vf::vf2)},
+		EBitNopPair(),
+		NopPair(),
+	};
+	const auto seed = [] {
+		VU1.VF[1].f = {-1.0f, 0.0f, 0.0f, 0.0f};
+		VU1.VF[2].f = {1.0f, 0.0f, 0.0f, 0.0f};
+	};
+	constexpr u32 kSignSticky = 0x80u;
+
+	const ParityState ref = RunSinglePass(1, prog, seed, 20000, false);
+	ASSERT_EQ(ref.regs.VI[REG_STATUS_FLAG].UL & 0xFFFu, kSignSticky);
+
+	const ParityState off = RunSinglePass(1, prog, seed, 20000, true, false);
+	EXPECT_EQ(off.regs.VI[REG_STATUS_FLAG].UL & 0xFFFu, kSignSticky) << "hack off computes every flag";
+
+	const ParityState on = RunSinglePass(1, prog, seed, 20000, true, true);
+	EXPECT_EQ(on.regs.VI[REG_STATUS_FLAG].UL & 0xFFFu, 0u) << "hack on skips the first ADD's status, as the JIT does";
+	EXPECT_EQ(on.regs.VF[3].UL[0], ref.regs.VF[3].UL[0]);
+	EXPECT_EQ(on.regs.VF[4].UL[0], ref.regs.VF[4].UL[0]);
 }
 
 } // namespace recompiler_tests
