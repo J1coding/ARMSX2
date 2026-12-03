@@ -2517,7 +2517,7 @@ namespace NoJITImprovements
 	}
 
 	u32 ExecuteEEBlockTape(
-		EEBlockHeader& block, u32* cpu_block_cycles, u32 eighths, u32* last_branch_to
+		EEBlockHeader& block, u32* cpu_block_cycles, u32 eighths, u32* last_branch_to, bool chain
 #ifdef PCSX2_RECOMPILER_TESTS
 		, u32 park_pc, u32 chain_budget
 #endif
@@ -2531,7 +2531,8 @@ namespace NoJITImprovements
 		ctx.blockTable = s_ee_blocks.data();
 		ctx.pageGen = s_page_gen.data();
 		ctx.lastBranchToPtr = last_branch_to;
-		ctx.cacheGen = s_cache_gen;
+		// Built blocks have generation 1 or more and unbuilt ones never chain, so 0 turns chaining off.
+		ctx.cacheGen = chain ? s_cache_gen : 0u;
 		ctx.eighths = eighths;
 		ctx.lastBranchTo = *last_branch_to;
 		ctx.fastCycleScale =

@@ -369,7 +369,7 @@ static void execI()
 }
 
 static u32 execEEBlock(
-	NoJITImprovements::EEBlockHeader& block
+	NoJITImprovements::EEBlockHeader& block, bool chain
 #ifdef PCSX2_RECOMPILER_TESTS
 	, u32 park_pc = 0xFFFFFFFFu, u32 chain_budget = 0xFFFFFFFFu
 #endif
@@ -403,7 +403,7 @@ static u32 execEEBlock(
 		NoJITImprovements::g_deferred.delay_ran = false;
 		NoJITImprovements::g_deferred.eighths = eighths;
 		return NoJITImprovements::ExecuteEEBlockTape(
-			block, &cpuBlockCycles, eighths, &intLastBranchTo
+			block, &cpuBlockCycles, eighths, &intLastBranchTo, chain
 #ifdef PCSX2_RECOMPILER_TESTS
 			, park_pc, chain_budget
 #endif
@@ -953,10 +953,16 @@ static bool intBootHooks(BootHookPcs& hooks)
 }
 
 // One step of the loop that runs until the game ELF starts. Returns true at its entry point.
+// The hooks fire at block starts, as in the JIT, so blocks must not chain past them.
 static bool intBootStep(BootHookPcs& hooks)
 {
-	execI();
-	return intBootHooks(hooks);
+	if (intBootHooks(hooks))
+		return true;
+	if (NoJITImprovements::EEBlockHeader* const block = NoJITImprovements::LookupOrBuildEEBlock(cpuRegs.pc))
+		execEEBlock(*block, false);
+	else
+		execI();
+	return false;
 }
 
 static void intExecute()
@@ -979,7 +985,7 @@ static void intExecute()
 			while (true)
 			{
 				if (NoJITImprovements::EEBlockHeader* const block = NoJITImprovements::LookupOrBuildEEBlock(cpuRegs.pc))
-					execEEBlock(*block);
+					execEEBlock(*block, true);
 				else
 					execI();
 			}
@@ -1012,7 +1018,7 @@ u64 intEeExecuteCachedForTest(u32 park_pc, u32 max_iters)
 		if (NoJITImprovements::EEBlockHeader* const block = NoJITImprovements::LookupOrBuildEEBlock(cpuRegs.pc))
 		{
 			const u32 budget = static_cast<u32>(max_iters - iters - 1);
-			const u32 blocks_run = execEEBlock(*block, park_pc, budget);
+			const u32 blocks_run = execEEBlock(*block, true, park_pc, budget);
 			iters = iters + blocks_run;
 		}
 		else

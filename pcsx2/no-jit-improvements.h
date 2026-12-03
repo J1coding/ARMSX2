@@ -131,7 +131,7 @@ namespace NoJITImprovements
 
 	EEBlockHeader* LookupOrBuildEEBlock(u32 pc);
 	u32 ExecuteEEBlockTape(
-		EEBlockHeader& block, u32* cpu_block_cycles, u32 eighths, u32* last_branch_to
+		EEBlockHeader& block, u32* cpu_block_cycles, u32 eighths, u32* last_branch_to, bool chain
 #ifdef PCSX2_RECOMPILER_TESTS
 		, u32 park_pc = 0xFFFFFFFFu, u32 chain_budget = 0xFFFFFFFFu
 #endif
