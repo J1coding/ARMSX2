@@ -2486,6 +2486,33 @@ namespace NoJITImprovements
 			return true;
 		}
 
+		// A store to the block's page made it stale, but if its words are the ones it was built from it is still the
+		// right block: take the page's generation and watch the page again. A branch whose delay slot was read but not
+		// kept depended on a word the block lacks, so it is rebuilt.
+		static bool RevalidateBlock(EEBlockHeader& hdr, u32 pc)
+		{
+			const u32 end_in_page = (pc & 0xFFFu) + (static_cast<u32>(hdr.instruction_count) << 2);
+			if ((hdr.flags & (BLOCK_FLAG_ENDS_WITH_BRANCH | BLOCK_FLAG_HAS_CACHED_DELAY)) == BLOCK_FLAG_ENDS_WITH_BRANCH &&
+				end_in_page < 0x1000u)
+				return false;
+
+			const auto vmv = vtlb_private::vtlbdata.vmap[pc >> vtlb_private::VTLB_PAGE_BITS];
+			if (vmv.isHandler(pc))
+				return false;
+			const uptr host = vmv.assumePtr(pc);
+			const uptr ram_offset = host - reinterpret_cast<uptr>(eeMem->Main);
+			if (ram_offset >= kTrackedRamBytes || (ram_offset >> 12) != hdr.phys_page)
+				return false;
+
+			const u32 words = hdr.instruction_count + ((hdr.flags & BLOCK_FLAG_HAS_CACHED_DELAY) ? 1u : 0u);
+			if (std::memcmp(reinterpret_cast<const void*>(host), &g_ee_pool_code[hdr.pool_offset], words * sizeof(u32)) != 0)
+				return false;
+
+			hdr.page_gen = s_page_gen[hdr.phys_page];
+			g_ee_code_page_bits[hdr.phys_page >> 6] |= (1ULL << (hdr.phys_page & 63));
+			return true;
+		}
+
 		static bool IsCacheEnabled()
 		{
 #if defined(PCSX2_RECOMPILER_TESTS)
@@ -2509,7 +2536,7 @@ namespace NoJITImprovements
 
 		EEBlockHeader& hdr = s_ee_blocks[GetCacheIndex(pc)];
 		if (hdr.cache_gen == s_cache_gen && hdr.start_pc == pc &&
-			(hdr.phys_page == kRomPageSentinel || hdr.page_gen == s_page_gen[hdr.phys_page])) [[likely]]
+			(hdr.phys_page == kRomPageSentinel || hdr.page_gen == s_page_gen[hdr.phys_page] || RevalidateBlock(hdr, pc))) [[likely]]
 		{
 			return &hdr;
 		}
