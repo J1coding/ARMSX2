@@ -663,6 +663,20 @@ static u32 eeDivideSignificandPortable(u32 sma, u32 smb)
 static std::atomic<u64> s_ee_divide_recurrence_runs{0};
 #endif
 
+// 1.0 / x is nearly every VU DIV and the divisor alone decides T or T+1, so 2 bits per divisor keep the answer:
+// 0 not run yet, 1 T, 2 T+1, 3 neither. Every thread fills it with fetch_or; an entry only goes from 0 to its value.
+static std::atomic<u8> s_ee_recip_digits[1u << 21];
+
+template <bool kArm64>
+static __fi u32 eeDivideDigits(u32 sma, u32 smb, [[maybe_unused]] u64 T2, [[maybe_unused]] u32 T)
+{
+#if EE_DIVUNIT_ARM64
+	if constexpr (kArm64)
+		return eeDivideSignificandArm64(sma, smb, T2, T);
+#endif
+	return eeDivideSignificandPortable(sma, smb);
+}
+
 // kDividePath is the form eeDivide runs; the tests' reference loop is the other.
 template <bool kArm64, bool kDividePath>
 static EEFPU_MODEL_CALL u32 eeDivideSignificandImpl(u32 sma, u32 smb)
@@ -681,15 +695,27 @@ static EEFPU_MODEL_CALL u32 eeDivideSignificandImpl(u32 sma, u32 smb)
 		// it -- do not compare the two below that bit.
 		return lt ? T : (T << 1);
 	}
-#ifdef PCSX2_RECOMPILER_TESTS
+	std::atomic<u8>* kept_byte = nullptr;
+	u32 shift = 0;
 	if constexpr (kDividePath)
+	{
+		if (sma == 0x800000u) // lt is 1 here: the cap settles a divisor of 1.0
+		{
+			const u32 i = smb & 0x7FFFFFu;
+			kept_byte = &s_ee_recip_digits[i >> 2];
+			shift = (i & 3u) * 2u;
+			const u32 kept = (kept_byte->load(std::memory_order_relaxed) >> shift) & 3u;
+			if (kept == 1u || kept == 2u)
+				return T + kept - 1u;
+		}
+#ifdef PCSX2_RECOMPILER_TESTS
 		s_ee_divide_recurrence_runs.fetch_add(1, std::memory_order_relaxed);
 #endif
-#if EE_DIVUNIT_ARM64
-	if constexpr (kArm64)
-		return eeDivideSignificandArm64(sma, smb, T2, T);
-#endif
-	return eeDivideSignificandPortable(sma, smb);
+	}
+	const u32 q = eeDivideDigits<kArm64>(sma, smb, T2, T);
+	if (kept_byte)
+		kept_byte->fetch_or(static_cast<u8>(((q == T) ? 1u : (q == T + 1u) ? 2u : 3u) << shift), std::memory_order_relaxed);
+	return q;
 }
 
 static __fi u32 eeDivideSignificand(u32 sma, u32 smb)
