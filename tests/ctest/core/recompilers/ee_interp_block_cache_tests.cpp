@@ -3281,3 +3281,36 @@ TEST(EeInterpBlockCache, BootLoopRunsCachedBlocksAndFiresEeloadHook)
 	EXPECT_EQ(found_main, main_pc) << "the EELOAD_START hook did not fire";
 	EXPECT_GT(NoJITImprovements::GetTapeSpecializedOpCountForTest(), 0u) << "the boot loop ran no cached blocks";
 }
+
+TEST(EeInterpBlockCache, BootLoopChainsBlocksButStopsAtEveryHookPc)
+{
+	const ScopedInterpCacheEnv env;
+	const u32 main_pc = EELOAD_START + 0x400;
+	LoadWords(kProgPc, {
+		ADDIU(reg::t0, reg::zero, 3),        // 0
+		ADDIU(reg::t0, reg::t0, -1),         // 1: loop, chains into itself
+		BNE(reg::t0, reg::zero, Off(2, 1)),  // 2
+		NOP,                                 // 3
+		J(main_pc),                          // 4: main_pc is no hook yet, so this chains
+		NOP,                                 // 5
+	});
+	LoadWords(main_pc, {ADDIU(reg::t3, reg::t3, 1), J(EELOAD_START), NOP});
+	// The EELOAD_START hook makes main_pc a hook; the jump back to it must then reach the dispatcher.
+	LoadWords(EELOAD_START, {ADDIU(reg::t2, reg::zero, 7), J(main_pc), NOP});
+	LoadWords(EELOAD_START + 0x9c, {JAL(main_pc)});
+
+	intCpu.Reset();
+	ResetAndSeedBase(kProgPc);
+	ASSERT_NE(NoJITImprovements::LookupOrBuildEEBlock(main_pc), nullptr);
+	g_eeloadMain = 0;
+	intEeExecuteBootForTest(main_pc, 64);
+	const u32 found_main = g_eeloadMain;
+	g_eeloadMain = 0;
+
+	EXPECT_EQ(found_main, main_pc) << "the EELOAD_START hook did not fire";
+	EXPECT_EQ(cpuRegs.pc, main_pc) << "the second jump to main_pc chained past the dispatcher";
+	EXPECT_EQ(cpuRegs.GPR.n.t0.UL[0], 0u);
+	EXPECT_EQ(cpuRegs.GPR.n.t2.UL[0], 7u);
+	EXPECT_EQ(cpuRegs.GPR.n.t3.UL[0], 1u) << "main_pc ran other than once";
+	EXPECT_GT(NoJITImprovements::GetTapeChainCountForTest(), 0u) << "the boot loop chained no blocks";
+}
