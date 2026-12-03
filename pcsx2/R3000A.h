@@ -197,6 +197,12 @@ extern void iopEventTest();
 // interpreter-fallback path. Defined in R3000AInterpreter.cpp.
 extern void iopExecuteOneInst();
 
+#ifdef PCSX2_RECOMPILER_TESTS
+void psxIntSetTapeEnabledForTest(bool enabled);
+u64 psxIntGetTapeOpCountForTest();
+u64 psxIntGetTapeChainCountForTest();
+#endif
+
 int psxIsBreakpointNeeded(u32 addr);
 int psxIsMemcheckNeeded(u32 pc);
 

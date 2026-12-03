@@ -331,6 +331,25 @@ static void intClear(u32 Addr, u32 Size) {
 static void intShutdown() {
 }
 
+#ifdef PCSX2_RECOMPILER_TESTS
+static bool s_tape_enabled_for_test = true;
+
+void psxIntSetTapeEnabledForTest(bool enabled)
+{
+	s_tape_enabled_for_test = enabled;
+}
+
+u64 psxIntGetTapeOpCountForTest()
+{
+	return 0;
+}
+
+u64 psxIntGetTapeChainCountForTest()
+{
+	return 0;
+}
+#endif
+
 R3000Acpu psxInt = {
 	intReserve,
 	intReset,
