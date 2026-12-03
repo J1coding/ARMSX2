@@ -12,6 +12,7 @@
 #include "VUmicro.h"
 #include "VuCachedInterp.h"
 
+#include <array>
 #include <cstring>
 #include <functional>
 #include <gtest/gtest.h>
@@ -283,6 +284,110 @@ TEST(VuCachedInterp, SmcClearInvalidatesCachedProgram)
 	const auto statsAfterB1 = VuCachedInterp::GetStats(1);
 	EXPECT_GT(statsAfterB1.blockCompiles, statsAfterA2.blockCompiles);
 	EXPECT_GT(statsAfterB1.cacheHits, statsAfterA2.cacheHits);
+}
+
+namespace
+{
+// Program "add vf2 into vf5 `trips` times", then store vf5 and end.
+std::vector<VuOp> AddLoopProgram(s32 trips)
+{
+	const u32 nopL = VIADD_L(vi::vi0, vi::vi0, vi::vi0);
+	return {
+		{VIADDIU_L(vi::vi1, vi::vi0, trips), VNOP_U()},
+		{nopL, VNOP_U()},
+		{nopL, VNOP_U()},
+		{VIADDI_L(vi::vi1, vi::vi1, -1), VADD_U(mask::xyzw, vf::vf5, vf::vf5, vf::vf2)},
+		{nopL, VNOP_U()},
+		{VIBNE_L(vi::vi1, vi::vi0, -3), VNOP_U()},
+		{nopL, VNOP_U()},
+		{VSQ_L(mask::xyzw, vf::vf5, vi::vi0, 0), VNOP_U()},
+		EBitNopPair(),
+		NopPair(),
+	};
+}
+
+// The VIF and MTVU upload paths clear before they copy the new words in.
+void ClearThenUpload(const std::vector<VuOp>& prog)
+{
+	CpuIntVU1.Clear(0, static_cast<u32>(prog.size() * 8u));
+	UploadProgram(1, 0, prog, false);
+}
+
+void SeedAddLoop()
+{
+	ResetVuFresh(1);
+	VU1.VF[2].f = {1.5f, -2.0f, 0.25f, 4.0f};
+	VU1.VF[5].f = {1.0f, 1.0f, 1.0f, 1.0f};
+}
+} // namespace
+
+TEST(VuCachedInterp, ReuploadedProgramRunsWithoutRecompiling)
+{
+	ASSERT_TRUE(RecompilerTestEnvironment::IsReady());
+	ScopedCachedEnable mode(true);
+
+	const std::vector<VuOp> progA = AddLoopProgram(8);
+	const std::vector<VuOp> progB = AddLoopProgram(3);
+
+	CpuIntVU1.Reset();
+	VuCachedInterp::ResetStats(1);
+
+	UploadProgram(1, 0, progA);
+	SeedAddLoop();
+	CpuIntVU1.Execute(4096);
+	EXPECT_FLOAT_EQ(VU1.VF[5].f.x, 1.0f + 8.0f * 1.5f);
+	const auto afterA = VuCachedInterp::GetStats(1);
+
+	ClearThenUpload(progB);
+	SeedAddLoop();
+	CpuIntVU1.Execute(4096);
+	EXPECT_FLOAT_EQ(VU1.VF[5].f.x, 1.0f + 3.0f * 1.5f);
+	const auto afterB = VuCachedInterp::GetStats(1);
+	EXPECT_GT(afterB.blockCompiles, afterA.blockCompiles) << "B differs from A, so B compiles";
+
+	// SotC cycles 40 distinct uploads through the same addresses hundreds of times a frame.
+	ClearThenUpload(progA);
+	SeedAddLoop();
+	CpuIntVU1.Execute(4096);
+	EXPECT_FLOAT_EQ(VU1.VF[5].f.x, 1.0f + 8.0f * 1.5f);
+	EXPECT_FLOAT_EQ(VU1.VF[5].f.y, 1.0f + 8.0f * -2.0f);
+	const auto afterA2 = VuCachedInterp::GetStats(1);
+	EXPECT_EQ(afterA2.blockCompiles, afterB.blockCompiles) << "A's words are back, so A's blocks must be reused";
+
+	// The same words uploaded again over themselves.
+	ClearThenUpload(progA);
+	SeedAddLoop();
+	CpuIntVU1.Execute(4096);
+	EXPECT_FLOAT_EQ(VU1.VF[5].f.x, 1.0f + 8.0f * 1.5f);
+	EXPECT_EQ(VuCachedInterp::GetStats(1).blockCompiles, afterA2.blockCompiles);
+}
+
+TEST(VuCachedInterp, ReuploadDifferingInOneWordCompilesAfresh)
+{
+	ASSERT_TRUE(RecompilerTestEnvironment::IsReady());
+	ScopedCachedEnable mode(true);
+
+	CpuIntVU1.Reset();
+	VuCachedInterp::ResetStats(1);
+
+	UploadProgram(1, 0, AddLoopProgram(8));
+	SeedAddLoop();
+	CpuIntVU1.Execute(4096);
+	EXPECT_FLOAT_EQ(VU1.VF[5].f.x, 1.0f + 8.0f * 1.5f);
+
+	// Only the loop count's immediate changes; every other word is A's.
+	for (s32 trips : {5, 8, 5})
+	{
+		SCOPED_TRACE(trips);
+		ClearThenUpload(AddLoopProgram(trips));
+		SeedAddLoop();
+		CpuIntVU1.Execute(4096);
+		EXPECT_FLOAT_EQ(VU1.VF[5].f.x, 1.0f + static_cast<float>(trips) * 1.5f);
+		EXPECT_FLOAT_EQ(VU1.VF[5].f.w, 1.0f + static_cast<float>(trips) * 4.0f);
+		std::array<float, 4> stored;
+		std::memcpy(stored.data(), VU1.Mem, sizeof(stored));
+		EXPECT_FLOAT_EQ(stored[0], 1.0f + static_cast<float>(trips) * 1.5f);
+	}
 }
 
 TEST(VuCachedInterp, HazardAndPipelineParityAgainstUncached)
