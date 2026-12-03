@@ -9,6 +9,7 @@
 
 #include "common/FPControl.h"
 
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <iterator>
@@ -658,7 +659,12 @@ static u32 eeDivideSignificandPortable(u32 sma, u32 smb)
 	return (quotient << 1) + eeSrtDigitValue(digit);
 }
 
-template <bool kArm64>
+#ifdef PCSX2_RECOMPILER_TESTS
+static std::atomic<u64> s_ee_divide_recurrence_runs{0};
+#endif
+
+// kDividePath is the form eeDivide runs; the tests' reference loop is the other.
+template <bool kArm64, bool kDividePath>
 static EEFPU_MODEL_CALL u32 eeDivideSignificandImpl(u32 sma, u32 smb)
 {
 	const u32 lt = (sma < smb) ? 1u : 0u;
@@ -675,6 +681,10 @@ static EEFPU_MODEL_CALL u32 eeDivideSignificandImpl(u32 sma, u32 smb)
 		// it -- do not compare the two below that bit.
 		return lt ? T : (T << 1);
 	}
+#ifdef PCSX2_RECOMPILER_TESTS
+	if constexpr (kDividePath)
+		s_ee_divide_recurrence_runs.fetch_add(1, std::memory_order_relaxed);
+#endif
 #if EE_DIVUNIT_ARM64
 	if constexpr (kArm64)
 		return eeDivideSignificandArm64(sma, smb, T2, T);
@@ -684,7 +694,7 @@ static EEFPU_MODEL_CALL u32 eeDivideSignificandImpl(u32 sma, u32 smb)
 
 static __fi u32 eeDivideSignificand(u32 sma, u32 smb)
 {
-	return eeDivideSignificandImpl<EE_DIVUNIT_ARM64 != 0>(sma, smb);
+	return eeDivideSignificandImpl<EE_DIVUNIT_ARM64 != 0, true>(sma, smb);
 }
 
 EEFPU_MODEL_CALL u32 eeDivide(u32 a, u32 b)
@@ -1357,7 +1367,12 @@ u32 DivideSignificand(u32 ma, u32 mb)
 
 u32 DivideSignificandPortable(u32 ma, u32 mb)
 {
-	return COP1::eeDivideSignificandImpl<false>(ma, mb);
+	return COP1::eeDivideSignificandImpl<false, false>(ma, mb);
+}
+
+u64 DivideRecurrenceRuns()
+{
+	return COP1::s_ee_divide_recurrence_runs.load(std::memory_order_relaxed);
 }
 } // namespace Internal
 #endif

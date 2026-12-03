@@ -85,6 +85,8 @@ namespace EeFpuModel
 	{
 		u32 DivideSignificand(u32 ma, u32 mb);
 		u32 DivideSignificandPortable(u32 ma, u32 mb);
+		// How many times the path Divide runs has fallen through to the digits.
+		u64 DivideRecurrenceRuns();
 	} // namespace Internal
 #endif
 
