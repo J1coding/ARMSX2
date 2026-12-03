@@ -917,14 +917,19 @@ TEST(EeInterpBlockCache, MixedCodeDataPageRepeatedStoresAndPoolWrap)
 		LoadWords(kProgPc, prog);
 		intCpu.Reset();
 
-		// 15,000 * 40 slots = 600,000 > 524,288 forces pool wraparound.
+		// 15,000 * 40 slots = 600,000 > 524,288 forces pool wraparound. Each pass changes the first word, so the
+		// block cannot be kept and every lookup builds.
 		for (u32 iter = 0; iter < 15000; ++iter)
 		{
+			memWrite32(kProgPc, ADDIU(reg::v0, reg::v0, static_cast<s16>(1 + (iter & 1))));
 			NoJITImprovements::InvalidateHostRange(&eeMem->Main[kProgPc], sizeof(u32));
+			const u64 builds = NoJITImprovements::GetBlockBuildCountForTest();
 			const auto* const blk = NoJITImprovements::LookupOrBuildEEBlock(kProgPc);
 			ASSERT_NE(blk, nullptr);
 			ASSERT_EQ(blk->instruction_count, 39u);
+			ASSERT_EQ(NoJITImprovements::GetBlockBuildCountForTest(), builds + 1);
 		}
+		memWrite32(kProgPc, prog[0]);
 
 		DrainBlockCycles();
 		ResetAndSeedBase(kProgPc);
@@ -933,6 +938,42 @@ TEST(EeInterpBlockCache, MixedCodeDataPageRepeatedStoresAndPoolWrap)
 		EXPECT_EQ(cpuRegs.pc, kParkingPc);
 		EXPECT_EQ(cpuRegs.GPR.n.v0.UL[0], 38u);
 	}
+}
+
+TEST(EeInterpBlockCache, DataStoreOnACodePageKeepsTheBlock)
+{
+	const ScopedInterpCacheEnv env;
+	static_assert((kProgPc & 0xFFFu) == 0);
+	const u32 data = kProgPc + 0x0F00;
+	const std::vector<u32> prog = {
+		ADDIU(reg::v0, reg::v0, 1),
+		JR(reg::ra),
+		NOP,
+	};
+	LoadWords(kProgPc, prog);
+	intCpu.Reset();
+
+	const auto* const blk = NoJITImprovements::LookupOrBuildEEBlock(kProgPc);
+	ASSERT_NE(blk, nullptr);
+	const u64 builds = NoJITImprovements::GetBlockBuildCountForTest();
+
+	// Two stores, so the second one lands after the page is watched again.
+	for (u32 value : {0x12345678u, 0x9ABCDEF0u})
+	{
+		memWrite32(data, value);
+		EXPECT_EQ(NoJITImprovements::LookupOrBuildEEBlock(kProgPc), blk);
+		EXPECT_EQ(NoJITImprovements::GetBlockBuildCountForTest(), builds) << "a data store rebuilt the block";
+	}
+
+	// A store to an instruction word still rebuilds, and the new code runs.
+	const std::vector<u32> patched = {ADDIU(reg::v0, reg::v0, 5), JR(reg::ra), NOP};
+	memWrite32(kProgPc, patched[0]);
+	const auto* const rebuilt = NoJITImprovements::LookupOrBuildEEBlock(kProgPc);
+	ASSERT_NE(rebuilt, nullptr);
+	EXPECT_EQ(NoJITImprovements::GetBlockBuildCountForTest(), builds + 1);
+	EXPECT_EQ(NoJITImprovements::g_ee_pool_code[rebuilt->pool_offset], patched[0]);
+	const RunResult res = RunAndCompare(kProgPc, patched);
+	EXPECT_EQ(res.cached_warm.regs.GPR.n.v0.UL[0], 5u);
 }
 
 TEST(EeInterpBlockCache, VtlbFastpathRespectsCacheEmulation)

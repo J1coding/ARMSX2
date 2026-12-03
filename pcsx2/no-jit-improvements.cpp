@@ -60,6 +60,7 @@ namespace NoJITImprovements
 		static u64 s_tape_fused_ops = 0;
 		static u64 s_tape_mmi_ops = 0;
 		static u64 s_tape_fpu_ops = 0;
+		static u64 s_block_builds = 0;
 #define EE_TAPE_NOTE_CHAIN() \
 	do \
 	{ \
@@ -2479,6 +2480,9 @@ namespace NoJITImprovements
 
 			// Publish cache_gen last so a partial rebuild never looks valid.
 			hdr.cache_gen = s_cache_gen;
+#ifdef PCSX2_RECOMPILER_TESTS
+			++s_block_builds;
+#endif
 			return true;
 		}
 
@@ -2696,6 +2700,11 @@ namespace NoJITImprovements
 	u64 GetTapeFpuOpCountForTest()
 	{
 		return s_tape_fpu_ops;
+	}
+
+	u64 GetBlockBuildCountForTest()
+	{
+		return s_block_builds;
 	}
 #endif
 }
