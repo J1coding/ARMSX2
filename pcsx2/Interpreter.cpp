@@ -896,6 +896,69 @@ static void intCancelInstruction()
 	fastjmp_jmp(&intJmpBuf, 0);
 }
 
+namespace
+{
+	struct BootHookPcs
+	{
+		u32 elf_entry_point = VMManager::Internal::GetCurrentELFEntryPoint();
+		u32 eeload_main = g_eeloadMain;
+		u32 eeload_exec = g_eeloadExec;
+	};
+} // namespace
+
+// Fires the BIOS boot hook for the instruction at cpuRegs.pc. Returns true at the game ELF's entry point.
+static bool intBootHooks(BootHookPcs& hooks)
+{
+	if (cpuRegs.pc == EELOAD_START)
+	{
+		// The EELOAD _start function is the same across all BIOS versions afaik
+		const u32 mainjump = memRead32(EELOAD_START + 0x9c);
+		if (mainjump >> 26 == 3) // JAL
+			g_eeloadMain = ((EELOAD_START + 0xa0) & 0xf0000000U) | (mainjump << 2 & 0x0fffffffU);
+
+		hooks.eeload_main = g_eeloadMain;
+	}
+	else if (cpuRegs.pc == hooks.eeload_main)
+	{
+		eeloadHook();
+		if (VMManager::Internal::IsFastBootInProgress())
+		{
+			// See comments on this code in iR5900.cpp's recRecompile()
+			const u32 typeAexecjump = memRead32(EELOAD_START + 0x470);
+			const u32 typeBexecjump = memRead32(EELOAD_START + 0x5B0);
+			const u32 typeCexecjump = memRead32(EELOAD_START + 0x618);
+			const u32 typeDexecjump = memRead32(EELOAD_START + 0x600);
+			if ((typeBexecjump >> 26 == 3) || (typeCexecjump >> 26 == 3) || (typeDexecjump >> 26 == 3)) // JAL to 0x822B8
+				g_eeloadExec = EELOAD_START + 0x2B8;
+			else if (typeAexecjump >> 26 == 3) // JAL to 0x82170
+				g_eeloadExec = EELOAD_START + 0x170;
+			else
+				Console.WriteLn("intExecute: Could not enable launch arguments for fast boot mode; unidentified BIOS version! Please report this to the PCSX2 developers.");
+
+			hooks.eeload_exec = g_eeloadExec;
+		}
+
+		hooks.elf_entry_point = VMManager::Internal::GetCurrentELFEntryPoint();
+	}
+	else if (cpuRegs.pc == hooks.eeload_exec)
+	{
+		eeloadHook2();
+	}
+	else if (cpuRegs.pc == hooks.elf_entry_point)
+	{
+		VMManager::Internal::EntryPointCompilingOnCPUThread();
+		return true;
+	}
+	return false;
+}
+
+// One step of the loop that runs until the game ELF starts. Returns true at its entry point.
+static bool intBootStep(BootHookPcs& hooks)
+{
+	execI();
+	return intBootHooks(hooks);
+}
+
 static void intExecute()
 {
 	// This will come back as zero the first time it runs, or on instruction cancel.
@@ -907,56 +970,9 @@ static void intExecute()
 	{
 		if (!VMManager::Internal::HasBootedELF())
 		{
-			// Avoid reloading every instruction.
-			u32 elf_entry_point = VMManager::Internal::GetCurrentELFEntryPoint();
-			u32 eeload_main = g_eeloadMain;
-			u32 eeload_exec = g_eeloadExec;
-
-			while (true)
-			{
-				execI();
-
-				if (cpuRegs.pc == EELOAD_START)
-				{
-					// The EELOAD _start function is the same across all BIOS versions afaik
-					const u32 mainjump = memRead32(EELOAD_START + 0x9c);
-					if (mainjump >> 26 == 3) // JAL
-						g_eeloadMain = ((EELOAD_START + 0xa0) & 0xf0000000U) | (mainjump << 2 & 0x0fffffffU);
-
-					eeload_main = g_eeloadMain;
-				}
-				else if (cpuRegs.pc == eeload_main)
-				{
-					eeloadHook();
-					if (VMManager::Internal::IsFastBootInProgress())
-					{
-						// See comments on this code in iR5900.cpp's recRecompile()
-						const u32 typeAexecjump = memRead32(EELOAD_START + 0x470);
-						const u32 typeBexecjump = memRead32(EELOAD_START + 0x5B0);
-						const u32 typeCexecjump = memRead32(EELOAD_START + 0x618);
-						const u32 typeDexecjump = memRead32(EELOAD_START + 0x600);
-						if ((typeBexecjump >> 26 == 3) || (typeCexecjump >> 26 == 3) || (typeDexecjump >> 26 == 3)) // JAL to 0x822B8
-							g_eeloadExec = EELOAD_START + 0x2B8;
-						else if (typeAexecjump >> 26 == 3) // JAL to 0x82170
-							g_eeloadExec = EELOAD_START + 0x170;
-						else
-							Console.WriteLn("intExecute: Could not enable launch arguments for fast boot mode; unidentified BIOS version! Please report this to the PCSX2 developers.");
-
-						eeload_exec = g_eeloadExec;
-					}
-
-					elf_entry_point = VMManager::Internal::GetCurrentELFEntryPoint();
-				}
-				else if (cpuRegs.pc == eeload_exec)
-				{
-					eeloadHook2();
-				}
-				else if (cpuRegs.pc == elf_entry_point)
-				{
-					VMManager::Internal::EntryPointCompilingOnCPUThread();
-					break;
-				}
-			}
+			BootHookPcs hooks;
+			while (!intBootStep(hooks))
+				;
 		}
 		else
 		{
@@ -1004,6 +1020,22 @@ u64 intEeExecuteCachedForTest(u32 park_pc, u32 max_iters)
 			execI();
 			iters = iters + 1;
 		}
+	}
+	return iters;
+}
+
+u64 intEeExecuteBootForTest(u32 park_pc, u32 max_iters)
+{
+	volatile u64 iters = 0;
+	if (fastjmp_set(&intJmpBuf) != 0)
+		return iters;
+
+	BootHookPcs hooks;
+	while (cpuRegs.pc != park_pc && iters < max_iters)
+	{
+		if (intBootStep(hooks))
+			break;
+		iters = iters + 1;
 	}
 	return iters;
 }

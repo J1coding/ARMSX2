@@ -3210,3 +3210,33 @@ TEST(EeInterpBlockCache, TapeCop1FpuFastpathAndBoundaryExact)
 
 	EXPECT_GT(NoJITImprovements::GetTapeFpuOpCountForTest(), 0u);
 }
+
+// Until the game ELF starts, intExecute runs its boot loop, which fires the BIOS hooks. That loop must still run
+// cached blocks: a cold BIOS boot spent all of its time in execI.
+TEST(EeInterpBlockCache, BootLoopRunsCachedBlocksAndFiresEeloadHook)
+{
+	const ScopedInterpCacheEnv env;
+	const u32 main_pc = EELOAD_START + 0x400;
+	LoadWords(kProgPc, {ADDIU(reg::t0, reg::zero, 1), ADDIU(reg::t1, reg::t0, 2), J(EELOAD_START), NOP});
+	LoadWords(EELOAD_START, {ADDIU(reg::t2, reg::t1, 3), J(kParkingPc), NOP});
+	LoadWords(EELOAD_START + 0x9c, {JAL(main_pc)});
+
+	intCpu.Reset();
+	ResetAndSeedBase(kProgPc);
+	const EeSnapshot pre = EeSnapshot::Capture({});
+	for (u32 steps = 0; cpuRegs.pc != kParkingPc && steps < 64; ++steps)
+		intCpu.Step();
+	const EeSnapshot oracle = EeSnapshot::Capture({});
+
+	intCpu.Reset();
+	DrainBlockCycles();
+	pre.Restore();
+	g_eeloadMain = 0;
+	intEeExecuteBootForTest(kParkingPc, 64);
+	const u32 found_main = g_eeloadMain;
+	g_eeloadMain = 0;
+
+	AssertSnapshotsEqual("boot loop vs oracle", EeSnapshot::Capture({}), oracle);
+	EXPECT_EQ(found_main, main_pc) << "the EELOAD_START hook did not fire";
+	EXPECT_GT(NoJITImprovements::GetTapeSpecializedOpCountForTest(), 0u) << "the boot loop ran no cached blocks";
+}
