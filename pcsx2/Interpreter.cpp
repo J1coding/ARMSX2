@@ -906,6 +906,11 @@ namespace
 	};
 } // namespace
 
+static void intSetBootChainBarriers(const BootHookPcs& hooks)
+{
+	NoJITImprovements::SetChainBarrierPcs({EELOAD_START, hooks.eeload_main, hooks.eeload_exec, hooks.elf_entry_point});
+}
+
 // Fires the BIOS boot hook for the instruction at cpuRegs.pc. Returns true at the game ELF's entry point.
 static bool intBootHooks(BootHookPcs& hooks)
 {
@@ -917,6 +922,7 @@ static bool intBootHooks(BootHookPcs& hooks)
 			g_eeloadMain = ((EELOAD_START + 0xa0) & 0xf0000000U) | (mainjump << 2 & 0x0fffffffU);
 
 		hooks.eeload_main = g_eeloadMain;
+		intSetBootChainBarriers(hooks);
 	}
 	else if (cpuRegs.pc == hooks.eeload_main)
 	{
@@ -939,6 +945,7 @@ static bool intBootHooks(BootHookPcs& hooks)
 		}
 
 		hooks.elf_entry_point = VMManager::Internal::GetCurrentELFEntryPoint();
+		intSetBootChainBarriers(hooks);
 	}
 	else if (cpuRegs.pc == hooks.eeload_exec)
 	{
@@ -953,13 +960,13 @@ static bool intBootHooks(BootHookPcs& hooks)
 }
 
 // One step of the loop that runs until the game ELF starts. Returns true at its entry point.
-// The hooks fire at block starts, as in the JIT, so blocks must not chain past them.
+// The hooks fire at block starts, as in the JIT, so blocks chain into anything but a hook PC.
 static bool intBootStep(BootHookPcs& hooks)
 {
 	if (intBootHooks(hooks))
 		return true;
 	if (NoJITImprovements::EEBlockHeader* const block = NoJITImprovements::LookupOrBuildEEBlock(cpuRegs.pc))
-		execEEBlock(*block, false);
+		execEEBlock(*block, true);
 	else
 		execI();
 	return false;
@@ -977,6 +984,7 @@ static void intExecute()
 		if (!VMManager::Internal::HasBootedELF())
 		{
 			BootHookPcs hooks;
+			intSetBootChainBarriers(hooks);
 			while (!intBootStep(hooks))
 				;
 		}
@@ -1037,6 +1045,7 @@ u64 intEeExecuteBootForTest(u32 park_pc, u32 max_iters)
 		return iters;
 
 	BootHookPcs hooks;
+	intSetBootChainBarriers(hooks);
 	while (cpuRegs.pc != park_pc && iters < max_iters)
 	{
 		if (intBootStep(hooks))

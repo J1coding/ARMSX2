@@ -6,6 +6,8 @@
 #include "MemoryTypes.h"
 #include "common/Pcsx2Defs.h"
 
+#include <array>
+
 union GPR_reg;
 namespace vtlb_private
 {
@@ -64,6 +66,7 @@ namespace NoJITImprovements
 		BLOCK_FLAG_HAS_CACHED_DELAY = 1u << 2,
 		BLOCK_FLAG_ENDS_ISSUE_PATH = 1u << 3,
 		BLOCK_FLAG_MAY_WAITLOOP = 1u << 4,
+		BLOCK_FLAG_NO_CHAIN_IN = 1u << 5,
 	};
 
 	struct alignas(64) EEBlockHeader
@@ -137,6 +140,8 @@ namespace NoJITImprovements
 #endif
 	);
 	void ResetEEBlockCache();
+	// Blocks starting at these PCs are entered only from the dispatcher, where the boot hooks run.
+	void SetChainBarrierPcs(const std::array<u32, 4>& pcs);
 	void InvalidateEEBlockCache(u32 address, u32 size_in_words);
 	void OnCodePageWritten(u32 phys_page);
 	void InvalidateHostRange(const void* host_ptr, u32 byte_size);

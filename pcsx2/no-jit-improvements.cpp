@@ -52,6 +52,7 @@ namespace NoJITImprovements
 		static std::array<EEBlockHeader, BLOCK_CACHE_SIZE> s_ee_blocks{};
 		static std::array<u32, kTrackedPageCount> s_page_gen{};
 		static u32 s_cache_gen = 1;
+		static std::array<u32, 4> s_chain_barriers{~0u, ~0u, ~0u, ~0u};
 		static u32 s_pool_cursor = 0;
 
 #ifdef PCSX2_RECOMPILER_TESTS
@@ -136,7 +137,7 @@ namespace NoJITImprovements
 				return false;
 			if (next->phys_page != kRomPageSentinel && next->page_gen != ctx->pageGen[next->phys_page])
 				return false;
-			if ((next->flags & BLOCK_FLAG_ENDS_ISSUE_PATH) == 0)
+			if ((next->flags & (BLOCK_FLAG_ENDS_ISSUE_PATH | BLOCK_FLAG_NO_CHAIN_IN)) != BLOCK_FLAG_ENDS_ISSUE_PATH)
 				return false;
 #ifdef PCSX2_RECOMPILER_TESTS
 			if (expected_pc == ctx->parkPc || ctx->chainedBlocks >= ctx->chainBudget)
@@ -2453,6 +2454,9 @@ namespace NoJITImprovements
 				 (fallthrough_pc - taken_pc) <= 4u || (taken_pc & 3u) != 0))
 				flags |= BLOCK_FLAG_MAY_WAITLOOP;
 
+			if (std::find(s_chain_barriers.begin(), s_chain_barriers.end(), pc) != s_chain_barriers.end())
+				flags |= BLOCK_FLAG_NO_CHAIN_IN;
+
 			hdr.start_pc = pc;
 			hdr.phys_page = phys_page;
 			hdr.pool_offset = pool_offset;
@@ -2613,6 +2617,23 @@ namespace NoJITImprovements
 		s_tape_mmi_ops = 0;
 		s_tape_fpu_ops = 0;
 #endif
+	}
+
+	void SetChainBarrierPcs(const std::array<u32, 4>& pcs)
+	{
+		for (const u32 pc : s_chain_barriers)
+		{
+			EEBlockHeader& hdr = s_ee_blocks[GetCacheIndex(pc)];
+			if (hdr.start_pc == pc)
+				hdr.flags &= ~BLOCK_FLAG_NO_CHAIN_IN;
+		}
+		s_chain_barriers = pcs;
+		for (const u32 pc : pcs)
+		{
+			EEBlockHeader& hdr = s_ee_blocks[GetCacheIndex(pc)];
+			if (hdr.start_pc == pc)
+				hdr.flags |= BLOCK_FLAG_NO_CHAIN_IN;
+		}
 	}
 
 	__noinline void OnCodePageWritten(u32 phys_page)
