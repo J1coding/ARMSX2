@@ -62,7 +62,7 @@ enum StikDebugLauncher {
 #endif
 
     static func autoOpenIfNeeded(reason: String) {
-        guard SettingsStore.shared.autoOpenStikDebug else { return }
+        guard SettingsStore.shared.autoOpenStikDebug, !ARMSX2Bridge.isAppStoreBuild() else { return }
         guard !ARMSX2Bridge.isJITAvailable() else { return }
 
         let now = Date().timeIntervalSince1970

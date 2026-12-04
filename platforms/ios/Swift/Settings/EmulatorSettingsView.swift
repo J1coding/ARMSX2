@@ -89,54 +89,56 @@ struct EmulatorSettingsView: View {
                 Text(settings.localized("Rounding and clamping can improve compatibility for specific games, but may break others. Changes take effect on the next game boot."))
             }
 
-            Section(settings.localized("StikDebug")) {
-                Toggle(settings.localized("Auto-open StikDebug/StosDebug"), isOn: $settings.autoOpenStikDebug)
+            if !ARMSX2Bridge.isAppStoreBuild() {
+                Section(settings.localized("StikDebug")) {
+                    Toggle(settings.localized("Auto-open StikDebug/StosDebug"), isOn: $settings.autoOpenStikDebug)
+                        .controllerAccessibilityTargetID(
+                            "settings.emulator.auto-open-stik-debug"
+                        )
+
+                    Picker(settings.localized("JIT Script"), selection: $settings.jitScriptProtocol) {
+                        ForEach(JITScriptProtocol.allCases) { scriptProtocol in
+                            Text(settings.localized(scriptProtocol.label)).tag(scriptProtocol)
+                        }
+                    }
+                    .controllerAccessibilityOptionsPickerTarget(
+                        id: "settings.emulator.jit-script",
+                        label: settings.localized("JIT Script"),
+                        selection: $settings.jitScriptProtocol,
+                        options: JITScriptProtocol.allCases.map {
+                            (id: $0, title: settings.localized($0.label))
+                        }
+                    )
+                    .pickerStyle(.segmented)
+
+                    Text(settings.localized(settings.jitScriptProtocol.subtitle))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
+                    Button {
+                        stikDebugOpenInProgress = true
+                        stikDebugOpenFailed = false
+                        StikDebugLauncher.open(reason: "emulator-settings") { success in
+                            stikDebugOpenInProgress = false
+                            stikDebugOpenFailed = !success
+                        }
+                    } label: {
+                        Label(settings.localized("Open StikDebug/StosDebug"), systemImage: "bolt.horizontal.circle")
+                    }
+                    .disabled(stikDebugOpenInProgress)
                     .controllerAccessibilityTargetID(
-                        "settings.emulator.auto-open-stik-debug"
+                        "settings.emulator.open-stik-debug"
                     )
 
-                Picker(settings.localized("JIT Script"), selection: $settings.jitScriptProtocol) {
-                    ForEach(JITScriptProtocol.allCases) { scriptProtocol in
-                        Text(settings.localized(scriptProtocol.label)).tag(scriptProtocol)
-                    }
-                }
-                .controllerAccessibilityOptionsPickerTarget(
-                    id: "settings.emulator.jit-script",
-                    label: settings.localized("JIT Script"),
-                    selection: $settings.jitScriptProtocol,
-                    options: JITScriptProtocol.allCases.map {
-                        (id: $0, title: settings.localized($0.label))
-                    }
-                )
-                .pickerStyle(.segmented)
-
-                Text(settings.localized(settings.jitScriptProtocol.subtitle))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                Button {
-                    stikDebugOpenInProgress = true
-                    stikDebugOpenFailed = false
-                    StikDebugLauncher.open(reason: "emulator-settings") { success in
-                        stikDebugOpenInProgress = false
-                        stikDebugOpenFailed = !success
-                    }
-                } label: {
-                    Label(settings.localized("Open StikDebug/StosDebug"), systemImage: "bolt.horizontal.circle")
-                }
-                .disabled(stikDebugOpenInProgress)
-                .controllerAccessibilityTargetID(
-                    "settings.emulator.open-stik-debug"
-                )
-
-                Text(settings.localized("Select the same script here that you run in StikDebug/StosDebug. This only changes the debugger breakpoint protocol used to prepare JIT memory. Fully close and relaunch ARMSX2 after switching scripts."))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                if stikDebugOpenFailed {
-                    Text(settings.localized("Open StikDebug/StosDebug manually, then run the selected script and relaunch ARMSX2."))
+                    Text(settings.localized("Select the same script here that you run in StikDebug/StosDebug. This only changes the debugger breakpoint protocol used to prepare JIT memory. Fully close and relaunch ARMSX2 after switching scripts."))
                         .font(.caption)
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(.secondary)
+
+                    if stikDebugOpenFailed {
+                        Text(settings.localized("Open StikDebug/StosDebug manually, then run the selected script and relaunch ARMSX2."))
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    }
                 }
             }
 
@@ -579,9 +581,15 @@ struct EmulatorSettingsView: View {
             "settings.emulator.vu1-round",
             "settings.emulator.ee-clamp",
             "settings.emulator.vu-clamp",
-            "settings.emulator.auto-open-stik-debug",
-            "settings.emulator.jit-script",
-            "settings.emulator.open-stik-debug",
+        ]
+        if !ARMSX2Bridge.isAppStoreBuild() {
+            order += [
+                "settings.emulator.auto-open-stik-debug",
+                "settings.emulator.jit-script",
+                "settings.emulator.open-stik-debug",
+            ]
+        }
+        order += [
             "settings.emulator.fast-boot",
             "settings.emulator.automatic-load-last-save-state",
             "settings.emulator.automatic-load-last-game",

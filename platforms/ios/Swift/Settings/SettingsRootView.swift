@@ -277,14 +277,16 @@ struct SettingsRootView: View {
                 .gameCardTintMenuBackgroundListRow(backgroundActive)
             }
 
-            SettingsJITStatusSection(
-                jitAvailable: jitAvailable,
-                noJITFallbackActive: noJITFallbackActive,
-                backgroundActive: backgroundActive,
-                stikDebugOpenFailed: $stikDebugOpenFailed,
-                stikDebugOpenInProgress: $stikDebugOpenInProgress,
-                refreshJITStatus: refreshJITStatus
-            )
+            if !ARMSX2Bridge.isAppStoreBuild() {
+                SettingsJITStatusSection(
+                    jitAvailable: jitAvailable,
+                    noJITFallbackActive: noJITFallbackActive,
+                    backgroundActive: backgroundActive,
+                    stikDebugOpenFailed: $stikDebugOpenFailed,
+                    stikDebugOpenInProgress: $stikDebugOpenInProgress,
+                    refreshJITStatus: refreshJITStatus
+                )
+            }
 
             Section {
                 NavigationLink(value: SettingsPane.licenses) {
@@ -645,7 +647,11 @@ struct SettingsRootView: View {
             "settings.root.retroAchievements",
             "settings.root.customSkin",
             "settings.root.overlay",
-            "settings.root.open-stik-debug",
+        ])
+        if !ARMSX2Bridge.isAppStoreBuild() {
+            result.append("settings.root.open-stik-debug")
+        }
+        result.append(contentsOf: [
             "settings.root.licenses",
             "settings.root.help",
         ])
