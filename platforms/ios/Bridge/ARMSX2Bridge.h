@@ -169,6 +169,7 @@ typedef void (^ARMSX2RetroAchievementsCompletion)(BOOL success, NSString * _Nonn
 + (nonnull NSString *)buildVersion;
 + (BOOL)isJITAvailable;
 + (BOOL)isNoJITFallbackActive;
++ (BOOL)isAppStoreBuild;
 + (BOOL)isIdleVMPrewarmResolved;
 
 // OSD overlay

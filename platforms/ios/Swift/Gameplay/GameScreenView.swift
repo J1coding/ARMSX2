@@ -552,7 +552,7 @@ struct GameScreenView: View {
         let identity = runtimePadLayoutIdentity(from: runtimeSettings)
         // Some titles report their settings serial before save states are ready.
         let gameReady = identity != nil || ARMSX2Bridge.hasValidSaveStateGame()
-        let noJITActive = ARMSX2Bridge.isNoJITFallbackActive()
+        let noJITActive = ARMSX2Bridge.isNoJITFallbackActive() && !ARMSX2Bridge.isAppStoreBuild()
         if vmMenuAvailable != vmRunning {
             vmMenuAvailable = vmRunning
         }
