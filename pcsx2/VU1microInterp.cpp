@@ -15,6 +15,7 @@
 #include <atomic>
 #include <cfenv>
 #include <cstring>
+#include <optional>
 
 extern void _vuFlushAll(VURegs* VU);
 extern void _vuXGKICKFlush(VURegs* VU);
@@ -317,7 +318,13 @@ void InterpVU1::Step()
 
 void InterpVU1::Execute(u32 cycles)
 {
-	const FPControlRegisterBackup fpcr_backup(EmuConfig.Cpu.VU1FPCR);
+	const bool mtvu = THREAD_VU1;
+	// The MTVU thread runs only VU1 work, so it keeps VU1's rounding mode between programs: each FPCR change stalls the core.
+	std::optional<FPControlRegisterBackup> fpcr_backup;
+	if (!mtvu)
+		fpcr_backup.emplace(EmuConfig.Cpu.VU1FPCR);
+	else if (FPControlRegister::GetCurrent() != EmuConfig.Cpu.VU1FPCR)
+		FPControlRegister::SetCurrent(EmuConfig.Cpu.VU1FPCR);
 
 	VU1.VI[REG_TPC].UL <<= 3;
 #ifdef PCSX2_RECOMPILER_TESTS
@@ -339,7 +346,6 @@ void InterpVU1::Execute(u32 cycles)
 #endif
 
 	u64 startcycles = VU1.cycle;
-	const bool mtvu = THREAD_VU1;
 	bool mtvuRunning = true;
 	bool mtvuDTStop = false;
 
