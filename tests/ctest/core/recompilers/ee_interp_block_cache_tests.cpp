@@ -1547,6 +1547,8 @@ TEST(EeInterpBlockCache, TapeLoadStoreWidthsAlignmentR0AndFpuExact)
 TEST(EeInterpBlockCache, TapeAllBranchVariantsLinkAndDelaySlotExact)
 {
 	const ScopedInterpCacheEnv env;
+	const u64 words_before = NoJITImprovements::GetBuiltWordCountForTest();
+	const u64 classifies_before = NoJITImprovements::GetBuildClassifyCountForTest();
 
 	// Part A: All 12 conditional branches (taken + not-taken, 64-bit SD[0]) + generic BC1T/BC1FL.
 	{
@@ -1732,6 +1734,10 @@ TEST(EeInterpBlockCache, TapeAllBranchVariantsLinkAndDelaySlotExact)
 	}
 
 	EXPECT_GT(NoJITImprovements::GetTapeSpecializedOpCountForTest(), 0u);
+	// Building a block classifies each of its words once.
+	const u64 words = NoJITImprovements::GetBuiltWordCountForTest() - words_before;
+	EXPECT_GT(words, 0u);
+	EXPECT_LE(NoJITImprovements::GetBuildClassifyCountForTest() - classifies_before, words);
 }
 
 TEST(EeInterpBlockCache, TapeSmcAndMidBlockGenericFallbackExact)

@@ -159,6 +159,92 @@ TEST(EeIssueModel, ExitForTarget)
 	EXPECT_EQ(ExitFor(s, 0), Exit::RegisterJump);
 }
 
+// Every primary opcode, every SPECIAL function, every REGIMM rt and every COP0-2 rs and rt, stepped as the
+// first word of a path: IsBranch, TakenExit and ExitFor give what the opcode's kind calls for, before the delay
+// slot and after it.
+TEST(EeIssueModel, ExitKindsMatchBranchKindForEveryOpcode)
+{
+	enum class K { None, Cond, Likely, Jump, RegJump };
+	std::vector<std::pair<u32, K>> codes;
+	const u32 rs_rt = (9u << 21) | (10u << 16);
+	for (u32 op = 0; op < 64; ++op)
+	{
+		if (op == 0)
+		{
+			for (u32 fn = 0; fn < 64; ++fn)
+				codes.push_back({rs_rt | (11u << 11) | fn, (fn == 8 || fn == 9) ? K::RegJump : K::None});
+		}
+		else if (op == 1)
+		{
+			for (u32 rt = 0; rt < 32; ++rt)
+			{
+				K k = K::None;
+				if (rt == 0 || rt == 1 || rt == 0x10 || rt == 0x11)
+					k = K::Cond;
+				else if (rt == 2 || rt == 3 || rt == 0x12 || rt == 0x13)
+					k = K::Likely;
+				codes.push_back({(1u << 26) | (9u << 21) | (rt << 16) | 4u, k});
+			}
+		}
+		else if (op >= 0x10 && op <= 0x12)
+		{
+			for (u32 rs = 0; rs < 32; ++rs)
+			{
+				for (u32 rt = 0; rt < 32; ++rt)
+				{
+					const K k = (rs == 8 && rt <= 3) ? (rt >= 2 ? K::Likely : K::Cond) : K::None;
+					codes.push_back({(op << 26) | (rs << 21) | (rt << 16) | 4u, k});
+				}
+			}
+		}
+		else
+		{
+			K k = K::None;
+			if (op == 2 || op == 3)
+				k = K::Jump;
+			else if (op >= 4 && op <= 7)
+				k = K::Cond;
+			else if (op >= 0x14 && op <= 0x17)
+				k = K::Likely;
+			codes.push_back({(op << 26) | rs_rt | 4u, k});
+		}
+	}
+
+	for (const auto& [code, kind] : codes)
+	{
+		SCOPED_TRACE(::testing::Message() << "code 0x" << std::hex << code);
+		State s;
+		Reset(s);
+		Step(s, kPc, code);
+		EXPECT_EQ(IsBranch(code), kind != K::None);
+		if (kind == K::None)
+		{
+			EXPECT_EQ(TakenExit(s), Exit::None);
+			EXPECT_EQ(ExitFor(s, kPc + 20), Exit::None);
+			continue;
+		}
+		const Exit taken = kind == K::RegJump ? Exit::RegisterJump : Exit::Taken;
+		EXPECT_EQ(TakenExit(s), taken);
+		if (kind == K::Likely)
+			EXPECT_EQ(ExitFor(s, kPc + 8), Exit::LikelyNotTaken);
+		Step(s, kPc + 4, NOP);
+		EXPECT_EQ(TakenExit(s), taken);
+		if (kind == K::Cond)
+		{
+			EXPECT_EQ(ExitFor(s, kPc + 20), Exit::Taken);
+			EXPECT_EQ(ExitFor(s, kPc + 8), Exit::NotTaken);
+		}
+		else if (kind == K::Likely)
+		{
+			EXPECT_EQ(ExitFor(s, kPc + 20), Exit::Taken);
+		}
+		else
+		{
+			EXPECT_EQ(ExitFor(s, 0), taken);
+		}
+	}
+}
+
 // A path that ends at a not-taken branch's delay slot is closed by the next
 // Step, which starts a new path; so is one that reaches the first word of a
 // page, unless that word is a delay slot.

@@ -121,5 +121,6 @@ namespace R5900::Issue
 	// Test hook: every EE charge scaled by (1024 + this) / 1024, carried
 	// exactly by both engines. 0 in every normal run.
 	extern u32 g_testExtraPer1024;
+	u64 ClassifyCountForTest();
 #endif
 } // namespace R5900::Issue

@@ -157,9 +157,16 @@ namespace R5900::Issue
 		bool InVu2Acc(u32 idx) { return idx <= 15 || (idx >= 24 && idx <= 28) || idx == 30 || (idx >= 32 && idx <= 46); }
 		bool InVu2Ft(u32 idx) { return (idx >= 16 && idx <= 23) || idx == 29 || idx == 48 || idx == 49; }
 
+#ifdef PCSX2_RECOMPILER_TESTS
+		u64 s_classify_calls = 0;
+#endif
+
 		// What the issue simulator needs to know about one instruction word.
 		void Classify(u32 w, Info& i)
 		{
+#ifdef PCSX2_RECOMPILER_TESTS
+			++s_classify_calls;
+#endif
 			i = Info();
 			if (w == 0)
 				return; // NOP: an integer op with no operands
@@ -615,6 +622,13 @@ namespace R5900::Issue
 		}
 		return op == 0x10 && Rs(code) == 16 && (Fn(code) == 0x18 || Fn(code) == 0x38); // ERET, EI
 	}
+
+#ifdef PCSX2_RECOMPILER_TESTS
+	u64 ClassifyCountForTest()
+	{
+		return s_classify_calls;
+	}
+#endif
 
 	bool IsBranch(u32 code)
 	{

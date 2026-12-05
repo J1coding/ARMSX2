@@ -67,6 +67,8 @@ namespace NoJITImprovements
 		static u64 s_tape_run_ops = 0;
 		static u64 s_tape_fpu_ops = 0;
 		static u64 s_block_builds = 0;
+		static u64 s_built_words = 0;
+		static u64 s_build_classifies = 0;
 		static u64 s_spin_skips = 0;
 #define EE_TAPE_NOTE_CHAIN() \
 	do \
@@ -2922,8 +2924,15 @@ namespace NoJITImprovements
 			return &hdr;
 		}
 
+#ifdef PCSX2_RECOMPILER_TESTS
+		const u64 classifies = R5900::Issue::ClassifyCountForTest();
+#endif
 		if (!BuildBlock(hdr, pc))
 			return nullptr;
+#ifdef PCSX2_RECOMPILER_TESTS
+		s_build_classifies += R5900::Issue::ClassifyCountForTest() - classifies;
+		s_built_words += hdr.instruction_count + ((hdr.flags & BLOCK_FLAG_HAS_CACHED_DELAY) ? 1u : 0u);
+#endif
 
 		return &hdr;
 	}
@@ -3142,6 +3151,16 @@ namespace NoJITImprovements
 	u64 GetBlockBuildCountForTest()
 	{
 		return s_block_builds;
+	}
+
+	u64 GetBuiltWordCountForTest()
+	{
+		return s_built_words;
+	}
+
+	u64 GetBuildClassifyCountForTest()
+	{
+		return s_build_classifies;
 	}
 
 	u64 GetSpinSkipCountForTest()
