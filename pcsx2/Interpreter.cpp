@@ -135,8 +135,17 @@ void intChargeSkippedHandlerCycles(u32 raw_block_cycles)
 
 void intUpdateCPUCycles()
 {
-	if (NoJITImprovements::g_deferred.block) [[unlikely]]
-		intMaterializeIssue();
+	// A deferred block stays on the tape: the words it has run are charged as a debt, which its exit's
+	// whole-path total pays back. With no word run, the index would land in the previous block's slot.
+	u32 prefix_debt = 0;
+	if (const NoJITImprovements::EEBlockHeader* const block = NoJITImprovements::g_deferred.block) [[unlikely]]
+	{
+		const u32 n = NoJITImprovements::g_deferred.count + (NoJITImprovements::g_deferred.delay_ran ? 1u : 0u);
+		if (n != 0)
+			prefix_debt = NoJITImprovements::g_ee_pool_prefix[block->pool_offset + n - 1u] *
+						  NoJITImprovements::g_deferred.eighths;
+		cpuBlockCycles += prefix_debt;
+	}
 
 	const bool lowcycles = (cpuBlockCycles <= 40);
 	const s8 cyclerate = EECycleRate::GetEffective();
@@ -185,6 +194,7 @@ void intUpdateCPUCycles()
 		s_acc &= 0x1FFF;
 	}
 #endif
+	cpuBlockCycles -= prefix_debt;
 }
 
 #ifdef PCSX2_RECOMPILER_TESTS

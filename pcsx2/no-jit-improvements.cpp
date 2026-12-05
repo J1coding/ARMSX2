@@ -39,6 +39,7 @@ namespace NoJITImprovements
 
 	alignas(64) u64 g_ee_code_page_bits[kCodePageBitmapWords]{};
 	u32 g_ee_pool_code[POOL_CAPACITY]{};
+	u16 g_ee_pool_prefix[POOL_CAPACITY]{};
 	EEInterpretFn g_ee_pool_fn[POOL_CAPACITY]{};
 	alignas(64) EeTapeOp g_ee_pool_tape[POOL_CAPACITY]{};
 	u32 g_active_block_phys_page = kNoActiveBlock;
@@ -2663,6 +2664,7 @@ namespace NoJITImprovements
 				++count;
 
 				total_cycles += R5900::Issue::Step(sim, instruction_pc, code);
+				g_ee_pool_prefix[pool_offset + count - 1u] = static_cast<u16>(total_cycles);
 
 				last_is_branch = R5900::Issue::IsBranch(code);
 				last_ends_path = R5900::Issue::EndsPath(code);
@@ -2783,6 +2785,7 @@ namespace NoJITImprovements
 
 						const u32 with_delay =
 							total_cycles + R5900::Issue::Step(sim, delay_pc, delay_code);
+						g_ee_pool_prefix[pool_offset + count] = static_cast<u16>(with_delay);
 						taken_total = static_cast<u16>(
 							with_delay + R5900::Issue::EndCost(sim, R5900::Issue::TakenExit(sim)));
 						if (!is_likely)

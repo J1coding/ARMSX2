@@ -129,6 +129,8 @@ namespace NoJITImprovements
 
 	alignas(64) extern u64 g_ee_code_page_bits[kCodePageBitmapWords];
 	extern u32 g_ee_pool_code[POOL_CAPACITY];
+	// The issue model's running total after each word of a block, its cached delay word included.
+	extern u16 g_ee_pool_prefix[POOL_CAPACITY];
 	extern EEInterpretFn g_ee_pool_fn[POOL_CAPACITY];
 	alignas(64) extern EeTapeOp g_ee_pool_tape[POOL_CAPACITY];
 	extern u32 g_active_block_phys_page;
