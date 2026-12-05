@@ -2350,6 +2350,186 @@ TEST(EeInterpBlockCache, TapePairLoadStoreFusionHazardPageEdgeAndSmcExact)
 	}
 }
 
+TEST(EeInterpBlockCache, TapeLoadStoreRunsExact)
+{
+	const ScopedInterpCacheEnv env;
+
+	// Part A: runs of all six ops, LW/SW runs of two, a load into the base, a load into $zero.
+	{
+		const std::vector<u32> prog = {
+			LUI(reg::a0, kScratch >> 16),
+			SW(reg::t0, 0x00, reg::a0),
+			SW(reg::t1, 0x04, reg::a0),
+			SW(reg::t2, 0x08, reg::a0),
+			SW(reg::t3, 0x0C, reg::a0),
+			LW(reg::s0, 0x00, reg::a0),
+			LW(reg::s1, 0x04, reg::a0),
+			LW(reg::s0, 0x08, reg::a0),
+			LW(reg::s2, 0x0C, reg::a0),
+			SW(reg::t1, 0x10, reg::a0),
+			SW(reg::t0, 0x14, reg::a0),
+			LW(reg::s3, 0x10, reg::a0),
+			LW(reg::s4, 0x14, reg::a0),
+			SD(reg::t0, 0x20, reg::a0),
+			SD(reg::t1, 0x28, reg::a0),
+			SD(reg::t2, 0x30, reg::a0),
+			LD(reg::s5, 0x20, reg::a0),
+			LD(reg::s6, 0x28, reg::a0),
+			LD(reg::s7, 0x30, reg::a0),
+			// LQ and SQ drop the low four address bits, so offsets from 0x48 land at 0x40.
+			SQ(reg::t0, 0x48, reg::a0),
+			SQ(reg::t1, 0x58, reg::a0),
+			SQ(reg::t2, 0x68, reg::a0),
+			LQ(reg::v0, 0x40, reg::a0),
+			LQ(reg::v1, 0x50, reg::a0),
+			LQ(reg::a1, 0x60, reg::a0),
+			// The second load replaces the base, so the next two read through the new one.
+			LW(reg::t4, 0x80, reg::a2),
+			LW(reg::a2, 0x84, reg::a2),
+			LW(reg::t5, 0x88, reg::a2),
+			LW(reg::t6, 0x8C, reg::a2),
+			LW(reg::t7, 0xA0, reg::a0),
+			LW(reg::zero, 0xA4, reg::a0),
+			LW(reg::t8, 0xA8, reg::a0),
+			LW(reg::t9, 0xAC, reg::a0),
+			SW(reg::t3, -0x08, reg::a3),
+			SW(reg::t2, -0x04, reg::a3),
+			SW(reg::t1, 0x00, reg::a3),
+			JR(reg::ra),
+			NOP,
+		};
+
+		const std::vector<MemWindow> mem_win = {{kScratch, std::vector<u8>(0x200)}};
+		const RunResult res = RunAndCompare(
+			kProgPc, prog,
+			[]() {
+				for (u32 off = 0; off < 0x200; off += 4)
+					memWrite32(kScratch + off, 0x80000000u | (off * 0x01010101u));
+				memWrite32(kScratch + 0x184, kScratch + 0x40);
+				cpuRegs.GPR.n.t0.UD[0] = 0x0123456789ABCDEFULL;
+				cpuRegs.GPR.n.t0.UD[1] = 0xFEDCBA9876543210ULL;
+				cpuRegs.GPR.n.t1.UD[0] = 0x11223344A5667788ULL;
+				cpuRegs.GPR.n.t1.UD[1] = 0x99AABBCCDDEEFF00ULL;
+				cpuRegs.GPR.n.t2.UD[0] = 0x0F0E0D0CFB0A0908ULL;
+				cpuRegs.GPR.n.t2.UD[1] = 0x0706050403020100ULL;
+				cpuRegs.GPR.n.t3.UD[0] = 0x00000000C0DEC0DEULL;
+				cpuRegs.GPR.n.a2.UD[0] = kScratch + 0x100;
+				cpuRegs.GPR.n.a3.UD[0] = kScratch + 0x1F0;
+			},
+			{}, mem_win);
+
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.s0.UD[0], 0xFFFFFFFFFB0A0908ULL);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.a2.UL[0], kScratch + 0x40);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.a1.UD[1], 0x0706050403020100ULL);
+		EXPECT_EQ(res.cached_cold.regs.GPR.r[0].UD[0], 0u);
+		EXPECT_GE(NoJITImprovements::GetTapeRunOpCountForTest(), 12u);
+	}
+
+	// Part B: a run across a page edge, and runs whose later elements miss the TLB (exact EPC).
+	{
+		constexpr u32 kCrossBase = 0x00020000u;
+		constexpr u32 kFaultBase = 0x00080000u;
+
+		struct ScopedUnmapHighPage
+		{
+			ScopedUnmapHighPage() { vtlb_VMapUnmap(kFaultBase + 0x1000u, 0x1000u); }
+			~ScopedUnmapHighPage() { vtlb_VMap(kFaultBase + 0x1000u, kFaultBase + 0x1000u, 0x1000u); }
+		} unmap_guard;
+
+		const std::vector<u32> tlb_handler = {
+			MFC0(reg::k0, kCp0Epc),
+			MFC0(reg::k1, 8), // BadVAddr
+			SLL(reg::v0, reg::s6, 3),
+			ADDU(reg::v0, reg::a0, reg::v0),
+			SW(reg::k0, 0x00, reg::v0),
+			SW(reg::k1, 0x04, reg::v0),
+			ADDIU(reg::k0, reg::k0, 4),
+			MTC0(reg::k0, kCp0Epc),
+			ADDIU(reg::s6, reg::s6, 1),
+			ERET,
+		};
+		const ScopedVectorHandler tlb_guard(kTlbVector, tlb_handler);
+
+		const std::vector<u32> prog = {
+			LUI(reg::a0, kScratch >> 16),          // 0
+			LUI(reg::a1, kCrossBase >> 16),        // 1
+			LUI(reg::a2, kFaultBase >> 16),        // 2
+			SW(reg::t0, 0x0FF8, reg::a1),          // 3
+			SW(reg::t1, 0x0FFC, reg::a1),          // 4
+			SW(reg::t2, 0x1000, reg::a1),          // 5
+			LW(reg::s0, 0x0FF8, reg::a1),          // 6
+			LW(reg::s1, 0x0FFC, reg::a1),          // 7
+			LW(reg::s2, 0x1000, reg::a1),          // 8
+			LD(reg::s3, 0x0FF8, reg::a2),          // 9 (mapped)
+			LD(reg::s4, 0x1000, reg::a2),          // 10 (unmapped -> EPC == kProgPc + 10*4)
+			LD(reg::s5, 0x1008, reg::a2),          // 11 (unmapped -> EPC == kProgPc + 11*4)
+			SQ(reg::t0, 0x0FE0, reg::a2),          // 12 (mapped)
+			SQ(reg::t1, 0x0FF0, reg::a2),          // 13 (mapped)
+			SQ(reg::t2, 0x1000, reg::a2),          // 14 (unmapped -> EPC == kProgPc + 14*4)
+			JR(reg::ra),                           // 15
+			NOP,                                   // 16
+		};
+
+		const std::vector<MemWindow> mem_win = {
+			{kScratch, std::vector<u8>(0x30)}, {kFaultBase + 0x0FE0u, std::vector<u8>(0x20)}};
+		const RunResult res = RunAndCompare(
+			kProgPc, prog,
+			[]() {
+				memWrite64(kFaultBase + 0x0FF8, 0x5555666677778888ULL);
+				cpuRegs.GPR.n.t0.UD[0] = 0xCAFEBABEDEADBEEFULL;
+				cpuRegs.GPR.n.t0.UD[1] = 0x0102030405060708ULL;
+				cpuRegs.GPR.n.t1.UD[0] = 0x89ABCDEF01234567ULL;
+				cpuRegs.GPR.n.t1.UD[1] = 0x1020304050607080ULL;
+				cpuRegs.GPR.n.t2.UD[0] = 0x00000000F00DF00DULL;
+			},
+			{}, mem_win);
+
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.s2.UD[0], 0xFFFFFFFFF00DF00DULL);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.s3.UD[0], 0x5555666677778888ULL);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.s6.UL[0], 3u);
+		EXPECT_EQ(memRead32(kScratch + 0x00), kProgPc + 10u * 4u);
+		EXPECT_EQ(memRead32(kScratch + 0x04), kFaultBase + 0x1000u);
+		EXPECT_EQ(memRead32(kScratch + 0x08), kProgPc + 11u * 4u);
+		EXPECT_EQ(memRead32(kScratch + 0x0C), kFaultBase + 0x1008u);
+		EXPECT_EQ(memRead32(kScratch + 0x10), kProgPc + 14u * 4u);
+		EXPECT_EQ(memRead32(kScratch + 0x14), kFaultBase + 0x1000u);
+	}
+
+	// Part C: the run's first store rewrites its third element and the instruction after it.
+	{
+		const u32 patch_third = ADDIU(reg::s0, reg::zero, 77);
+		const u32 patch_after = ADDIU(reg::s1, reg::zero, 88);
+
+		const std::vector<u32> prog = {
+			LUI(reg::a0, kProgPc >> 16),          // 0
+			ADDIU(reg::a1, reg::a0, 0x10),        // 1: address of idx 4
+			NOP,                                  // 2
+			NOP,                                  // 3
+			SW(reg::t2, 0x08, reg::a1),           // 4: idx 6 -> ADDIU s0, 77
+			SW(reg::t3, 0x0C, reg::a1),           // 5: idx 7 -> ADDIU s1, 88
+			SW(reg::t4, 0x10, reg::a1),           // 6: must NOT run as SW
+			NOP,                                  // 7
+			NOP,                                  // 8
+			JR(reg::ra),                          // 9
+			NOP,                                  // 10
+		};
+
+		const RunResult res = RunAndCompare(
+			kProgPc, prog,
+			[&]() {
+				cpuRegs.GPR.n.t2.UL[0] = patch_third;
+				cpuRegs.GPR.n.t3.UL[0] = patch_after;
+				cpuRegs.GPR.n.t4.UL[0] = 0xDEADBEEFu;
+			},
+			[&]() { LoadWords(kProgPc, prog); });
+
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.s0.UL[0], 77u);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.s1.UL[0], 88u);
+		EXPECT_EQ(res.cached_warm.regs.GPR.n.s0.UL[0], 77u);
+		EXPECT_EQ(res.cached_warm.regs.GPR.n.s1.UL[0], 88u);
+	}
+}
+
 TEST(EeInterpBlockCache, TapeLi32NopElisionAndMtc1Mfc0Exact)
 {
 	const ScopedInterpCacheEnv env;
