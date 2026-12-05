@@ -17,6 +17,7 @@
 #include "Counters.h"
 #include "EECycleRate.h"
 #include "Hw.h"
+#include "IopThread/IopThreadMode.h"
 #include "Memory.h"
 #include "R3000A.h"
 #include "R5900.h"
@@ -29,6 +30,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstring>
 #include <functional>
 #include <memory>
@@ -3603,4 +3605,243 @@ TEST(EeInterpBlockCache, BootLoopChainsBlocksButStopsAtEveryHookPc)
 	EXPECT_EQ(cpuRegs.GPR.n.t2.UL[0], 7u);
 	EXPECT_EQ(cpuRegs.GPR.n.t3.UL[0], 1u) << "main_pc ran other than once";
 	EXPECT_GT(NoJITImprovements::GetTapeChainCountForTest(), 0u) << "the boot loop chained no blocks";
+}
+
+namespace
+{
+constexpr u32 kSpinData = kScratch;
+
+// An event test that logs the whole EE state, and at fire_at writes the word that ends the spin. Until then it
+// comes back every `period` cycles; `rearm_now` makes every third call due again at once.
+struct SpinEventHook
+{
+	static inline std::vector<EeSnapshot>* log = nullptr;
+	static inline u64 fire_at = 0;
+	static inline u64 period = 0;
+	static inline bool fired = false;
+	static inline bool rearm_now = false;
+	static inline u32 calls = 0;
+
+	CpuEventTestFn saved = g_intEventTestShared;
+	SpinEventHook() { g_intEventTestShared = &Run; }
+	~SpinEventHook() { g_intEventTestShared = saved; }
+
+	static void Run()
+	{
+		log->push_back(EeSnapshot::Capture({}));
+		if (!fired && cpuRegs.cycle >= fire_at)
+		{
+			memWrite32(kSpinData + 4, 1);
+			fired = true;
+		}
+		u64 next = cpuRegs.cycle + period;
+		if (!fired && next > fire_at)
+			next = fire_at;
+		if (rearm_now && (++calls % 3) == 0)
+			next = cpuRegs.cycle;
+		cpuRegs.nextEventCycle = next;
+	}
+};
+
+struct SpinRun
+{
+	std::vector<EeSnapshot> events[3];
+	u64 skips = 0;
+};
+
+// Runs `prog` against the step interpreter with the spin's words in place and the event N cycles ahead, and
+// checks every event test, not only the end, because a skip that crosses an event would show there first.
+SpinRun RunSpin(const char* label, const std::vector<u32>& prog, u64 distance, u64 period, bool die,
+	const std::function<void()>& extra = {})
+{
+	SpinRun run;
+	SpinEventHook hook;
+	SpinEventHook::fire_at = distance;
+	SpinEventHook::period = period;
+	u32 pass = 0;
+	const u64 skips_before = NoJITImprovements::GetSpinSkipCountForTest();
+	RunAndCompare(
+		kProgPc, prog,
+		[&]() {
+			cpuRegs.CP0.n.Config = kConfigBase | (die ? kConfigDie : 0u);
+			cpuRegs.nextEventCycle = std::min(distance, period);
+		},
+		[&]() {
+			memWrite32(kSpinData + 0, 1);
+			memWrite32(kSpinData + 4, 2);
+			memWrite32(kSpinData + 8, 0);
+			if (extra)
+				extra();
+			SpinEventHook::fired = false;
+			SpinEventHook::calls = 0;
+			SpinEventHook::log = &run.events[pass++];
+		},
+		{}, 1u << 18);
+	run.skips = NoJITImprovements::GetSpinSkipCountForTest() - skips_before;
+
+	for (u32 p = 1; p < 3; ++p)
+	{
+		const std::vector<EeSnapshot>& got = run.events[p];
+		const std::vector<EeSnapshot>& want = run.events[0];
+		EXPECT_EQ(got.size(), want.size()) << label << " N=" << distance << ": event test count, pass " << p;
+		for (size_t i = 0; i < std::min(got.size(), want.size()); ++i)
+		{
+			const auto diffs = DiffEe(got[i], want[i]);
+			EXPECT_TRUE(diffs.empty()) << label << " N=" << distance << ": pass " << p << " event " << i << ": "
+									   << (diffs.empty() ? "" : diffs[0]);
+			EXPECT_EQ(got[i].regs.cycle, want[i].regs.cycle) << label << " N=" << distance << ": pass " << p
+															   << " event " << i;
+			if (!diffs.empty() || got[i].regs.cycle != want[i].regs.cycle)
+				break;
+		}
+	}
+	return run;
+}
+
+// GTA SA's frame wait (0x0034dee8): two loads and a BNEL, a load and a BEQ, a BNE back. A is word 2.
+std::vector<u32> SpinProgram()
+{
+	return {
+		LUI(reg::gp, kSpinData >> 16),      // 0
+		ADDIU(reg::s0, reg::zero, 0),       // 1
+		LW(reg::v1, 0, reg::gp),            // 2: A
+		OR(reg::s0, reg::zero, reg::zero),  // 3
+		LW(reg::v0, 4, reg::gp),            // 4
+		BNEL(reg::v1, reg::v0, Off(5, 10)), // 5
+		ADDIU(reg::s0, reg::zero, 1),       // 6
+		MFC0(reg::t7, kCp0Count),           // 7: the words are equal
+		JR(reg::ra),                        // 8
+		NOP,                                // 9
+		LW(reg::v0, 8, reg::gp),            // 10: B
+		BEQ(reg::v0, reg::zero, Off(11, 14)), // 11
+		OR(reg::a0, reg::s0, reg::zero),    // 12
+		NOP,                                // 13
+		BNE(reg::s0, reg::zero, Off(14, 2)), // 14: C
+		LUI(reg::s0, 1),                    // 15
+		JR(reg::ra),                        // 16
+		NOP,                                // 17
+	};
+}
+
+// The same spin with `extra` more blocks between B and C, each a forward BEQ over one word (a BEQ to the word after
+// its delay slot would be MAY_WAITLOOP), so the lap has one back edge.
+std::vector<u32> LongerSpinProgram(u32 extra)
+{
+	std::vector<u32> prog = SpinProgram();
+	prog.resize(14);
+	prog[11] = BEQ(reg::v0, reg::zero, Off(11, 14));
+	for (u32 k = 0; k < extra; ++k)
+	{
+		const u32 at = 14 + 3 * k;
+		prog.insert(prog.end(), {BEQ(reg::zero, reg::zero, Off(at, at + 3)), OR(reg::a1 + k, reg::a0, reg::zero), NOP});
+	}
+	const u32 c = static_cast<u32>(prog.size());
+	prog.insert(prog.end(), {BNE(reg::s0, reg::zero, Off(c, 2)), LUI(reg::s0, 1), JR(reg::ra), NOP});
+	return prog;
+}
+
+void ExpectNoSkip(const char* label, const std::vector<u32>& prog, const std::function<void()>& extra = {})
+{
+	for (const bool die : {true, false})
+	{
+		const SpinRun run = RunSpin(label, prog, 4096, 1u << 30, die, extra);
+		EXPECT_EQ(run.skips, 0u) << label << ": skipped laps";
+		EXPECT_FALSE(run.events[0].empty()) << label;
+	}
+}
+} // namespace
+
+// A lap that only reads RAM and lands where it started repeats until an event: the tape may skip whole laps up
+// to the last one before the event, and must reach every event test in the same state as the step interpreter.
+TEST(EeInterpBlockCache, SpinLoopFastForwardMatchesTheTapeAtEveryEvent)
+{
+	const ScopedInterpCacheEnv env;
+	const std::vector<u32> prog = SpinProgram();
+	std::vector<u64> distances;
+	for (u64 n = 1; n <= 64; ++n)
+		distances.push_back(n);
+	for (const u64 n : {97u, 128u, 255u, 1000u, 4096u, 20011u})
+		distances.push_back(n);
+
+	u64 skips = 0;
+	for (const bool die : {true, false})
+	{
+		for (const u64 period : {u64{1} << 30, u64{37}})
+		{
+			for (const u64 n : distances)
+				skips += RunSpin("spin", prog, n, period, die).skips;
+		}
+		EXPECT_GT(RunSpin("spin long", prog, 20011, u64{1} << 30, die).skips, 0u) << "die " << die;
+	}
+	EXPECT_GT(skips, 0u);
+
+	// Four blocks still make a lap.
+	EXPECT_GT(RunSpin("four blocks", LongerSpinProgram(1), 20011, u64{1} << 30, true).skips, 0u);
+
+	// After an event at the back edge that is due again at once, the next event test is A's not-taken BEQ, inside
+	// the spin. It tests the cycle the last taken exit already tested, so it can only fire as the first test after
+	// the tape starts again, before any lap is seen: no skip can span it, and every event must still match.
+	{
+		const std::vector<u32> beq = {
+			LUI(reg::gp, kSpinData >> 16),        // 0
+			LW(reg::v1, 0, reg::gp),              // 1: A
+			LW(reg::v0, 4, reg::gp),              // 2
+			BEQ(reg::v1, reg::v0, Off(3, 9)),     // 3: not taken while the words differ
+			NOP,                                  // 4
+			LW(reg::t4, 8, reg::gp),              // 5: B
+			BEQ(reg::t4, reg::zero, Off(6, 1)),   // 6
+			NOP,                                  // 7
+			NOP,                                  // 8
+			MFC0(reg::t7, kCp0Count),             // 9
+			JR(reg::ra),                          // 10
+			NOP,                                  // 11
+		};
+		SpinEventHook::rearm_now = true;
+		const SpinRun run = RunSpin("beq event", beq, 20011, 211, true);
+		SpinEventHook::rearm_now = false;
+		const u32 beq_pc = kProgPc + 4 * 4;
+		const size_t at_beq = std::count_if(run.events[0].begin(), run.events[0].end(),
+			[&](const EeSnapshot& s) { return s.regs.pc == beq_pc; });
+		EXPECT_GT(at_beq, 0u) << "no event test fired at the not-taken BEQ";
+	}
+}
+
+TEST(EeInterpBlockCache, SpinLoopFastForwardRefusesWhatCanEndTheLap)
+{
+	const ScopedInterpCacheEnv env;
+	const std::vector<u32> base = SpinProgram();
+
+	std::vector<u32> store = base;
+	store[12] = SW(reg::s0, 12, reg::gp);
+	ExpectNoSkip("a store in the lap", store);
+
+	// A DMAC register (0x1000E000) and a stopped timer's mode (0x10000010) read the same every lap.
+	std::vector<u32> mmio = base;
+	mmio[1] = LUI(reg::t2, 0x1001);
+	mmio[12] = LW(reg::t3, -0x2000, reg::t2);
+	ExpectNoSkip("a load from 0x1000E000", mmio);
+	std::vector<u32> timer = base;
+	timer[1] = LUI(reg::t2, 0x1000);
+	timer[12] = LW(reg::t3, 0x10, reg::t2);
+	ExpectNoSkip("a load from 0x10000010", timer);
+
+	std::vector<u32> written_base = base;
+	written_base[3] = ADDIU(reg::t3, reg::gp, 0);
+	written_base[4] = LW(reg::v0, 4, reg::t3);
+	ExpectNoSkip("a load whose base the lap writes", written_base);
+
+	// The BIOS idle loop's head makes the back edge's block MAY_WAITLOOP, which intCheckWaitLoop owns.
+	{
+		constexpr u32 kHead = 0x81fc0u;
+		ExpectNoSkip("a MAY_WAITLOOP block", {J(kHead - 8), NOP}, [&]() { LoadWords(kHead - 8, base); });
+	}
+
+	ExpectNoSkip("a lap of five blocks", LongerSpinProgram(2));
+
+	{
+		const IopThreadMode saved = IopThread::s_mode;
+		IopThread::s_mode = IopThreadMode::Threaded;
+		ExpectNoSkip("IOP thread mode Threaded", base);
+		IopThread::s_mode = saved;
+	}
 }

@@ -65,6 +65,7 @@ namespace NoJITImprovements
 		static u64 s_tape_run_ops = 0;
 		static u64 s_tape_fpu_ops = 0;
 		static u64 s_block_builds = 0;
+		static u64 s_spin_skips = 0;
 #define EE_TAPE_NOTE_CHAIN() \
 	do \
 	{ \
@@ -2893,6 +2894,11 @@ namespace NoJITImprovements
 	u64 GetBlockBuildCountForTest()
 	{
 		return s_block_builds;
+	}
+
+	u64 GetSpinSkipCountForTest()
+	{
+		return s_spin_skips;
 	}
 #endif
 }
