@@ -3612,7 +3612,8 @@ namespace
 constexpr u32 kSpinData = kScratch;
 
 // An event test that logs the whole EE state, and at fire_at writes the word that ends the spin. Until then it
-// comes back every `period` cycles; `rearm_now` makes every third call due again at once.
+// comes back every `period` cycles, the first `short_calls` calls after `short_period`; `rearm_now` makes every
+// third call due again at once.
 struct SpinEventHook
 {
 	static inline std::vector<EeSnapshot>* log = nullptr;
@@ -3620,6 +3621,8 @@ struct SpinEventHook
 	static inline u64 period = 0;
 	static inline bool fired = false;
 	static inline bool rearm_now = false;
+	static inline u32 short_calls = 0;
+	static inline u64 short_period = 0;
 	static inline u32 calls = 0;
 
 	CpuEventTestFn saved = g_intEventTestShared;
@@ -3637,7 +3640,9 @@ struct SpinEventHook
 		u64 next = cpuRegs.cycle + period;
 		if (!fired && next > fire_at)
 			next = fire_at;
-		if (rearm_now && (++calls % 3) == 0)
+		if (++calls <= short_calls)
+			next = cpuRegs.cycle + short_period;
+		if (rearm_now && (calls % 3) == 0)
 			next = cpuRegs.cycle;
 		cpuRegs.nextEventCycle = next;
 	}
@@ -3804,6 +3809,26 @@ TEST(EeInterpBlockCache, SpinLoopFastForwardMatchesTheTapeAtEveryEvent)
 			[&](const EeSnapshot& s) { return s.regs.pc == beq_pc; });
 		EXPECT_GT(at_beq, 0u) << "no event test fired at the not-taken BEQ";
 	}
+}
+
+// GTA SA's wait is often entered from the dispatcher in the middle of its lap, after an event at one of its first
+// exits. A lap that starts inside the tape run proves nothing either way, so it must not count against the loop:
+// with twenty events one period apart, some period lands each one on the same exit inside the lap, and the long
+// wait after them must still skip.
+TEST(EeInterpBlockCache, SpinLoopFastForwardSurvivesTapeEntriesInsideTheLap)
+{
+	const ScopedInterpCacheEnv env;
+	std::vector<u64> skips;
+	SpinEventHook::short_calls = 20;
+	for (u64 period = 4; period <= 24; ++period)
+	{
+		SpinEventHook::short_period = period;
+		skips.push_back(RunSpin("entries inside the lap", SpinProgram(), 20011, u64{1} << 30, true,
+			[]() { cpuRegs.nextEventCycle = 40; }).skips);
+	}
+	SpinEventHook::short_calls = 0;
+	for (size_t i = 0; i < skips.size(); ++i)
+		EXPECT_GT(skips[i], 0u) << "events " << (4 + i) << " cycles apart turned the skip off";
 }
 
 TEST(EeInterpBlockCache, SpinLoopFastForwardRefusesWhatCanEndTheLap)
