@@ -1013,6 +1013,34 @@ TEST(EeInterpBlockCache, CollidingBlocksRebuildWithoutGrowingThePool)
 	EXPECT_EQ(res.cached_warm.regs.GPR.n.v0.UL[0], 1u);
 }
 
+TEST(EeInterpBlockCache, TwoBlocksSharingASlotAlternateWithoutRebuilding)
+{
+	const ScopedInterpCacheEnv env;
+	constexpr u32 kOther = kProgPc ^ 0x100010u; // identical ((pc >> 2) ^ (pc >> 18)) & 0xFFFF
+	const std::vector<u32> prog = {ADDIU(reg::v0, reg::v0, 1), JR(reg::ra), NOP};
+	const std::vector<u32> other = {ADDIU(reg::v0, reg::v0, 2), JR(reg::ra), NOP};
+	LoadWords(kProgPc, prog);
+	LoadWords(kOther, other);
+	intCpu.Reset();
+
+	ASSERT_NE(NoJITImprovements::LookupOrBuildEEBlock(kProgPc), nullptr);
+	ASSERT_NE(NoJITImprovements::LookupOrBuildEEBlock(kOther), nullptr);
+	const u64 builds = NoJITImprovements::GetBlockBuildCountForTest();
+	for (int i = 0; i < 4; ++i)
+	{
+		const auto* const a = NoJITImprovements::LookupOrBuildEEBlock(kProgPc);
+		const auto* const b = NoJITImprovements::LookupOrBuildEEBlock(kOther);
+		ASSERT_NE(a, nullptr);
+		ASSERT_NE(b, nullptr);
+		EXPECT_EQ(a->start_pc, kProgPc);
+		EXPECT_EQ(b->start_pc, kOther);
+	}
+	EXPECT_EQ(NoJITImprovements::GetBlockBuildCountForTest(), builds) << "the two blocks evicted each other";
+
+	const RunResult res = RunAndCompare(kProgPc, prog);
+	EXPECT_EQ(res.cached_warm.regs.GPR.n.v0.UL[0], 1u);
+}
+
 TEST(EeInterpBlockCache, VtlbFastpathRespectsCacheEmulation)
 {
 	const ScopedInterpCacheEnv env;
