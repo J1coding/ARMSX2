@@ -91,7 +91,7 @@ namespace NoJITImprovements
 		u32 taken_pc = 0;
 		u32 fallthrough_pc = 0;
 		u32 gpr_writes = 0;
-		u32 link_epoch = 0; // the link epoch in which taken_link last passed IsChainable
+		u32 link_pad = 0;
 	};
 	static_assert(sizeof(EEBlockHeader) == 64);
 
@@ -104,7 +104,6 @@ namespace NoJITImprovements
 		EEBlockHeader* blockTable = nullptr;
 		const u32* pageGen = nullptr;
 		u32* lastBranchToPtr = nullptr;
-		const u32* linkEpoch = nullptr; // the live link epoch, or a value no block carries when chaining is off
 		u32 cacheGen = 0;
 		u32 eighths = 0;
 		u32 branchTarget = 0;
@@ -192,8 +191,6 @@ namespace NoJITImprovements
 	bool IsCacheEnabledForTest();
 	u64 GetTapeSpecializedOpCountForTest();
 	u64 GetTapeChainCountForTest();
-	// Taken exits that checked their link in full instead of trusting it.
-	u64 GetTakenLinkCheckCountForTest();
 	u64 GetTapeFusedOpCountForTest();
 	u64 GetTapeMmiOpCountForTest();
 	u64 GetTapeCop2MacroOpCountForTest();

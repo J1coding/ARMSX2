@@ -55,22 +55,8 @@ namespace NoJITImprovements
 		static std::array<EEBlockHeader, BLOCK_CACHE_SIZE> s_ee_blocks{};
 		static std::array<u32, kTrackedPageCount> s_page_gen{};
 		static u32 s_cache_gen = 1;
-		// Bumped by everything that can make a link fail IsChainable, so a taken link checked in the current epoch
-		// chains without the check. It skips ~0u, which a run that does not chain compares against.
-		static u32 s_link_epoch = 1;
-		static const u32 s_no_link_epoch = ~0u;
 		static std::array<u32, 4> s_chain_barriers{~0u, ~0u, ~0u, ~0u};
 		static u32 s_pool_cursor = 0;
-
-		static void BumpLinkEpoch()
-		{
-			if (++s_link_epoch == s_no_link_epoch) [[unlikely]]
-			{
-				for (EEBlockHeader& hdr : s_ee_blocks)
-					hdr.link_epoch = 0;
-				s_link_epoch = 1;
-			}
-		}
 
 #ifdef PCSX2_RECOMPILER_TESTS
 		static u64 s_tape_specialized_ops = 0;
@@ -84,17 +70,14 @@ namespace NoJITImprovements
 		static u64 s_built_words = 0;
 		static u64 s_build_classifies = 0;
 		static u64 s_spin_skips = 0;
-		static u64 s_taken_link_checks = 0;
 #define EE_TAPE_NOTE_CHAIN() \
 	do \
 	{ \
 		++ctx->chainedBlocks; \
 		++s_tape_chain_count; \
 	} while (0)
-#define EE_TAPE_NOTE_LINK_CHECK() (++s_taken_link_checks)
 #else
 #define EE_TAPE_NOTE_CHAIN() ((void)0)
-#define EE_TAPE_NOTE_LINK_CHECK() ((void)0)
 #endif
 
 #if EE_TAPE_DIRECT_THREADED
@@ -150,22 +133,13 @@ namespace NoJITImprovements
 #define EE_CHAIN_TAKEN(blk, tar) \
 	do \
 	{ \
-		if ((blk)->taken_pc == (tar)) [[likely]] \
-		{ \
-			if ((blk)->link_epoch == *ctx->linkEpoch && TestHooksAllowChain((tar), ctx)) [[likely]] \
-				EE_CHAIN_TO((blk)->taken_link); \
-			if ((EE_TAPE_NOTE_LINK_CHECK(), IsChainable((blk)->taken_link, (tar), ctx))) \
-			{ \
-				StampTakenLink((blk), ctx); \
-				EE_CHAIN_TO((blk)->taken_link); \
-			} \
-		} \
+		if ((blk)->taken_pc == (tar) && IsChainable((blk)->taken_link, (tar), ctx)) [[likely]] \
+			EE_CHAIN_TO((blk)->taken_link); \
 		EEBlockHeader* const _cand = &ctx->blockTable[GetCacheIndex(tar)]; \
 		if (IsChainable(_cand, (tar), ctx)) [[likely]] \
 		{ \
 			(blk)->taken_link = _cand; \
 			(blk)->taken_pc = (tar); \
-			StampTakenLink((blk), ctx); \
 			EE_CHAIN_TO(_cand); \
 		} \
 		cpuRegs.pc = (tar); \
@@ -176,15 +150,6 @@ namespace NoJITImprovements
 		static __fi u32 GetCacheIndex(u32 pc)
 		{
 			return ((pc >> 2) ^ (pc >> 18)) & (BLOCK_CACHE_SIZE - 1);
-		}
-
-		static __fi bool TestHooksAllowChain([[maybe_unused]] u32 pc, [[maybe_unused]] const EeExecCtx* ctx)
-		{
-#ifdef PCSX2_RECOMPILER_TESTS
-			return pc != ctx->parkPc && ctx->chainedBlocks < ctx->chainBudget;
-#else
-			return true;
-#endif
 		}
 
 		static __fi bool IsChainable(const EEBlockHeader* next, u32 expected_pc, const EeExecCtx* ctx)
@@ -199,14 +164,11 @@ namespace NoJITImprovements
 				return false;
 			if ((next->flags & (BLOCK_FLAG_ENDS_ISSUE_PATH | BLOCK_FLAG_NO_CHAIN_IN)) != BLOCK_FLAG_ENDS_ISSUE_PATH)
 				return false;
-			return TestHooksAllowChain(expected_pc, ctx);
-		}
-
-		// Not after a reset inside the run: a later run must not trust a link checked against the old generation.
-		static __fi void StampTakenLink(EEBlockHeader* blk, const EeExecCtx* ctx)
-		{
-			if (ctx->cacheGen == s_cache_gen)
-				blk->link_epoch = s_link_epoch;
+#ifdef PCSX2_RECOMPILER_TESTS
+			if (expected_pc == ctx->parkPc || ctx->chainedBlocks >= ctx->chainBudget)
+				return false;
+#endif
+			return true;
 		}
 
 		static __fi void SyncFaultState(const EeExecCtx* ctx, const EeTapeOp* op)
@@ -2114,15 +2076,12 @@ namespace NoJITImprovements
 
 				ctx->lastBranchTo = tar;
 				cpuRegs.branch = 0;
-				// Locals, since the cpuBlockCycles store may alias cpuRegs and would force both to be loaded again.
-				const u64 next_event = cpuRegs.nextEventCycle;
 				const u32 bc = *ctx->cpuBlockCycles + static_cast<u32>(blk->taken_total) * ctx->eighths;
 				const u32 sc = bc >> 3;
-				const u64 cycle = cpuRegs.cycle + ((sc < 1u) ? 1u : sc);
-				cpuRegs.cycle = cycle;
+				cpuRegs.cycle += (sc < 1u) ? 1u : sc;
 				*ctx->cpuBlockCycles = bc & 7u;
 
-				if (static_cast<s64>(cycle - next_event) >= 0) [[unlikely]]
+				if (static_cast<s64>(cpuRegs.cycle - cpuRegs.nextEventCycle) >= 0) [[unlikely]]
 					EE_TAIL(Slow_TakenEventExit);
 
 				if constexpr (kSpin)
@@ -2651,7 +2610,6 @@ namespace NoJITImprovements
 
 		static bool BuildBlock(EEBlockHeader& hdr, u32 pc)
 		{
-			BumpLinkEpoch();
 			if ((pc & 3u) != 0 || !eeMem)
 				return false;
 
@@ -2994,7 +2952,6 @@ namespace NoJITImprovements
 		ctx.blockTable = s_ee_blocks.data();
 		ctx.pageGen = s_page_gen.data();
 		ctx.lastBranchToPtr = last_branch_to;
-		ctx.linkEpoch = chain ? &s_link_epoch : &s_no_link_epoch;
 		// Built blocks have generation 1 or more and unbuilt ones never chain, so 0 turns chaining off.
 		ctx.cacheGen = chain ? s_cache_gen : 0u;
 		ctx.eighths = eighths;
@@ -3036,14 +2993,12 @@ namespace NoJITImprovements
 			std::memset(s_ee_blocks.data(), 0, sizeof(s_ee_blocks));
 			s_cache_gen = 1;
 		}
-		BumpLinkEpoch();
 		s_pool_cursor = 0;
 		std::memset(g_ee_code_page_bits, 0, sizeof(g_ee_code_page_bits));
 		g_active_block_invalidated = true;
 #ifdef PCSX2_RECOMPILER_TESTS
 		s_tape_specialized_ops = 0;
 		s_tape_chain_count = 0;
-		s_taken_link_checks = 0;
 		s_tape_fused_ops = 0;
 		s_tape_mmi_ops = 0;
 		s_tape_cop2_ops = 0;
@@ -3054,7 +3009,6 @@ namespace NoJITImprovements
 
 	void SetChainBarrierPcs(const std::array<u32, 4>& pcs)
 	{
-		BumpLinkEpoch();
 		for (const u32 pc : s_chain_barriers)
 		{
 			EEBlockHeader& hdr = s_ee_blocks[GetCacheIndex(pc)];
@@ -3072,7 +3026,6 @@ namespace NoJITImprovements
 
 	__noinline void OnCodePageWritten(u32 phys_page)
 	{
-		BumpLinkEpoch();
 		if (++s_page_gen[phys_page] == 0) [[unlikely]]
 		{
 			ResetEEBlockCache();
@@ -3148,7 +3101,6 @@ namespace NoJITImprovements
 			if (clear_start < block_end && block_start < clear_end)
 			{
 				hdr.cache_gen = 0;
-				BumpLinkEpoch();
 				if (hdr.phys_page == g_active_block_phys_page && g_active_block_phys_page != kNoActiveBlock)
 					g_active_block_invalidated = true;
 			}
@@ -3169,11 +3121,6 @@ namespace NoJITImprovements
 	u64 GetTapeChainCountForTest()
 	{
 		return s_tape_chain_count;
-	}
-
-	u64 GetTakenLinkCheckCountForTest()
-	{
-		return s_taken_link_checks;
 	}
 
 	u64 GetTapeFusedOpCountForTest()
