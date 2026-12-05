@@ -979,6 +979,18 @@ TEST(EeInterpBlockCache, DataStoreOnACodePageKeepsTheBlock)
 	EXPECT_EQ(NoJITImprovements::g_ee_pool_code[rebuilt->pool_offset], patched[0]);
 	const RunResult res = RunAndCompare(kProgPc, patched);
 	EXPECT_EQ(res.cached_warm.regs.GPR.n.v0.UL[0], 5u);
+
+	// A store from the tape beside the block's own words keeps the tape running, so the block still chains on.
+	const std::vector<u32> storing = {
+		LUI(reg::t0, kProgPc >> 16),
+		SW(reg::v0, 0x0F00, reg::t0),
+		ADDIU(reg::v0, reg::v0, 1),
+		BEQ(reg::zero, reg::zero, Off(3, 0x400)),
+		NOP,
+	};
+	LoadWords(kProgPc + 0x1000, {ADDIU(reg::v0, reg::v0, 2), JR(reg::ra), NOP});
+	RunAndCompare(kProgPc, storing, [] { cpuRegs.nextEventCycle = 0x10000000; });
+	EXPECT_EQ(NoJITImprovements::GetTapeChainCountForTest(), 1u) << "the store stopped the tape";
 }
 
 TEST(EeInterpBlockCache, VtlbFastpathRespectsCacheEmulation)
