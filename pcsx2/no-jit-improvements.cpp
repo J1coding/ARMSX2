@@ -53,8 +53,6 @@ namespace NoJITImprovements
 		static constexpr u32 kMaxBlockPoolSlots = BLOCK_INSTRUCTION_CAPACITY + 2;
 
 		static std::array<EEBlockHeader, BLOCK_CACHE_SIZE> s_ee_blocks{};
-		// One bit per set: the way LookupOrBuildEEBlock returned last, so a miss replaces the other one.
-		static std::array<u64, BLOCK_CACHE_SIZE / 2 / 64> s_set_last_way{};
 		static std::array<u32, kTrackedPageCount> s_page_gen{};
 		static u32 s_cache_gen = 1;
 		static std::array<u32, 4> s_chain_barriers{~0u, ~0u, ~0u, ~0u};
@@ -137,7 +135,8 @@ namespace NoJITImprovements
 	{ \
 		if ((blk)->taken_pc == (tar) && IsChainable((blk)->taken_link, (tar), ctx)) [[likely]] \
 			EE_CHAIN_TO((blk)->taken_link); \
-		if (EEBlockHeader* const _cand = FindChainable(ctx->blockTable, (tar), ctx)) [[likely]] \
+		EEBlockHeader* const _cand = &ctx->blockTable[GetCacheIndex(tar)]; \
+		if (IsChainable(_cand, (tar), ctx)) [[likely]] \
 		{ \
 			(blk)->taken_link = _cand; \
 			(blk)->taken_pc = (tar); \
@@ -148,12 +147,9 @@ namespace NoJITImprovements
 		EE_STOP(); \
 	} while (0)
 
-		// Slots 2k and 2k+1 form a set; a block sits in either. The multiplicative hash spreads code that sits at
-		// the same offset in different 256 KB regions, which a hash of a few address bits puts in one set.
-		static __fi u32 GetCacheSet(u32 pc)
+		static __fi u32 GetCacheIndex(u32 pc)
 		{
-			static_assert(BLOCK_CACHE_SIZE == (1u << 17), "the hash's top 16 bits pick one of 65536 sets");
-			return ((pc >> 2) * 0x9E3779B1u) >> 16 << 1;
+			return ((pc >> 2) ^ (pc >> 18)) & (BLOCK_CACHE_SIZE - 1);
 		}
 
 		static __fi bool IsChainable(const EEBlockHeader* next, u32 expected_pc, const EeExecCtx* ctx)
@@ -173,14 +169,6 @@ namespace NoJITImprovements
 				return false;
 #endif
 			return true;
-		}
-
-		static __fi EEBlockHeader* FindChainable(EEBlockHeader* table, u32 pc, const EeExecCtx* ctx)
-		{
-			EEBlockHeader* const set = &table[GetCacheSet(pc)];
-			if (IsChainable(&set[0], pc, ctx))
-				return &set[0];
-			return IsChainable(&set[1], pc, ctx) ? &set[1] : nullptr;
 		}
 
 		static __fi void SyncFaultState(const EeExecCtx* ctx, const EeTapeOp* op)
@@ -482,7 +470,8 @@ namespace NoJITImprovements
 			const u32 ft_pc = blk->fallthrough_pc;
 			if (IsChainable(blk->fallthrough_link, ft_pc, ctx)) [[likely]]
 				EE_CHAIN_TO(blk->fallthrough_link);
-			if (EEBlockHeader* const cand = FindChainable(ctx->blockTable, ft_pc, ctx)) [[likely]]
+			EEBlockHeader* const cand = &ctx->blockTable[GetCacheIndex(ft_pc)];
+			if (IsChainable(cand, ft_pc, ctx)) [[likely]]
 			{
 				blk->fallthrough_link = cand;
 				EE_CHAIN_TO(cand);
@@ -1838,7 +1827,8 @@ namespace NoJITImprovements
 			const u32 ft_pc = blk->fallthrough_pc;
 			if (IsChainable(blk->fallthrough_link, ft_pc, ctx)) [[likely]]
 				EE_CHAIN_TO(blk->fallthrough_link);
-			if (EEBlockHeader* const cand = FindChainable(ctx->blockTable, ft_pc, ctx)) [[likely]]
+			EEBlockHeader* const cand = &ctx->blockTable[GetCacheIndex(ft_pc)];
+			if (IsChainable(cand, ft_pc, ctx)) [[likely]]
 			{
 				blk->fallthrough_link = cand;
 				EE_CHAIN_TO(cand);
@@ -1956,7 +1946,8 @@ namespace NoJITImprovements
 		{
 			if (IsChainable(link, pc, ctx))
 				return link;
-			return FindChainable(ctx->blockTable, pc, ctx);
+			EEBlockHeader* const cand = &ctx->blockTable[GetCacheIndex(pc)];
+			return IsChainable(cand, pc, ctx) ? cand : nullptr;
 		}
 
 		constexpr u32 kSpinMaxBlocks = 4;
@@ -2105,7 +2096,8 @@ namespace NoJITImprovements
 			const u32 ft_pc = blk->fallthrough_pc;
 			if (IsChainable(blk->fallthrough_link, ft_pc, ctx)) [[likely]]
 				EE_CHAIN_TO(blk->fallthrough_link);
-			if (EEBlockHeader* const cand = FindChainable(ctx->blockTable, ft_pc, ctx)) [[likely]]
+			EEBlockHeader* const cand = &ctx->blockTable[GetCacheIndex(ft_pc)];
+			if (IsChainable(cand, ft_pc, ctx)) [[likely]]
 			{
 				blk->fallthrough_link = cand;
 				EE_CHAIN_TO(cand);
@@ -2646,11 +2638,6 @@ namespace NoJITImprovements
 			if (s_pool_cursor + kMaxBlockPoolSlots > POOL_CAPACITY) [[unlikely]]
 				ResetEEBlockCache();
 
-			// The block is built at the cursor, then moved into the region of the block it replaces if it fits there.
-			// Builds run only between blocks, so no tape is inside that region; a deferred block could still replay it.
-			const bool reuse = hdr.cache_gen == s_cache_gen && g_deferred.block == nullptr;
-			const u32 old_offset = hdr.pool_offset;
-			const u32 old_slots = hdr.pool_slots;
 			const u32 pool_offset = s_pool_cursor;
 			u32* const dst_code = &g_ee_pool_code[pool_offset];
 			EEInterpretFn* const dst_fn = &g_ee_pool_fn[pool_offset];
@@ -2823,6 +2810,7 @@ namespace NoJITImprovements
 			}
 
 			const u32 pool_used = std::max(count + has_cached_delay, tape_len);
+			s_pool_cursor = pool_offset + pool_used;
 			const u32 fallthrough_pc = pc + ((count + has_cached_delay) << 2);
 			if (has_cached_delay != 0 &&
 				(phys_page == kRomPageSentinel || taken_pc == 0 || taken_pc == 0x81fc0u ||
@@ -2846,23 +2834,9 @@ namespace NoJITImprovements
 					dst_tape[t].fn = Op_Term_BranchExit<true>;
 			}
 
-			if (reuse && pool_used <= old_slots)
-			{
-				std::memcpy(&g_ee_pool_code[old_offset], dst_code, pool_used * sizeof(u32));
-				std::memcpy(&g_ee_pool_fn[old_offset], dst_fn, pool_used * sizeof(EEInterpretFn));
-				std::memcpy(&g_ee_pool_prefix[old_offset], &g_ee_pool_prefix[pool_offset], pool_used * sizeof(u16));
-				std::memcpy(&g_ee_pool_tape[old_offset], dst_tape, pool_used * sizeof(EeTapeOp));
-				hdr.pool_offset = old_offset;
-				hdr.pool_slots = static_cast<u8>(old_slots);
-			}
-			else
-			{
-				s_pool_cursor = pool_offset + pool_used;
-				hdr.pool_offset = pool_offset;
-				hdr.pool_slots = static_cast<u8>(pool_used);
-			}
 			hdr.start_pc = pc;
 			hdr.phys_page = phys_page;
+			hdr.pool_offset = pool_offset;
 			hdr.body_cycles = static_cast<u16>(total_cycles);
 			hdr.end_none_total =
 				static_cast<u16>(total_cycles + R5900::Issue::EndCost(sim, R5900::Issue::Exit::None));
@@ -2943,24 +2917,7 @@ namespace NoJITImprovements
 		if (!IsCacheEnabled())
 			return nullptr;
 
-		const u32 set = GetCacheSet(pc);
-		EEBlockHeader* const ways = &s_ee_blocks[set];
-		u64& last_way = s_set_last_way[set >> 7];
-		const u64 set_bit = 1ull << ((set >> 1) & 63);
-		u32 way;
-		if (ways[0].start_pc == pc && ways[0].cache_gen == s_cache_gen)
-			way = 0;
-		else if (ways[1].start_pc == pc && ways[1].cache_gen == s_cache_gen)
-			way = 1;
-		else if (ways[0].cache_gen != s_cache_gen) // a miss fills an empty or stale way, else the one not used last
-			way = 0;
-		else if (ways[1].cache_gen != s_cache_gen)
-			way = 1;
-		else
-			way = (last_way & set_bit) ? 0 : 1;
-		last_way = way ? (last_way | set_bit) : (last_way & ~set_bit);
-
-		EEBlockHeader& hdr = ways[way];
+		EEBlockHeader& hdr = s_ee_blocks[GetCacheIndex(pc)];
 		if (hdr.cache_gen == s_cache_gen && hdr.start_pc == pc &&
 			(hdr.phys_page == kRomPageSentinel || hdr.page_gen == s_page_gen[hdr.phys_page] || RevalidateBlock(hdr, pc))) [[likely]]
 		{
@@ -3054,22 +3011,16 @@ namespace NoJITImprovements
 	{
 		for (const u32 pc : s_chain_barriers)
 		{
-			for (u32 way = 0; way < 2; ++way)
-			{
-				EEBlockHeader& hdr = s_ee_blocks[GetCacheSet(pc) + way];
-				if (hdr.start_pc == pc)
-					hdr.flags &= ~BLOCK_FLAG_NO_CHAIN_IN;
-			}
+			EEBlockHeader& hdr = s_ee_blocks[GetCacheIndex(pc)];
+			if (hdr.start_pc == pc)
+				hdr.flags &= ~BLOCK_FLAG_NO_CHAIN_IN;
 		}
 		s_chain_barriers = pcs;
 		for (const u32 pc : pcs)
 		{
-			for (u32 way = 0; way < 2; ++way)
-			{
-				EEBlockHeader& hdr = s_ee_blocks[GetCacheSet(pc) + way];
-				if (hdr.start_pc == pc)
-					hdr.flags |= BLOCK_FLAG_NO_CHAIN_IN;
-			}
+			EEBlockHeader& hdr = s_ee_blocks[GetCacheIndex(pc)];
+			if (hdr.start_pc == pc)
+				hdr.flags |= BLOCK_FLAG_NO_CHAIN_IN;
 		}
 	}
 
@@ -3138,23 +3089,20 @@ namespace NoJITImprovements
 		for (u64 candidate_pc = candidate_start & ~static_cast<u64>(3);
 			 candidate_pc < clear_end; candidate_pc += sizeof(u32))
 		{
-			for (u32 way = 0; way < 2; ++way)
-			{
-				EEBlockHeader& hdr = s_ee_blocks[GetCacheSet(static_cast<u32>(candidate_pc)) + way];
-				if (hdr.cache_gen != s_cache_gen)
-					continue;
+			EEBlockHeader& hdr = s_ee_blocks[GetCacheIndex(static_cast<u32>(candidate_pc))];
+			if (hdr.cache_gen != s_cache_gen)
+				continue;
 
-				const u64 word_count =
-					static_cast<u64>(hdr.instruction_count) +
-					((hdr.flags & BLOCK_FLAG_HAS_CACHED_DELAY) ? 1u : 0u);
-				const u64 block_start = hdr.start_pc;
-				const u64 block_end = block_start + (word_count * sizeof(u32));
-				if (clear_start < block_end && block_start < clear_end)
-				{
-					hdr.cache_gen = 0;
-					if (hdr.phys_page == g_active_block_phys_page && g_active_block_phys_page != kNoActiveBlock)
-						g_active_block_invalidated = true;
-				}
+			const u64 word_count =
+				static_cast<u64>(hdr.instruction_count) +
+				((hdr.flags & BLOCK_FLAG_HAS_CACHED_DELAY) ? 1u : 0u);
+			const u64 block_start = hdr.start_pc;
+			const u64 block_end = block_start + (word_count * sizeof(u32));
+			if (clear_start < block_end && block_start < clear_end)
+			{
+				hdr.cache_gen = 0;
+				if (hdr.phys_page == g_active_block_phys_page && g_active_block_phys_page != kNoActiveBlock)
+					g_active_block_invalidated = true;
 			}
 		}
 	}
@@ -3203,16 +3151,6 @@ namespace NoJITImprovements
 	u64 GetBlockBuildCountForTest()
 	{
 		return s_block_builds;
-	}
-
-	u32 GetPoolCursorForTest()
-	{
-		return s_pool_cursor;
-	}
-
-	u32 GetCacheSetForTest(u32 pc)
-	{
-		return GetCacheSet(pc);
 	}
 
 	u64 GetBuiltWordCountForTest()

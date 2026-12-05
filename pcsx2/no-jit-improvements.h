@@ -27,7 +27,7 @@ namespace vtlb_private
 namespace NoJITImprovements
 {
 	static constexpr u32 BLOCK_INSTRUCTION_CAPACITY = 192;
-	static constexpr u32 BLOCK_CACHE_SIZE = 131072;
+	static constexpr u32 BLOCK_CACHE_SIZE = 65536;
 	static constexpr u32 POOL_CAPACITY = 524288;
 	static constexpr u32 kTrackedRamBytes = Ps2MemSize::TotalRam + Ps2MemSize::Scratch;
 	static constexpr u32 kTrackedPageCount = kTrackedRamBytes >> 12;
@@ -85,7 +85,7 @@ namespace NoJITImprovements
 		u8 instruction_count = 0;
 		u8 flags = 0;
 		u8 spin_misses = 0;
-		u8 pool_slots = 0; // the pool slots its region holds
+		u8 pad = 0;
 		EEBlockHeader* taken_link = nullptr;
 		EEBlockHeader* fallthrough_link = nullptr;
 		u32 taken_pc = 0;
@@ -198,9 +198,6 @@ namespace NoJITImprovements
 	u64 GetTapeFpuOpCountForTest();
 	u64 GetBlockBuildCountForTest();
 	u64 GetSpinSkipCountForTest();
-	u32 GetPoolCursorForTest();
-	// The first of the two block table slots a block starting at pc can sit in.
-	u32 GetCacheSetForTest(u32 pc);
 	// Words of the blocks built (body and cached delay slot), and the issue model's Classify calls made building them.
 	u64 GetBuiltWordCountForTest();
 	u64 GetBuildClassifyCountForTest();
