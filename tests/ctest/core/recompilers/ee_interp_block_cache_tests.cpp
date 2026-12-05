@@ -3261,18 +3261,23 @@ TEST(EeInterpBlockCache, TapeCop2MacroOpsExact)
 	}
 	CpuIntVU0.Clear(0, static_cast<u32>(micro.size() * 8));
 
-	const std::vector<u32> kick_prog = {
+	std::vector<u32> kick_prog = {
 		LUI(reg::a0, kScratch >> 16),            // 0
 		VCALLMS(0),                              // 1
 		CFC2(reg::t6, REG_VPU_STAT),             // 2
-		BEQ(reg::zero, reg::zero, Off(3, 6)),    // 3: the VADD starts a new issue path, so it runs on the tape
+		BEQ(reg::zero, reg::zero, Off(3, 6)),    // 3: the target starts a new issue path, so it runs on the tape
 		NOP,                                     // 4
 		ADDIU(reg::s7, reg::zero, 0x77),         // 5: skipped
-		VADD_C2(0xF, 14, 9, 9),                  // 6
-		SQC2(14, reg::a0, 0xA0),                 // 7
-		JR(reg::ra),                             // 8
-		NOP,                                     // 9
 	};
+	// The adds take the EE well past VU0, so the CFC2 of the loop count reads it only after a sync.
+	kick_prog.insert(kick_prog.end(), 24, ADDIU(reg::t8, reg::t8, 1));
+	kick_prog.insert(kick_prog.end(), {
+		CFC2(reg::t7, 1),
+		VADD_C2(0xF, 14, 9, 9),
+		SQC2(14, reg::a0, 0xA0),
+		JR(reg::ra),
+		NOP,
+	});
 	const RunResult kick = RunAndCompare(kProgPc, kick_prog, {}, restore_vu0, mem_win);
 	EXPECT_EQ(kick.oracle.regs.GPR.n.t6.UL[0] & 1u, 1u) << "VU0 finished before the macro op";
 
