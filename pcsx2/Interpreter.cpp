@@ -859,6 +859,9 @@ static void intReserve()
 
 static void intReset()
 {
+	// A reset in a sync's event test would otherwise drop the cycles a deferred block still owes.
+	if (NoJITImprovements::g_deferred.block)
+		intMaterializeIssue();
 	NoJITImprovements::g_deferred = {};
 	NoJITImprovements::g_branch_handled = false;
 	R5900::Issue::Reset(s_issue);
