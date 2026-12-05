@@ -979,50 +979,6 @@ TEST(EeInterpBlockCache, DataStoreOnACodePageKeepsTheBlock)
 	EXPECT_EQ(NoJITImprovements::g_ee_pool_code[rebuilt->pool_offset], patched[0]);
 	const RunResult res = RunAndCompare(kProgPc, patched);
 	EXPECT_EQ(res.cached_warm.regs.GPR.n.v0.UL[0], 5u);
-
-	// A store from the tape beside the block's own words keeps the tape running, so the block still chains on.
-	const std::vector<u32> storing = {
-		LUI(reg::t0, kProgPc >> 16),
-		SW(reg::v0, 0x0F00, reg::t0),
-		ADDIU(reg::v0, reg::v0, 1),
-		BEQ(reg::zero, reg::zero, Off(3, 0x400)),
-		NOP,
-	};
-	LoadWords(kProgPc + 0x1000, {ADDIU(reg::v0, reg::v0, 2), JR(reg::ra), NOP});
-	RunAndCompare(kProgPc, storing, [] { cpuRegs.nextEventCycle = 0x10000000; });
-	EXPECT_EQ(NoJITImprovements::GetTapeChainCountForTest(), 1u) << "the store stopped the tape";
-
-	// Fused store pairs on a watched page step through the vtlb; beside the block's words they keep it running too.
-	const std::vector<u32> pairs = {
-		LUI(reg::t0, kProgPc >> 16),
-		SQ(reg::v0, 0x0F00, reg::t0),
-		SQ(reg::v0, 0x0F10, reg::t0),
-		SD(reg::v0, 0x0F20, reg::t0),
-		SD(reg::v0, 0x0F28, reg::t0),
-		ADDIU(reg::v0, reg::v0, 1),
-		BEQ(reg::zero, reg::zero, Off(6, 0x400)),
-		NOP,
-	};
-	RunAndCompare(kProgPc, pairs, [] { cpuRegs.nextEventCycle = 0x10000000; });
-	EXPECT_EQ(NoJITImprovements::GetTapeChainCountForTest(), 1u) << "the store pairs stopped the tape";
-
-	// The page stays watched after a store beside the words, so a later store into the block's next word still
-	// stops the tape, and the new word runs.
-	const u32 patch = ADDIU(reg::v0, reg::v0, 9);
-	const std::vector<u32> patching = {
-		LUI(reg::t0, kProgPc >> 16),
-		LUI(reg::t1, patch >> 16),
-		ORI(reg::t1, reg::t1, static_cast<u16>(patch)),
-		SQ(reg::v0, 0x0F00, reg::t0),
-		SQ(reg::v0, 0x0F10, reg::t0),
-		SW(reg::t1, 6 * 4, reg::t0),
-		ADDIU(reg::v0, reg::v0, 1),
-		JR(reg::ra),
-		NOP,
-	};
-	const RunResult patched_run = RunAndCompare(kProgPc, patching, {}, {},
-		{{kProgPc, std::vector<u8>(patching.size() * 4)}, {kProgPc + 0x0F00, std::vector<u8>(0x20)}});
-	EXPECT_EQ(patched_run.cached_warm.regs.GPR.n.v0.UL[0], patched_run.oracle.regs.GPR.n.v0.UL[0]);
 }
 
 TEST(EeInterpBlockCache, VtlbFastpathRespectsCacheEmulation)
