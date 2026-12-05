@@ -67,6 +67,7 @@ namespace R5900::Issue
 		bool jr_after_load;  // the path's JR/JALR read the register written right before it
 		bool branch_pending; // a branch was stepped and its delay slot was not
 		bool complete;       // the path ended at a delay slot; the next Step starts a new one
+		u8 branch_kind;      // what Classify found branch_code to be
 		u32 branch_pc;       // the path's branch, once stepped
 		u32 branch_code;
 	};

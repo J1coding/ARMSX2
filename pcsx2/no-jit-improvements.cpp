@@ -2668,7 +2668,7 @@ namespace NoJITImprovements
 				total_cycles += R5900::Issue::Step(sim, instruction_pc, code);
 				g_ee_pool_prefix[pool_offset + count - 1u] = static_cast<u16>(total_cycles);
 
-				last_is_branch = R5900::Issue::IsBranch(code);
+				last_is_branch = sim.branch_pending;
 				last_ends_path = R5900::Issue::EndsPath(code);
 				last_is_mtc0_config = IsMtc0Config(code);
 

@@ -585,13 +585,6 @@ namespace R5900::Issue
 			return c;
 		}
 
-		Br BranchKind(u32 code)
-		{
-			Info i;
-			Classify(code, i);
-			return i.br;
-		}
-
 		u32 FallThrough(u32 branch_pc) { return branch_pc + 8; }
 
 		u32 Target(u32 pc, u32 code)
@@ -630,9 +623,19 @@ namespace R5900::Issue
 	}
 #endif
 
+	// Decoded here, not through Classify: BuildBlock asks it of a delay slot before stepping that word.
 	bool IsBranch(u32 code)
 	{
-		return BranchKind(code) != Br::None;
+		switch (code >> 26)
+		{
+			case 0x00: return Fn(code) == 0x08 || Fn(code) == 0x09; // JR, JALR
+			case 0x01: return (Rt(code) & 0x0C) == 0; // BLTZ, BGEZ and their likely and linking forms
+			case 0x02: case 0x03: case 0x04: case 0x05: case 0x06: case 0x07:
+			case 0x14: case 0x15: case 0x16: case 0x17:
+				return true;
+			case 0x10: case 0x11: case 0x12: return Rs(code) == 8 && Rt(code) <= 3; // BC0, BC1, BC2
+			default: return false;
+		}
 	}
 
 	u32 Step(State& s, u32 pc, u32 code, u32 load_hundredths)
@@ -658,6 +661,7 @@ namespace R5900::Issue
 			s.branch_pending = true;
 			s.branch_pc = pc;
 			s.branch_code = code;
+			s.branch_kind = static_cast<u8>(inf.br);
 		}
 		s.steps++;
 		if (EndsPath(code))
@@ -773,7 +777,7 @@ namespace R5900::Issue
 	{
 		if (s.steps == 0 || s.branch_code == 0)
 			return Exit::None;
-		switch (BranchKind(s.branch_code))
+		switch (static_cast<Br>(s.branch_kind))
 		{
 			case Br::RegJump: return Exit::RegisterJump;
 			case Br::Jump:
@@ -788,7 +792,7 @@ namespace R5900::Issue
 		if (s.steps == 0 || s.branch_code == 0)
 			return Exit::None;
 		const u32 code = s.branch_code;
-		switch (BranchKind(code))
+		switch (static_cast<Br>(s.branch_kind))
 		{
 			case Br::RegJump:
 				return Exit::RegisterJump;
