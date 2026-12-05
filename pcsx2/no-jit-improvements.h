@@ -69,6 +69,8 @@ namespace NoJITImprovements
 		BLOCK_FLAG_NO_CHAIN_IN = 1u << 5,
 		// Only ALU ops, branches, jumps and loads: a lap of such blocks changes nothing but GPRs and the cycle.
 		BLOCK_FLAG_PURE = 1u << 6,
+		// The branch is the page's last word; the pool keeps its delay slot, which no page watch covers.
+		BLOCK_FLAG_EDGE_DELAY = 1u << 7,
 	};
 
 	struct alignas(64) EEBlockHeader
@@ -150,6 +152,8 @@ namespace NoJITImprovements
 	void SetChainBarrierPcs(const std::array<u32, 4>& pcs);
 	void InvalidateEEBlockCache(u32 address, u32 size_in_words);
 	void OnCodePageWritten(u32 phys_page);
+	// Whether the edge block's kept delay word is still the word at delay_pc.
+	bool EdgeDelayHolds(const EEBlockHeader& blk, u32 delay_pc);
 	void InvalidateHostRange(const void* host_ptr, u32 byte_size);
 
 	void IntMaterializeIssue();
