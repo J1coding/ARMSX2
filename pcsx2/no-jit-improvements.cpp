@@ -10,6 +10,7 @@
 #include "EeFpuModel.h"
 #include "R5900IssueModel.h"
 #include "R5900OpcodeTables.h"
+#include "VU.h"
 #include "ee_divtrace.h"
 #include "vtlb.h"
 
@@ -1704,6 +1705,18 @@ namespace NoJITImprovements
 			EE_NEXT();
 		}
 
+		// With VU0 idle, COP2_SPECIAL's _vu0FinishMicro returns at once, so the
+		// op is its table entry alone. rs picks SPECIAL2 over SPECIAL1, rd the slot.
+		static EE_RET_TYPE Op_Cop2Macro(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		{
+			if (VU0.VI[REG_VPU_STAT].UL & 1) [[unlikely]]
+				EE_TAIL(Op_Generic);
+			cpuRegs.code = op->imm;
+			(op->rs ? Int_COP2SPECIAL2PrintTable : Int_COP2SPECIAL1PrintTable)[op->rd]();
+			EE_NEXT();
+		}
+
 		EE_TAPE_COLD static EE_RET_TYPE Op_BranchGeneric(
 			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
 		{
@@ -1947,6 +1960,21 @@ namespace NoJITImprovements
 						return true;
 					}
 					break;
+				}
+				case 0x12: // COP2 macro ops; VCALLMS and VCALLMSR start VU0, so they stay generic
+				{
+					const u32 funct = code & 0x3Fu;
+					if (rs < 0x10 || funct == 0x38u || funct == 0x39u)
+						break;
+					const bool special2 = funct >= 0x3Cu;
+					out.fn = Op_Cop2Macro;
+					out.rs = special2;
+					out.rd = static_cast<u8>(special2 ? ((code & 3u) | ((code >> 4) & 0x7Cu)) : funct);
+					out.imm = code;
+#ifdef PCSX2_RECOMPILER_TESTS
+					++s_tape_cop2_ops;
+#endif
+					return true;
 				}
 				case 0x19: out.fn = rt ? Op_DADDIU : Op_NOP; out.rd = rt; out.rs = rs; out.imm = sext16; return true;
 #if defined(__aarch64__) || defined(_M_ARM64)
