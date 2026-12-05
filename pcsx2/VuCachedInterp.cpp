@@ -2456,8 +2456,9 @@ static void SyncCtxToVuRegs(VURegs* vu, const VuExecCtx& ctx, const vuaot::PipeS
 			}
 		}
 
-		const u32 slot = std::min<u32>(d, 3u);
-		const u32 prevSlot = std::min<u32>(d - 1u, 3u);
+		// ring[i] is what the op at cycle + 1 + i sees, so the entry done at cycle + d carries ring[d - 1].
+		const u32 slot = d - 1u;
+		const u32 prevSlot = (d >= 2u) ? d - 2u : 0u;
 		const u32 sPrev = exactS ? ctx.statusRing[prevSlot] : sNow;
 		const u32 sVal = exactS ? ctx.statusRing[slot] : sNow;
 		const u32 mPrev = exactM ? ctx.macRing[prevSlot] : mNow;
@@ -2465,7 +2466,7 @@ static void SyncCtxToVuRegs(VURegs* vu, const VuExecCtx& ctx, const vuaot::PipeS
 		const u32 cPrev = exactC ? ctx.clipRing[prevSlot] : cNow;
 		const u32 cVal = exactC ? ctx.clipRing[slot] : cNow;
 
-		const bool flagChanged = (d <= 3u) && ((sVal != sPrev) || (mVal != mPrev) || (cVal != cPrev));
+		const bool flagChanged = (sVal != sPrev) || (mVal != mPrev) || (cVal != cPrev);
 		if (reg0 || flagChanged)
 		{
 			fmacPipe& fp = vu->fmac[vu->fmacwritepos];
@@ -2603,21 +2604,21 @@ static bool InitCtxFromVuRegs(VuExecCtx& ctx, vuaot::PipeState& entryState, cons
 		ctx.viBackup = static_cast<u16>(vu->VIOldValue);
 	}
 
-	// Simulate FMAC pipe flushes for d = 0, 1, 2, 3 to populate exact-match flag rings
-	// and VF stall latencies.
+	// The first tape op runs at cycle + 1, so ring[d] holds the flags the scalar
+	// op at cycle + 1 + d would see: every FMAC done by then is flushed.
 	u32 s = vu->VI[REG_STATUS_FLAG].UL & 0xFFFu;
 	u32 m = vu->VI[REG_MAC_FLAG].UL & 0xFFFFu;
 	u32 c = vu->VI[REG_CLIP_FLAG].UL & 0xFFFFFFu;
 	for (u32 d = 0; d < 4; ++d)
 	{
-		const u64 target = vu->cycle + d;
+		const u64 target = vu->cycle + 1 + d;
 		for (u32 k = 0; k < vu->fmaccount; ++k)
 		{
 			const fmacPipe& fp = vu->fmac[(vu->fmacreadpos + k) & 3u];
 			const u64 done = fp.sCycle + fp.Cycle;
 			if (done > vu->cycle + 4)
 				return false;
-			if (done == target)
+			if (d == 0 ? done <= target : done == target)
 			{
 				if (fp.flagreg & (1 << REG_CLIP_FLAG))
 					c = fp.clipflag & 0xFFFFFFu;
