@@ -3998,6 +3998,52 @@ TEST(EeInterpBlockCache, CounterReadMidBlockStaysOnTheTape)
 		<< "a counter read replayed its block's prefix instead of staying on the tape";
 }
 
+namespace
+{
+// The first event test resets the CPU, as a settings change or a state load at vsync does.
+struct ResetInEventTest
+{
+	static inline u32 calls = 0;
+	CpuEventTestFn saved = g_intEventTestShared;
+	ResetInEventTest() { g_intEventTestShared = &Run; }
+	~ResetInEventTest() { g_intEventTestShared = saved; }
+	static void Run()
+	{
+		if (++calls == 1)
+			intCpu.Reset();
+	}
+};
+} // namespace
+
+TEST(EeInterpBlockCache, CpuResetInAMidBlockEventTestKeepsTheCycleCount)
+{
+	const ScopedInterpCacheEnv env;
+	std::vector<u32> prog = {
+		LUI(reg::a0, kRcnt0 >> 16),
+		ADDIU(reg::t2, reg::zero, 99),
+		ADDIU(reg::t3, reg::zero, 7),
+		DIV(reg::t2, reg::t3),
+	};
+	PushAluRun(prog, 12);
+	prog.push_back(LW(reg::t6, 0, reg::a0)); // its event test resets the CPU
+	PushAluRun(prog, 12);
+	prog.push_back(MFLO(reg::t7));
+	prog.push_back(MFC0(reg::t1, kCp0Count));
+	prog.push_back(JR(reg::ra));
+	prog.push_back(NOP);
+
+	const ResetInEventTest hook;
+	const RunResult res = RunAndCompare(
+		kProgPc, prog, [] { cpuRegs.nextEventCycle = 1u << 30; },
+		[] {
+			ResetTimer0();
+			ResetInEventTest::calls = 0;
+		});
+	EXPECT_GE(ResetInEventTest::calls, 1u) << "no event test ran";
+	EXPECT_EQ(res.cached_cold.regs.cycle, res.oracle.regs.cycle) << "cold pass";
+	EXPECT_EQ(res.cached_warm.regs.cycle, res.oracle.regs.cycle) << "warm pass";
+}
+
 TEST(EeInterpBlockCache, TwoChargesInOneBlockCycleExact)
 {
 	const ScopedInterpCacheEnv env;
