@@ -36,11 +36,19 @@ static __fi u32 intIssueEighths()
 	return 8 * (2 - ((cpuRegs.CP0.n.Config >> 18) & 0x1));
 }
 
+#ifdef PCSX2_RECOMPILER_TESTS
+static u64 s_issue_replays = 0;
+u64 intIssueReplayCountForTest() { return s_issue_replays; }
+#endif
+
 static __noinline void intMaterializeIssue()
 {
 	const NoJITImprovements::EEBlockHeader* const block = NoJITImprovements::g_deferred.block;
 	if (!block)
 		return;
+#ifdef PCSX2_RECOMPILER_TESTS
+	++s_issue_replays;
+#endif
 
 	const u32 count = NoJITImprovements::g_deferred.count;
 	const bool delay_ran = NoJITImprovements::g_deferred.delay_ran;

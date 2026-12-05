@@ -3892,3 +3892,294 @@ TEST(EeInterpBlockCache, SpinLoopFastForwardRefusesWhatCanEndTheLap)
 		IopThread::s_mode = saved;
 	}
 }
+
+
+// A sync inside a tape block (an EE counter read, or a COP2 move that runs VU0) charges the cycles of the
+// words run so far and keeps the block on the tape: no replay of its prefix through the issue model.
+namespace
+{
+constexpr u32 kRcnt0 = 0x10000000u;
+
+void ResetTimer0()
+{
+	rcntInit();
+	mem32_t v = 0;
+	rcntWrite32<0x00>(RCNT0_COUNT, v);
+	v = 0x81; // CLKS=bus/16, CUE=1
+	rcntWrite32<0x00>(RCNT0_MODE, v);
+	nextStartCounter = 0;
+	nextDeltaCounter = 0x7FFFFFFF;
+}
+
+// Runs prog through RunAndCompare and returns the replays the cached passes made.
+u64 RunCountingReplays(const char* label, u32 entry_pc, const std::vector<u32>& prog,
+	const std::function<void()>& per_pass = ResetTimer0)
+{
+	const u64 before = intIssueReplayCountForTest();
+	const RunResult res = RunAndCompare(entry_pc, prog, {}, per_pass);
+	EXPECT_EQ(res.cached_cold.regs.nextEventCycle, res.oracle.regs.nextEventCycle) << label;
+	EXPECT_EQ(res.cached_warm.regs.nextEventCycle, res.oracle.regs.nextEventCycle) << label;
+	return intIssueReplayCountForTest() - before;
+}
+
+// Body words with issue stalls between them, so every prefix total differs from the word count.
+void PushAluRun(std::vector<u32>& prog, u32 n)
+{
+	for (u32 k = 0; k < n; ++k)
+	{
+		switch (k % 4)
+		{
+			case 0: prog.push_back(ADDIU(reg::t2, reg::t2, static_cast<s16>(k + 1))); break;
+			case 1: prog.push_back(ADDU(reg::t3, reg::t3, reg::t2)); break;
+			case 2: prog.push_back(XOR(reg::t4, reg::t4, reg::t3)); break;
+			default: prog.push_back(SLL(reg::t5, reg::t4, 1)); break;
+		}
+	}
+}
+
+std::vector<u32> TwoChargesProgram()
+{
+	return {
+		MFC0(reg::t0, kCp0Count),                  // 0
+		LUI(reg::a0, kRcnt0 >> 16),                // 1
+		ADDIU(reg::t2, reg::zero, 99),             // 2
+		ADDIU(reg::t3, reg::zero, 7),              // 3
+		DIV(reg::t2, reg::t3),                     // 4
+		LW(reg::t4, 0, reg::a0),                   // 5: first charge
+		MFLO(reg::t5),                             // 6: waits for the DIV
+		ADDU(reg::t6, reg::t5, reg::t4),           // 7
+		MULT(reg::t6, reg::t3),                    // 8
+		DIV(reg::t6, reg::t3),                     // 9
+		LW(reg::t7, 0, reg::a0),                   // 10: second charge in the same block
+		MFLO(reg::s0),                             // 11
+		BNE(reg::t4, reg::zero, Off(12, 15)),      // 12
+		LW(reg::s1, 0, reg::a0),                   // 13: third charge, in the delay slot
+		ADDIU(reg::s7, reg::zero, 0x77),           // 14: skipped
+		LW(reg::s2, 0, reg::a0),                   // 15
+		ADDIU(reg::s3, reg::zero, 3),              // 16
+		BEQL(reg::s3, reg::zero, Off(17, 20)),     // 17: likely, not taken: pays with not_taken_total
+		ADDIU(reg::s7, reg::zero, 0x66),           // 18: nullified
+		MFC0(reg::t1, kCp0Count),                  // 19
+		JR(reg::ra),                               // 20
+		NOP,                                       // 21
+	};
+}
+
+} // namespace
+
+TEST(EeInterpBlockCache, CounterReadMidBlockStaysOnTheTape)
+{
+	const ScopedInterpCacheEnv env;
+	std::vector<u32> prog = {
+		MFC0(reg::t0, kCp0Count),
+		LUI(reg::a0, kRcnt0 >> 16),
+		ADDIU(reg::t2, reg::zero, 99),
+		ADDIU(reg::t3, reg::zero, 7),
+		DIV(reg::t2, reg::t3),
+	};
+	PushAluRun(prog, 12);
+	prog.push_back(LW(reg::t6, 0, reg::a0));       // mid-block counter read
+	PushAluRun(prog, 12);
+	prog.push_back(MFLO(reg::t7));
+	prog.push_back(BEQ(reg::zero, reg::zero, 2));  // over the next word
+	prog.push_back(ADDU(reg::t8, reg::t6, reg::t7));
+	prog.push_back(ADDIU(reg::s7, reg::zero, 0x77));
+	prog.push_back(MFC0(reg::t1, kCp0Count));
+	prog.push_back(JR(reg::ra));
+	prog.push_back(NOP);
+
+	EXPECT_EQ(RunCountingReplays("mid-block read", kProgPc, prog), 0u)
+		<< "a counter read replayed its block's prefix instead of staying on the tape";
+}
+
+TEST(EeInterpBlockCache, TwoChargesInOneBlockCycleExact)
+{
+	const ScopedInterpCacheEnv env;
+	EXPECT_EQ(RunCountingReplays("two charges", kProgPc, TwoChargesProgram()), 0u);
+
+	// A charge in a block that ends without a branch: an MTC0 to Config ends it.
+	const std::vector<u32> end_none = {
+		LUI(reg::a0, kRcnt0 >> 16),                // 0
+		ADDIU(reg::t2, reg::zero, 50),             // 1
+		ADDIU(reg::t3, reg::zero, 3),              // 2
+		DIV(reg::t2, reg::t3),                     // 3
+		LW(reg::t4, 0, reg::a0),                   // 4
+		MFLO(reg::t5),                             // 5
+		LUI(reg::a1, kConfigDie >> 16),            // 6
+		ORI(reg::a1, reg::a1, kConfigBase),        // 7
+		MTC0(reg::a1, kCp0Config),                 // 8: same value, ends the block
+		LW(reg::t6, 0, reg::a0),                   // 9
+		MFC0(reg::t1, kCp0Count),                  // 10
+		JR(reg::ra),                               // 11
+		NOP,                                       // 12
+	};
+	EXPECT_EQ(RunCountingReplays("end none", kProgPc, end_none), 0u);
+}
+
+TEST(EeInterpBlockCache, ChargeThenExceptionCycleExact)
+{
+	const ScopedInterpCacheEnv env;
+	const std::vector<u32> common_handler = {
+		MFC0(reg::k0, kCp0Epc),
+		ADDIU(reg::k0, reg::k0, 4),
+		MTC0(reg::k0, kCp0Epc),
+		ADDIU(reg::s1, reg::s1, 1),
+		ERET,
+	};
+	const ScopedVectorHandler common_guard(kCommonVector, common_handler);
+
+	const std::vector<u32> prog = {
+		MFC0(reg::t0, kCp0Count),                  // 0
+		LUI(reg::a0, kRcnt0 >> 16),                // 1
+		ADDIU(reg::t2, reg::zero, 99),             // 2
+		ADDIU(reg::t3, reg::zero, 7),              // 3
+		DIV(reg::t2, reg::t3),                     // 4
+		LW(reg::t4, 0, reg::a0),                   // 5: charge
+		MFLO(reg::t5),                             // 6
+		LUI(reg::t6, 0x7FFF),                      // 7
+		ORI(reg::t6, reg::t6, 0xFFFF),             // 8
+		ADDIU(reg::t7, reg::zero, 1),              // 9
+		ADD(reg::t8, reg::t6, reg::t7),            // 10: overflows after the charge -> handler -> ERET to 11
+		LW(reg::t9, 0, reg::a0),                   // 11
+		ADDIU(reg::t2, reg::zero, 5),              // 12
+		LW(reg::v0, 0, reg::a0),                   // 13: charge
+		TEQ(reg::zero, reg::zero),                 // 14: traps after the charge -> ERET to 15
+		SYSCALL_(0),                               // 15 -> ERET to 16
+		MFC0(reg::t1, kCp0Count),                  // 16
+		JR(reg::ra),                               // 17
+		NOP,                                       // 18
+	};
+	const RunResult res = RunAndCompare(kProgPc, prog, {}, ResetTimer0);
+	EXPECT_EQ(res.cached_cold.regs.GPR.n.s1.UL[0], 3u) << "ADD overflow + TEQ + SYSCALL count";
+	EXPECT_EQ(res.cached_cold.regs.nextEventCycle, res.oracle.regs.nextEventCycle);
+	EXPECT_EQ(res.cached_warm.regs.nextEventCycle, res.oracle.regs.nextEventCycle);
+}
+
+// Rates 2 and 3 already differ from the step interpreter here before any of this: their low-cycles rule makes the
+// charge depend on how a block's cycles are split between updates.
+TEST(EeInterpBlockCache, ChargeUnderCycleRateCycleExact)
+{
+	const ScopedInterpCacheEnv env;
+	for (const s8 rate : {static_cast<s8>(-1), static_cast<s8>(1)})
+	{
+		EmuConfig.Speedhacks.EECycleRate = rate;
+		EECycleRate::SyncToConfigured();
+		ASSERT_EQ(EECycleRate::GetEffective(), rate);
+		const std::string label = "EECycleRate " + std::to_string(rate);
+		EXPECT_EQ(RunCountingReplays(label.c_str(), kProgPc, TwoChargesProgram()), 0u) << label;
+	}
+}
+
+// One block kicks VU0 twice and reads it back three times, with a counter read
+// between: every sync charges the words run so far and the block stays on the tape.
+TEST(EeInterpBlockCache, TapeCop2SyncKeepsTapeExact)
+{
+	const ScopedInterpCacheEnv env;
+	const auto vu0_saved = std::make_unique<VURegs>(vuRegs[0]);
+	const std::vector<MemWindow> mem_win = {{kScratch, std::vector<u8>(0x40)}};
+
+	// About 60 VU0 cycles: vi1 and vf1 are set at the start, the rest is NOPs.
+	std::vector<vu::VuOp> micro = {
+		vu::VuOp{vu::VIADDIU_L(1, 1, 0x2A), vu::VADD_U(vu::mask::xyzw, 1, 1, 2)},
+	};
+	for (int i = 0; i < 57; ++i)
+		micro.push_back(vu::NopPair());
+	micro.push_back(vu::EBitNopPair());
+	micro.push_back(vu::NopPair());
+	for (size_t i = 0; i < micro.size(); ++i)
+	{
+		std::memcpy(vuRegs[0].Micro + i * 8, &micro[i].lower, 4);
+		std::memcpy(vuRegs[0].Micro + i * 8 + 4, &micro[i].upper, 4);
+	}
+	CpuIntVU0.Clear(0, static_cast<u32>(micro.size() * 8));
+	vuRegs[0].VI[REG_VPU_STAT].UL = 0;
+	vuRegs[0].VI[1].UL = 0;
+	for (u32 k = 0; k < 4; ++k)
+	{
+		vuRegs[0].VF[1].F[k] = 1.5f + static_cast<float>(k);
+		vuRegs[0].VF[2].F[k] = 0.25f * static_cast<float>(k + 1);
+	}
+	const auto vu0_pre = std::make_unique<VURegs>(vuRegs[0]);
+
+	struct VuEnd
+	{
+		u128 vf[32];
+		u32 vi[32];
+		u128 acc;
+		u64 cycle;
+		u32 mac, status, clip;
+	};
+	auto capture = []() {
+		VuEnd e{};
+		for (u32 i = 0; i < 32; ++i)
+		{
+			e.vf[i] = vuRegs[0].VF[i].UQ;
+			e.vi[i] = vuRegs[0].VI[i].UL;
+		}
+		e.acc = vuRegs[0].ACC.UQ;
+		e.cycle = vuRegs[0].cycle;
+		e.mac = vuRegs[0].macflag;
+		e.status = vuRegs[0].statusflag;
+		e.clip = vuRegs[0].clipflag;
+		return e;
+	};
+	std::vector<VuEnd> ends;
+	int pass = 0;
+	// RunAndCompare calls this before each of its three passes, so the end of a
+	// pass is read before the next one starts over.
+	auto per_pass = [&]() {
+		if (pass++ > 0)
+			ends.push_back(capture());
+		vuRegs[0] = *vu0_pre;
+		ResetTimer0();
+	};
+
+	std::vector<u32> prog = {
+		LUI(reg::a0, kScratch >> 16),
+		LUI(reg::a1, kRcnt0 >> 16),
+		MFC0(reg::t0, kCp0Count),
+		VCALLMS(0),
+	};
+	PushAluRun(prog, 40);
+	prog.push_back(CFC2_I(reg::s0, 1));            // mid-block cfc2.i: finishes VU0
+	prog.push_back(ADDIU(reg::s1, reg::s0, 1));
+	prog.push_back(VCALLMS(0));
+	PushAluRun(prog, 10);
+	prog.push_back(CFC2(reg::s2, 1));              // second cfc2: runs VU0 to the EE's cycle
+	prog.push_back(LW(reg::s3, 0, reg::a1));       // counter read
+	PushAluRun(prog, 6);
+	prog.push_back(BEQ(reg::zero, reg::zero, 2));  // over the next word
+	prog.push_back(ADDU(reg::s4, reg::s2, reg::s3));
+	prog.push_back(ADDIU(reg::s7, reg::zero, 0x77));
+	prog.push_back(CFC2_I(reg::s5, 1));
+	prog.push_back(SQC2(1, reg::a0, 0x00));
+	prog.push_back(MFC0(reg::t1, kCp0Count));
+	prog.push_back(JR(reg::ra));
+	prog.push_back(NOP);
+
+	const u64 before = intIssueReplayCountForTest();
+	const RunResult res = RunAndCompare(kProgPc, prog, {}, per_pass, mem_win);
+	ends.push_back(capture());
+	const u64 replays = intIssueReplayCountForTest() - before;
+
+	EXPECT_EQ(res.cached_cold.regs.nextEventCycle, res.oracle.regs.nextEventCycle);
+	EXPECT_EQ(res.cached_warm.regs.nextEventCycle, res.oracle.regs.nextEventCycle);
+	EXPECT_EQ(res.oracle.regs.GPR.n.s0.UL[0], 0x2Au) << "the cfc2.i did not wait for VU0";
+	ASSERT_EQ(ends.size(), 3u);
+	for (size_t p = 1; p < ends.size(); ++p)
+	{
+		const char* label = (p == 1) ? "cold" : "warm";
+		for (u32 i = 0; i < 32; ++i)
+		{
+			EXPECT_EQ(std::memcmp(&ends[p].vf[i], &ends[0].vf[i], sizeof(u128)), 0) << label << " VF" << i;
+			EXPECT_EQ(ends[p].vi[i], ends[0].vi[i]) << label << " VI" << i;
+		}
+		EXPECT_EQ(std::memcmp(&ends[p].acc, &ends[0].acc, sizeof(u128)), 0) << label << " ACC";
+		EXPECT_EQ(ends[p].cycle, ends[0].cycle) << label << " VU0 cycle";
+		EXPECT_EQ(ends[p].mac, ends[0].mac) << label << " MAC flag";
+		EXPECT_EQ(ends[p].status, ends[0].status) << label << " status flag";
+		EXPECT_EQ(ends[p].clip, ends[0].clip) << label << " clip flag";
+	}
+	vuRegs[0] = *vu0_saved;
+	EXPECT_EQ(replays, 0u) << "a COP2 sync replayed its block's prefix instead of staying on the tape";
+}
