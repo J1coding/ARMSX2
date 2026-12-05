@@ -3175,6 +3175,7 @@ TEST(EeInterpBlockCache, TapeCop2MacroOpsExact)
 	set_vf(2, 4.0f, 0.25f, -8.0f, 2.0f);
 	set_vf(3, -1.0f, 3.0f, 0.5f, -6.0f);
 	vuRegs[0].VI[REG_R].UL = 0x3F812345u;
+	vuRegs[0].VI[REG_I].UL = 0xBF800000u;
 	vuRegs[0].VI[REG_VPU_STAT].UL = 0;
 	const auto vu0_pre = std::make_unique<VURegs>(vuRegs[0]);
 	auto restore_vu0 = [&vu0_pre]() { vuRegs[0] = *vu0_pre; };
@@ -3215,12 +3216,27 @@ TEST(EeInterpBlockCache, TapeCop2MacroOpsExact)
 		CFC2(reg::t3, 2),
 		CFC2(reg::t4, REG_Q),
 		CFC2(reg::t5, REG_R),
+		LQC2(14, reg::a0, 0x10),
+		LQC2(15, reg::a0, 0x24), // LQC2 keeps the low address bits
+		LQC2(0, reg::a0, 0x30),
+		QMFC2(reg::s0, 14),
+		QMFC2(reg::s1, 15),
+		QMFC2(reg::zero, 1),
+		QMTC2(reg::s0, 16),
+		QMTC2(reg::t0, 0),
+		CTC2(reg::s1, 3), // a VI register takes the low half only
+		CTC2(reg::t5, 0),
+		CFC2(reg::s2, 3),
+		CFC2(reg::s3, REG_I), // negative, so it sign-extends
+		SQC2(15, reg::a0, 0xA4),
+		SQC2(16, reg::a0, 0xB0),
 		MFC0(reg::t9, kCp0Count),
 		JR(reg::ra),
 		NOP,
 	};
 	const RunResult res = RunAndCompare(kProgPc, prog, {}, restore_vu0, mem_win);
 	EXPECT_EQ(res.oracle.regs.GPR.n.t3.UL[0], 10u);
+	EXPECT_GE(NoJITImprovements::GetTapeCop2TransferOpCountForTest(), 30u) << "COP2 transfers left the tape";
 
 	// A 200-pass loop: the VU0 interpreter runs whole blocks, so it must branch
 	// to still be running when the EE reaches the VADD. The NOPs keep the

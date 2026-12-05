@@ -64,6 +64,7 @@ namespace NoJITImprovements
 		static u64 s_tape_fused_ops = 0;
 		static u64 s_tape_mmi_ops = 0;
 		static u64 s_tape_cop2_ops = 0;
+		static u64 s_tape_cop2_transfer_ops = 0;
 		static u64 s_tape_run_ops = 0;
 		static u64 s_tape_fpu_ops = 0;
 		static u64 s_block_builds = 0;
@@ -3002,6 +3003,7 @@ namespace NoJITImprovements
 		s_tape_fused_ops = 0;
 		s_tape_mmi_ops = 0;
 		s_tape_cop2_ops = 0;
+		s_tape_cop2_transfer_ops = 0;
 		s_tape_run_ops = 0;
 		s_tape_fpu_ops = 0;
 #endif
@@ -3136,6 +3138,11 @@ namespace NoJITImprovements
 	u64 GetTapeCop2MacroOpCountForTest()
 	{
 		return s_tape_cop2_ops;
+	}
+
+	u64 GetTapeCop2TransferOpCountForTest()
+	{
+		return s_tape_cop2_transfer_ops;
 	}
 
 	u64 GetTapeRunOpCountForTest()
