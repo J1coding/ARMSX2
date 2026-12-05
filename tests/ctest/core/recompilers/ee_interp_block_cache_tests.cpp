@@ -4189,3 +4189,42 @@ TEST(EeInterpBlockCache, TapeCop2SyncKeepsTapeExact)
 	vuRegs[0] = *vu0_saved;
 	EXPECT_EQ(replays, 0u) << "a COP2 sync replayed its block's prefix instead of staying on the tape";
 }
+
+TEST(EeInterpBlockCache, PageEdgeBranchDelaySlotChargedWithoutReplay)
+{
+	const ScopedInterpCacheEnv env;
+	constexpr u32 kEntry = 0x00041000u;
+	constexpr u32 kEdge = 0x00041FF0u; // the branch is the page's last word
+	constexpr u32 kNext = 0x00042000u; // its delay slot, then the branch target four words on
+	LoadWords(kEdge, {
+		ADDIU(reg::t2, reg::t2, 1),
+		ADDU(reg::t3, reg::t3, reg::t2),
+		ADDIU(reg::t4, reg::t4, 3),
+		BEQ(reg::zero, reg::zero, Off(3, 8)),
+	});
+	LoadWords(kNext, {ADDIU(reg::v0, reg::v0, 5), ADDIU(reg::s7, reg::zero, 0x77), NOP, NOP,
+		MFC0(reg::t1, kCp0Count), JR(reg::ra), NOP});
+	EXPECT_EQ(RunCountingReplays("edge branch", kEntry, {J(kEdge), NOP}), 0u) << "the edge branch replayed its block";
+
+	// The target block rewrites the delay slot and goes round again, so the second lap runs the new word.
+	const u32 patch = ADDIU(reg::v0, reg::v0, 9);
+	LoadWords(kNext, {
+		ADDIU(reg::v0, reg::v0, 5),
+		NOP,
+		NOP,
+		NOP,
+		LUI(reg::t5, patch >> 16),
+		ORI(reg::t5, reg::t5, static_cast<u16>(patch)),
+		LUI(reg::t6, kNext >> 16),
+		SW(reg::t5, static_cast<s16>(kNext & 0xFFFFu), reg::t6),
+		ADDIU(reg::s0, reg::s0, -1),
+		BNE(reg::s0, reg::zero, static_cast<s16>(-14)), // back to kEdge
+		NOP,
+		MFC0(reg::t1, kCp0Count),
+		JR(reg::ra),
+		NOP,
+	});
+	const RunResult res = RunAndCompare(kEntry, {ADDIU(reg::s0, reg::zero, 2), J(kEdge), NOP}, {}, ResetTimer0,
+		{{kNext, std::vector<u8>(4)}});
+	EXPECT_EQ(res.oracle.regs.GPR.n.v0.UL[0], 14u);
+}
