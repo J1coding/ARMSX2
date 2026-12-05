@@ -15,6 +15,10 @@
 
 extern void _vuFlushAll(VURegs* VU);
 
+// One bit per instruction pair at which the tape refused a retry from the stepping loop. A pair it refuses once
+// it almost always refuses again, so no retry is made there until VU0's micro memory changes.
+static u64 s_retry_refused[VU0_PROGSIZE / 8 / 64];
+
 #ifdef PCSX2_RECOMPILER_TESTS
 static u64 s_tape_reentries = 0;
 u64 InterpVU0TapeReentriesForTest() { return s_tape_reentries; }
@@ -254,11 +258,13 @@ void InterpVU0::Reset()
 	VU0.ialureadpos = 0;
 	VU0.ialucount = 0;
 	VuCachedInterp::Reset(0);
+	std::memset(s_retry_refused, 0, sizeof(s_retry_refused));
 }
 
 void InterpVU0::Clear(u32 addr, u32 size)
 {
 	VuCachedInterp::Clear(0, addr, size);
+	std::memset(s_retry_refused, 0, sizeof(s_retry_refused));
 }
 void InterpVU0::SetStartPC(u32 startPC)
 {
@@ -336,19 +342,22 @@ void InterpVU0::Execute(u32 cycles)
 		}
 #endif
 		// Once the state that turned the tape down has cleared, the rest of the slice goes back to it.
+		const u32 pair = (VU0.VI[REG_TPC].UL & VU0_PROGMASK) >> 3;
+		const u64 pair_bit = 1ull << (pair & 63);
 		if (!VU0.branch && !VU0.ebit && !VU0.takedelaybranch && (VU0.VIBackupCycles == 0 || VU0.VIBackupCycles == 4) &&
-			(VU0.cycle - startcycles) < cycles
+			(VU0.cycle - startcycles) < cycles && !(s_retry_refused[pair >> 6] & pair_bit)
 #ifdef PCSX2_RECOMPILER_TESTS
 			&& !mvu_divtrace::g_enabled.load(std::memory_order_relaxed)
 #endif
 		)
 		{
-#ifdef PCSX2_RECOMPILER_TESTS
 			const u64 before = VU0.cycle;
-#endif
 			VuCachedInterp::Execute(0, cycles, startcycles);
+			if (VU0.cycle == before)
+				s_retry_refused[pair >> 6] |= pair_bit;
 #ifdef PCSX2_RECOMPILER_TESTS
-			s_tape_reentries += VU0.cycle != before;
+			else
+				++s_tape_reentries;
 #endif
 		}
 	}
