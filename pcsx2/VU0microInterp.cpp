@@ -335,6 +335,22 @@ void InterpVU0::Execute(u32 cycles)
 			++mvu_divtrace::g_interp_op_idx;
 		}
 #endif
+		// Once the state that turned the tape down has cleared, the rest of the slice goes back to it.
+		if (!VU0.branch && !VU0.ebit && !VU0.takedelaybranch && (VU0.VIBackupCycles == 0 || VU0.VIBackupCycles == 4) &&
+			(VU0.cycle - startcycles) < cycles
+#ifdef PCSX2_RECOMPILER_TESTS
+			&& !mvu_divtrace::g_enabled.load(std::memory_order_relaxed)
+#endif
+		)
+		{
+#ifdef PCSX2_RECOMPILER_TESTS
+			const u64 before = VU0.cycle;
+#endif
+			VuCachedInterp::Execute(0, cycles, startcycles);
+#ifdef PCSX2_RECOMPILER_TESTS
+			s_tape_reentries += VU0.cycle != before;
+#endif
+		}
 	}
 	VU0.VI[REG_TPC].UL >>= 3;
 
