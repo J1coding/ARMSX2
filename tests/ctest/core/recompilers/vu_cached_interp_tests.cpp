@@ -661,6 +661,293 @@ TEST(VuCachedInterp, Vu0ExactClockNeverOvershoots)
 	}
 }
 
+namespace
+{
+struct SliceSnap
+{
+	VURegs r;
+	std::vector<u8> mem;
+};
+
+SliceSnap TakeSliceSnap()
+{
+	return {VU0, std::vector<u8>(VU0.Mem, VU0.Mem + VU0_MEMSIZE)};
+}
+
+// Runs prog on VU0 in slices of `slice` cycles until the E-bit, and returns the state after each slice.
+std::vector<SliceSnap> RunVu0Slices(const std::vector<VuOp>& prog, const std::function<void()>& seed, u32 slice,
+	bool cached)
+{
+	ScopedCachedEnable mode(cached);
+	ResetVuFresh(0);
+	UploadProgram(0, 0, prog);
+	CpuIntVU0.Reset();
+	CpuIntVU0.SetStartPC(0);
+	if (seed)
+		seed();
+	std::vector<SliceSnap> snaps;
+	for (int n = 0; n < 400 && (VU0.VI[REG_VPU_STAT].UL & 0x1u); ++n)
+	{
+		CpuIntVU0.Execute(slice);
+		snaps.push_back(TakeSliceSnap());
+	}
+	return snaps;
+}
+
+void ExpectSlicesEqual(const std::vector<SliceSnap>& got, const std::vector<SliceSnap>& want)
+{
+	ASSERT_EQ(got.size(), want.size()) << "slice count";
+	for (size_t n = 0; n < got.size(); ++n)
+	{
+		const VURegs& g = got[n].r;
+		const VURegs& w = want[n].r;
+		SCOPED_TRACE(::testing::Message() << "after slice " << n);
+#define SLICE_EQ(field) EXPECT_EQ(g.field, w.field) << #field
+		for (int r = 0; r < 32; ++r)
+		{
+			for (int c = 0; c < 4; ++c)
+				SLICE_EQ(VF[r].UL[c]) << " r=" << r << " c=" << c;
+			SLICE_EQ(VI[r].UL) << " r=" << r;
+		}
+		for (int c = 0; c < 4; ++c)
+		{
+			SLICE_EQ(ACC.UL[c]);
+			SLICE_EQ(micro_macflags[c]);
+			SLICE_EQ(micro_clipflags[c]);
+			SLICE_EQ(micro_statusflags[c]);
+		}
+		// A branch reads the backup only while VIBackupCycles is above VI_BACKUP_BRANCH. The write records, and a
+		// window at 2 or less, feed only the next VI write's search; the two VI rewrite programs cover that path.
+		EXPECT_EQ(g.VIBackupCycles > 2, w.VIBackupCycles > 2) << "VIBackupCycles as a branch sees it";
+		if (w.VIBackupCycles > 2)
+		{
+			SLICE_EQ(VIBackupCycles);
+			SLICE_EQ(VIOldValue);
+			SLICE_EQ(VIRegNumber);
+		}
+		SLICE_EQ(q.UL);
+		SLICE_EQ(p.UL);
+		SLICE_EQ(cycle);
+		SLICE_EQ(flags);
+		SLICE_EQ(start_pc);
+		SLICE_EQ(branch);
+		if (w.branch != 0)
+			SLICE_EQ(branchpc);
+		SLICE_EQ(takedelaybranch);
+		if (w.takedelaybranch)
+			SLICE_EQ(delaybranchpc);
+		SLICE_EQ(ebit);
+		SLICE_EQ(pending_q);
+		SLICE_EQ(pending_p);
+		SLICE_EQ(macflag);
+		SLICE_EQ(statusflag);
+		SLICE_EQ(clipflag);
+		SLICE_EQ(nextBlockCycles);
+		SLICE_EQ(fmaccount);
+		SLICE_EQ(fdiv.enable);
+		if (w.fdiv.enable)
+		{
+			SLICE_EQ(fdiv.reg.UL);
+			SLICE_EQ(fdiv.statusflag);
+			EXPECT_EQ(g.fdiv.sCycle + g.fdiv.Cycle, w.fdiv.sCycle + w.fdiv.Cycle) << "fdiv end";
+		}
+		SLICE_EQ(efu.enable);
+		if (w.efu.enable)
+		{
+			SLICE_EQ(efu.reg.UL);
+			EXPECT_EQ(g.efu.sCycle + g.efu.Cycle, w.efu.sCycle + w.efu.Cycle) << "efu end";
+		}
+		SLICE_EQ(ialucount);
+		// Pipe slots outside the live range are stale, and the ring may sit rotated, so the live slots are compared
+		// in order from each side's read position. Every reader of a slot uses its end cycle.
+		for (u32 i = 0; i < w.fmaccount && i < 4; ++i)
+		{
+			const fmacPipe& gp = g.fmac[(g.fmacreadpos + i) & 3u];
+			const fmacPipe& wp = w.fmac[(w.fmacreadpos + i) & 3u];
+			SCOPED_TRACE(::testing::Message() << "fmac live slot " << i);
+			EXPECT_EQ(gp.regupper, wp.regupper);
+			EXPECT_EQ(gp.reglower, wp.reglower);
+			EXPECT_EQ(gp.flagreg, wp.flagreg);
+			EXPECT_EQ(gp.xyzwupper, wp.xyzwupper);
+			EXPECT_EQ(gp.xyzwlower, wp.xyzwlower);
+			EXPECT_EQ(gp.sCycle + gp.Cycle, wp.sCycle + wp.Cycle);
+			EXPECT_EQ(gp.macflag, wp.macflag);
+			EXPECT_EQ(gp.statusflag, wp.statusflag);
+			EXPECT_EQ(gp.clipflag, wp.clipflag);
+		}
+		for (u32 i = 0; i < w.ialucount && i < 4; ++i)
+		{
+			const ialuPipe& gp = g.ialu[(g.ialureadpos + i) & 3u];
+			const ialuPipe& wp = w.ialu[(w.ialureadpos + i) & 3u];
+			SCOPED_TRACE(::testing::Message() << "ialu live slot " << i);
+			EXPECT_EQ(gp.reg, wp.reg);
+			EXPECT_EQ(gp.sCycle + gp.Cycle, wp.sCycle + wp.Cycle);
+		}
+#undef SLICE_EQ
+		EXPECT_EQ(got[n].mem, want[n].mem) << "VU0 data memory";
+		if (::testing::Test::HasFailure())
+			return;
+	}
+}
+} // namespace
+
+// Once InterpVU0::Execute steps, the rest of the slice may go back to the tape. Every VU0 program of the hazard
+// test, and a loop that writes a VI every two pairs, run in slices of 1 to 40 cycles must match the stepping
+// interpreter after every slice.
+TEST(VuCachedInterp, SteppedSliceReentersTapeExact)
+{
+	ASSERT_TRUE(RecompilerTestEnvironment::IsReady());
+	const u32 nopL = VIADD_L(vi::vi0, vi::vi0, vi::vi0);
+	struct Case
+	{
+		const char* name;
+		std::vector<VuOp> prog;
+		std::function<void()> seed;
+	};
+	const std::vector<Case> cases = {
+		{"evil_branch",
+			{
+				{VIADDIU_L(vi::vi1, vi::vi0, 1), VNOP_U()},
+				{VIADDIU_L(vi::vi2, vi::vi0, 2), VNOP_U()},
+				{VIBNE_L(vi::vi1, vi::vi2, 2), VNOP_U()},
+				{VB_L(3), VNOP_U()},
+				{VIADDIU_L(vi::vi5, vi::vi0, 0x11), VNOP_U()},
+				{VIADDIU_L(vi::vi6, vi::vi0, 0x22), VNOP_U()},
+				{VIADDIU_L(vi::vi7, vi::vi0, 0x33), VNOP_U()},
+				{VIADDIU_L(vi::vi8, vi::vi0, 0x44), VNOP_U()},
+				EBitNopPair(),
+				NopPair(),
+			},
+			nullptr},
+		{"vf_hazards",
+			{
+				{VMOVE_L(mask::xyzw, vf::vf4, vf::vf3), VADD_U(mask::xyzw, vf::vf3, vf::vf1, vf::vf2)},
+				{VMOVE_L(mask::xyzw, vf::vf6, vf::vf5), VADD_U(mask::xyzw, vf::vf5, vf::vf6, vf::vf1)},
+				{VLQ_L(mask::xyzw, vf::vf7, vi::vi0, 0), VMUL_U(mask::xyzw, vf::vf7, vf::vf1, vf::vf2)},
+				{VSQ_L(mask::xyzw, vf::vf8, vi::vi0, 1), VSUB_U(mask::xyzw, vf::vf8, vf::vf2, vf::vf1)},
+				EBitNopPair(),
+				NopPair(),
+			},
+			[]() {
+				WriteQuad(0, 0, 99.0f, 88.0f, 77.0f, 66.0f);
+				VU0.VF[1].f = {1.5f, -2.5f, 3.0f, 0.5f};
+				VU0.VF[2].f = {4.0f, 1.0f, -2.0f, 8.0f};
+				VU0.VF[3].f = {10.0f, 20.0f, 30.0f, 40.0f};
+				VU0.VF[5].f = {5.0f, 6.0f, 7.0f, 8.0f};
+				VU0.VF[6].f = {-1.0f, -2.0f, -3.0f, -4.0f};
+				VU0.VF[8].f = {11.0f, 22.0f, 33.0f, 44.0f};
+			}},
+		{"backup_vi",
+			{
+				{VIADDIU_L(vi::vi1, vi::vi0, 3), VNOP_U()},
+				{nopL, VNOP_U()},
+				{nopL, VNOP_U()},
+				{VIADDI_L(vi::vi1, vi::vi1, -1), VADD_U(mask::xyzw, vf::vf5, vf::vf5, vf::vf1)},
+				{VIBNE_L(vi::vi1, vi::vi0, -2), VNOP_U()},
+				{VIADDIU_L(vi::vi2, vi::vi2, 1), VNOP_U()},
+				EBitNopPair(),
+				NopPair(),
+			},
+			[]() { VU0.VF[1].f = {1.0f, 2.0f, 3.0f, 4.0f}; }},
+		{"vi_rewrite_after_another",
+			{
+				{VIADDIU_L(vi::vi1, vi::vi0, 3), VNOP_U()},
+				{VIADDIU_L(vi::vi2, vi::vi0, 7), VNOP_U()},
+				{VIADDIU_L(vi::vi1, vi::vi0, 9), VNOP_U()},
+				{VIBNE_L(vi::vi1, vi::vi0, 2), VNOP_U()},
+				{nopL, VNOP_U()},
+				{VIADDIU_L(vi::vi4, vi::vi0, 1), VNOP_U()},
+				{VIADDIU_L(vi::vi5, vi::vi0, 1), VNOP_U()},
+				EBitNopPair(),
+				NopPair(),
+			},
+			nullptr},
+		{"vi_rewrite_in_open_window",
+			{
+				{VIADDIU_L(vi::vi2, vi::vi0, 7), VNOP_U()},
+				{VIADDIU_L(vi::vi1, vi::vi0, 9), VNOP_U()},
+				{nopL, VNOP_U()},
+				{nopL, VNOP_U()},
+				{VIADDIU_L(vi::vi1, vi::vi0, 5), VNOP_U()},
+				{VIBNE_L(vi::vi1, vi::vi0, 2), VNOP_U()},
+				{nopL, VNOP_U()},
+				{VIADDIU_L(vi::vi4, vi::vi0, 1), VNOP_U()},
+				{VIADDIU_L(vi::vi5, vi::vi0, 1), VNOP_U()},
+				EBitNopPair(),
+				NopPair(),
+			},
+			nullptr},
+		{"div_sqrt_rsqrt",
+			{
+				{VDIV_L(vf::vf1, 0, vf::vf2, 0), VNOP_U()},
+				{VWAITQ_L(), VNOP_U()},
+				{nopL, VADDq_U(mask::xyzw, vf::vf4, vf::vf1)},
+				{VDIV_L(vf::vf1, 0, vf::vf3, 0), VNOP_U()},
+				{VWAITQ_L(), VNOP_U()},
+				{VFSAND_L(vi::vi4, 0xFFF), VADD_U(mask::xyzw, vf::vf5, vf::vf1, vf::vf2)},
+				{VSQRT_L(vf::vf2, 1), VNOP_U()},
+				{VWAITQ_L(), VNOP_U()},
+				{VFSAND_L(vi::vi5, 0xFFF), VNOP_U()},
+				{VRSQRT_L(vf::vf1, 0, vf::vf2, 0), VNOP_U()},
+				EBitNopPair(),
+				NopPair(),
+			},
+			[]() {
+				VU0.VF[1].f = {6.0f, -3.0f, 2.0f, 1.0f};
+				VU0.VF[2].f = {4.0f, -9.0f, 1.0f, 2.0f};
+			}},
+		{"flags_and_ops",
+			{
+				{VFSSET_L(0), VCLIP_U(vf::vf1, vf::vf2)},
+				{nopL, VOPMULA_U(mask::xyz, vf::vf1, vf::vf2)},
+				{nopL, VOPMSUB_U(mask::xyz, vf::vf3, vf::vf2, vf::vf1)},
+				{nopL, VABS_U(mask::xyzw, vf::vf4, vf::vf1)},
+				{VFCGET_L(vi::vi1), VFTOI4_U(mask::xyzw, vf::vf5, vf::vf3)},
+				{VFMOR_L(vi::vi2, vi::vi0), VITOF4_U(mask::xyzw, vf::vf6, vf::vf5)},
+				{VFSAND_L(vi::vi3, 0xFFF), VMAX_U(mask::xyzw, vf::vf7, vf::vf1, vf::vf2)},
+				{VMR32_L(mask::xyzw, vf::vf8, vf::vf7), VMINI_U(mask::xyzw, vf::vf9, vf::vf1, vf::vf2)},
+				EBitNopPair(),
+				NopPair(),
+			},
+			[]() {
+				VU0.VF[1].f = {-5.25f, 3.5f, -1.75f, 2.0f};
+				VU0.VF[2].f = {2.0f, -4.0f, 6.0f, 3.0f};
+			}},
+		{"vi_every_two_pairs",
+			{
+				{VIADDIU_L(vi::vi1, vi::vi0, 10), VNOP_U()},
+				{VIADDI_L(vi::vi2, vi::vi2, 1), VADD_U(mask::xyzw, vf::vf3, vf::vf3, vf::vf1)},
+				{nopL, VMUL_U(mask::xyzw, vf::vf4, vf::vf4, vf::vf2)},
+				{VIADDI_L(vi::vi3, vi::vi3, 3), VSUB_U(mask::xyzw, vf::vf5, vf::vf5, vf::vf1)},
+				{nopL, VNOP_U()},
+				{VIADDI_L(vi::vi1, vi::vi1, -1), VNOP_U()},
+				{VIBNE_L(vi::vi1, vi::vi0, -6), VNOP_U()},
+				{VIADDIU_L(vi::vi4, vi::vi4, 1), VNOP_U()},
+				EBitNopPair(),
+				NopPair(),
+			},
+			[]() {
+				VU0.VF[1].f = {0.5f, -0.25f, 1.25f, 0.75f};
+				VU0.VF[2].f = {1.1f, 0.9f, -1.2f, 1.0f};
+				VU0.VF[3].f = {1.0f, 2.0f, 3.0f, 4.0f};
+			}},
+	};
+
+	const u64 before = InterpVU0TapeReentriesForTest();
+	for (const Case& c : cases)
+	{
+		for (u32 slice = 1; slice <= 40; ++slice)
+		{
+			SCOPED_TRACE(::testing::Message() << c.name << " slice " << slice);
+			const std::vector<SliceSnap> want = RunVu0Slices(c.prog, c.seed, slice, false);
+			const std::vector<SliceSnap> got = RunVu0Slices(c.prog, c.seed, slice, true);
+			ExpectSlicesEqual(got, want);
+			ASSERT_FALSE(HasFailure());
+		}
+	}
+	EXPECT_GT(InterpVU0TapeReentriesForTest() - before, 0u) << "no slice went back to the tape after a step";
+}
+
 TEST(VuCachedInterp, SavestateFreezeRoundTrip)
 {
 	ASSERT_TRUE(RecompilerTestEnvironment::IsReady());

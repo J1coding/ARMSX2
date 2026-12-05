@@ -15,6 +15,11 @@
 
 extern void _vuFlushAll(VURegs* VU);
 
+#ifdef PCSX2_RECOMPILER_TESTS
+static u64 s_tape_reentries = 0;
+u64 InterpVU0TapeReentriesForTest() { return s_tape_reentries; }
+#endif
+
 static void _vu0ExecUpper(VURegs* VU, u32* ptr)
 {
 	VU->code = ptr[1];

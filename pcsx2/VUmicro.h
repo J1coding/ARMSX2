@@ -98,6 +98,11 @@ public:
 	void Clear(u32 addr, u32 size) override;
 };
 
+#ifdef PCSX2_RECOMPILER_TESTS
+// Tape runs started from the stepping loop of InterpVU0::Execute.
+u64 InterpVU0TapeReentriesForTest();
+#endif
+
 class InterpVU1 final : public BaseVUmicroCPU
 {
 public:
