@@ -347,12 +347,15 @@ namespace NoJITImprovements
 			EE_NEXT();
 		}
 
+		// Steps a pair's two instructions, or a run's op->rd, through the pool.
+		template <bool Run = false>
 		EE_TAPE_COLD static EE_RET_TYPE Slow_PairFallback(
 			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
 		{
 			const EEBlockHeader* const blk = ctx->curBlock;
 			const u32 base_idx = op->meta;
-			for (u32 step = 0; step < 2u; ++step)
+			const u32 steps = Run ? op->rd : 2u;
+			for (u32 step = 0; step < steps; ++step)
 			{
 				const u32 idx = base_idx + step;
 				const u32 next_pc = blk->start_pc + ((idx + 1u) << 2);
@@ -1088,6 +1091,54 @@ namespace NoJITImprovements
 				EE_TAIL(Slow_PairFallback);
 			fpuRegs.fpr[op->rd].SetWord(*reinterpret_cast<const u32*>(p));
 			fpuRegs.fpr[op->rt].SetWord(*reinterpret_cast<const u32*>(p + 4));
+			EE_NEXT();
+		}
+
+		// A run of one load or store op on one base with consecutive offsets: one lookup
+		// and one code page check for the whole run, each register read from its code word.
+		template <u32 Size, bool Store>
+		static EE_RET_TYPE Op_TransferRun(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		{
+			u32 addr = gpr[op->rs].UL[0] + op->imm;
+			if constexpr (Size == 16)
+				addr &= ~0xFu;
+			else if (addr & (Size - 1u)) [[unlikely]]
+				EE_TAIL(Slow_PairFallback<true>);
+			if ((addr & 0xFFFu) + op->rd * Size > 0x1000u) [[unlikely]]
+				EE_TAIL(Slow_PairFallback<true>);
+			const uptr p = vmap[addr >> 12].raw() + addr;
+			if (static_cast<sptr>(p) < 0) [[unlikely]]
+				EE_TAIL(Slow_PairFallback<true>);
+			if constexpr (Store)
+			{
+				const uptr off = p - ctx->eeMemBase;
+				if (off < kTrackedRamBytes) [[likely]]
+				{
+					const u32 page = static_cast<u32>(off >> 12);
+					if ((ctx->codePageBits[page >> 6] & (1ULL << (page & 63))) != 0) [[unlikely]]
+						EE_TAIL(Slow_PairFallback<true>);
+				}
+			}
+			const u32* const code = &g_ee_pool_code[ctx->curBlock->pool_offset + op->meta];
+			const u32 n = op->rd;
+			for (u32 i = 0; i < n; ++i)
+			{
+				GPR_reg& r = gpr[(code[i] >> 16) & 0x1Fu];
+				const uptr m = p + i * Size;
+				if constexpr (Size == 16 && Store)
+					r128_store(reinterpret_cast<void*>(m), r128_load(&r.UQ));
+				else if constexpr (Size == 16)
+					r128_store(&r.UQ, r128_load(reinterpret_cast<const void*>(m)));
+				else if constexpr (Size == 8 && Store)
+					*reinterpret_cast<u64*>(m) = r.UD[0];
+				else if constexpr (Size == 8)
+					r.UD[0] = *reinterpret_cast<const u64*>(m);
+				else if constexpr (Store)
+					*reinterpret_cast<u32*>(m) = r.UL[0];
+				else
+					r.SD[0] = *reinterpret_cast<const s32*>(m);
+			}
 			EE_NEXT();
 		}
 
@@ -2127,6 +2178,43 @@ namespace NoJITImprovements
 			return false;
 		}
 
+		// LW/SW runs of two or more, LD/SD/LQ/SQ runs of three or more (pairs cover two).
+		// A load into the base ends the run; a load into $zero is left out of it.
+		static u32 TryTransferRun(EeTapeOp& out, const u32* code, u32 i, u32 end)
+		{
+			const u32 first = code[i];
+			EeTapeFn fn;
+			u32 size;
+			bool load;
+			switch (first >> 26)
+			{
+				case 0x23u: fn = Op_TransferRun<4, false>; size = 4; load = true; break;
+				case 0x2Bu: fn = Op_TransferRun<4, true>; size = 4; load = false; break;
+				case 0x37u: fn = Op_TransferRun<8, false>; size = 8; load = true; break;
+				case 0x3Fu: fn = Op_TransferRun<8, true>; size = 8; load = false; break;
+				case 0x1Eu: fn = Op_TransferRun<16, false>; size = 16; load = true; break;
+				case 0x1Fu: fn = Op_TransferRun<16, true>; size = 16; load = false; break;
+				default: return 0;
+			}
+			const u32 base = (first >> 21) & 0x1Fu;
+			const s32 imm = static_cast<s16>(first);
+			u32 len = 0;
+			while (i + len < end && len < 0xFFu)
+			{
+				const u32 w = code[i + len];
+				const u32 rt = (w >> 16) & 0x1Fu;
+				if ((w >> 21) != (first >> 21) || static_cast<s16>(w) != imm + static_cast<s32>(len * size) || (load && rt == 0))
+					break;
+				++len;
+				if (load && rt == base)
+					break;
+			}
+			if (len < (size == 4 ? 2u : 3u))
+				return 0;
+			out = EeTapeOp{fn, static_cast<u8>(len), static_cast<u8>(base), 0, static_cast<u8>(i), static_cast<u32>(imm)};
+			return len;
+		}
+
 		static bool TryFusePair(EeTapeOp& out, u32 code1, u32 code2, u8 meta)
 		{
 			const u32 op1 = code1 >> 26;
@@ -2359,6 +2447,16 @@ namespace NoJITImprovements
 			for (u32 i = 0; i < body_end;)
 			{
 				EeTapeOp op{};
+				if (const u32 run = TryTransferRun(op, dst_code, i, body_end))
+				{
+					dst_tape[tape_len++] = op;
+#ifdef PCSX2_RECOMPILER_TESTS
+					++s_tape_specialized_ops;
+					++s_tape_run_ops;
+#endif
+					i += run;
+					continue;
+				}
 				if (i + 1u < body_end && TryFusePair(op, dst_code[i], dst_code[i + 1u], static_cast<u8>(i)))
 				{
 					dst_tape[tape_len++] = op;
