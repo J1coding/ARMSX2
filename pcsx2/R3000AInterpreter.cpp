@@ -790,6 +790,26 @@ IOP_COLD static IOP_RET Slow_TakenChain(IOP_ARGS)
 	IOP_CHAIN_TO(next);
 }
 
+// What iopEventTest does when the pending events are CDVD ones and none is due: lower the next event cycle to
+// each, in _psxTestInterrupts' order and as psxSetNextBranch does. False when one is due or another is pending.
+static __fi bool CdvdEventsQuiet(u64 cycle, u32 pending, u64& next)
+{
+	if (pending & ~((1u << IopEvt_CdvdSectorReady) | (1u << IopEvt_CdvdRead)))
+		return false;
+	for (const IopEventId n : {IopEvt_CdvdSectorReady, IopEvt_CdvdRead})
+	{
+		if (!(pending & (1u << n)))
+			continue;
+		const u64 s = psxRegs.sCycle[n];
+		const s32 e = psxRegs.eCycle[n];
+		if (static_cast<int>(cycle - s) >= e)
+			return false;
+		if (static_cast<int>(next - s) > e)
+			next = s + e;
+	}
+	return true;
+}
+
 // The legacy order after a taken branch: event test, PS1 hand-back, timeslice accounting.
 IOP_COLD static IOP_RET Slow_TakenExit(IOP_ARGS)
 {
@@ -901,18 +921,19 @@ static IOP_RET Op_TermBranch(IOP_ARGS)
 		IOP_TAIL(Slow_FallthroughChain);
 	}
 
-	// iopEventTest inline while it has nothing to do: no counter due, no event pending, no
-	// interrupt raised. Anything else, and PS1 mode, takes the real one in Slow_TakenExit.
+	// iopEventTest inline while it has nothing to do: no counter due, no event pending but CDVD ones
+	// not yet due, no interrupt raised. Anything else, and PS1 mode, takes the real one in Slow_TakenExit.
 	const u64 start = psxNextStartCounter;
 	const s32 delta = psxNextDeltaCounter;
-	if (static_cast<int>(cycle - start) >= delta || psxRegs.interrupt || (psxHu32(HW_ICFG) & 8) ||
-		(psxHu32(HW_ICTRL) != 0 && (psxHu32(HW_ISTAT) & psxHu32(HW_IMASK)) != 0)) [[unlikely]]
+	const u64 wait = cycle + iopWaitCycles;
+	u64 next = delta < static_cast<s32>(wait - start) ? start + delta : wait;
+	if (static_cast<int>(cycle - start) >= delta || (psxRegs.interrupt && !CdvdEventsQuiet(cycle, psxRegs.interrupt, next)) ||
+		(psxHu32(HW_ICFG) & 8) || (psxHu32(HW_ICTRL) != 0 && (psxHu32(HW_ISTAT) & psxHu32(HW_IMASK)) != 0)) [[unlikely]]
 	{
 		PublishTaken(ctx, target, cycle);
 		IOP_TAIL(Slow_TakenExit);
 	}
-	const u64 wait = cycle + iopWaitCycles;
-	psxRegs.iopNextEventCycle = delta < static_cast<s32>(wait - start) ? start + delta : wait;
+	psxRegs.iopNextEventCycle = next;
 
 	psxRegs.iopCycleEE -= (cycle - ctx->iterStartCycle) * 8;
 	if (psxRegs.iopCycleEE <= 0) [[unlikely]]
@@ -922,9 +943,10 @@ static IOP_RET Op_TermBranch(IOP_ARGS)
 		IOP_STOP();
 	}
 	ctx->iterStartCycle = cycle;
-	if (IdleSpin && target == blk->start_pc)
+	if (IdleSpin && target == blk->start_pc && !psxRegs.interrupt)
 	{
 		// Take at once every whole trip that reaches neither the counter nor the end of the slice; the next runs for real.
+		// A pending event would need each trip's check, so the skip waits until none is.
 		const s64 step = blk->insn_count;
 		const s64 trips = std::min((delta - 1 - static_cast<s32>(cycle - start)) / step, (psxRegs.iopCycleEE - 1) / (step * 8));
 		cycle += static_cast<u64>(trips * step);
