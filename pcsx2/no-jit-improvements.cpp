@@ -2638,6 +2638,11 @@ namespace NoJITImprovements
 			if (s_pool_cursor + kMaxBlockPoolSlots > POOL_CAPACITY) [[unlikely]]
 				ResetEEBlockCache();
 
+			// The block is built at the cursor, then moved into the region of the block it replaces if it fits there.
+			// Builds run only between blocks, so no tape is inside that region; a deferred block could still replay it.
+			const bool reuse = hdr.cache_gen == s_cache_gen && g_deferred.block == nullptr;
+			const u32 old_offset = hdr.pool_offset;
+			const u32 old_slots = hdr.pool_slots;
 			const u32 pool_offset = s_pool_cursor;
 			u32* const dst_code = &g_ee_pool_code[pool_offset];
 			EEInterpretFn* const dst_fn = &g_ee_pool_fn[pool_offset];
@@ -2810,7 +2815,6 @@ namespace NoJITImprovements
 			}
 
 			const u32 pool_used = std::max(count + has_cached_delay, tape_len);
-			s_pool_cursor = pool_offset + pool_used;
 			const u32 fallthrough_pc = pc + ((count + has_cached_delay) << 2);
 			if (has_cached_delay != 0 &&
 				(phys_page == kRomPageSentinel || taken_pc == 0 || taken_pc == 0x81fc0u ||
@@ -2834,9 +2838,23 @@ namespace NoJITImprovements
 					dst_tape[t].fn = Op_Term_BranchExit<true>;
 			}
 
+			if (reuse && pool_used <= old_slots)
+			{
+				std::memcpy(&g_ee_pool_code[old_offset], dst_code, pool_used * sizeof(u32));
+				std::memcpy(&g_ee_pool_fn[old_offset], dst_fn, pool_used * sizeof(EEInterpretFn));
+				std::memcpy(&g_ee_pool_prefix[old_offset], &g_ee_pool_prefix[pool_offset], pool_used * sizeof(u16));
+				std::memcpy(&g_ee_pool_tape[old_offset], dst_tape, pool_used * sizeof(EeTapeOp));
+				hdr.pool_offset = old_offset;
+				hdr.pool_slots = static_cast<u8>(old_slots);
+			}
+			else
+			{
+				s_pool_cursor = pool_offset + pool_used;
+				hdr.pool_offset = pool_offset;
+				hdr.pool_slots = static_cast<u8>(pool_used);
+			}
 			hdr.start_pc = pc;
 			hdr.phys_page = phys_page;
-			hdr.pool_offset = pool_offset;
 			hdr.body_cycles = static_cast<u16>(total_cycles);
 			hdr.end_none_total =
 				static_cast<u16>(total_cycles + R5900::Issue::EndCost(sim, R5900::Issue::Exit::None));

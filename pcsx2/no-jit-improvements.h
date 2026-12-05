@@ -85,7 +85,7 @@ namespace NoJITImprovements
 		u8 instruction_count = 0;
 		u8 flags = 0;
 		u8 spin_misses = 0;
-		u8 pad = 0;
+		u8 pool_slots = 0; // the pool slots its region holds
 		EEBlockHeader* taken_link = nullptr;
 		EEBlockHeader* fallthrough_link = nullptr;
 		u32 taken_pc = 0;
