@@ -27,10 +27,6 @@
 #include <arm_neon.h>
 #endif
 
-#ifdef PCSX2_RECOMPILER_TESTS
-extern void (*g_cop2ReadHook)(u32 ee_pc, u32 op, u32 fs, const u32* lanes);
-#endif
-
 namespace NoJITImprovements
 {
 	static_assert(offsetof(EEVM_MemoryAllocMess, Main) == 0);
@@ -68,7 +64,6 @@ namespace NoJITImprovements
 		static u64 s_tape_fused_ops = 0;
 		static u64 s_tape_mmi_ops = 0;
 		static u64 s_tape_cop2_ops = 0;
-		static u64 s_tape_cop2_transfer_ops = 0;
 		static u64 s_tape_run_ops = 0;
 		static u64 s_tape_fpu_ops = 0;
 		static u64 s_block_builds = 0;
@@ -1796,94 +1791,6 @@ namespace NoJITImprovements
 			EE_NEXT();
 		}
 
-		// The COP2 transfers below: with VU0 idle, vu0Sync returns at once, so each is its move alone. A read
-		// with the harness's read hook set goes to the interpreter, which calls it.
-		static __fi bool Cop2ReadNeedsInterpreter()
-		{
-#ifdef PCSX2_RECOMPILER_TESTS
-			if (g_cop2ReadHook) [[unlikely]]
-				return true;
-#endif
-			return (VU0.VI[REG_VPU_STAT].UL & 1) != 0;
-		}
-
-		static EE_RET_TYPE Op_QMFC2(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
-		{
-			if (Cop2ReadNeedsInterpreter()) [[unlikely]]
-				EE_TAIL(Op_Generic);
-			if (op->rt)
-				r128_store(&gpr[op->rt].UQ, r128_load(&VU0.VF[op->rd].UQ));
-			EE_NEXT();
-		}
-
-		static EE_RET_TYPE Op_CFC2(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
-		{
-			if (Cop2ReadNeedsInterpreter()) [[unlikely]]
-				EE_TAIL(Op_Generic);
-			if (op->rt)
-			{
-				if (op->rd == REG_R)
-					gpr[op->rt].UL[0] = VU0.VI[REG_R].UL & 0x7FFFFFu;
-				else
-					gpr[op->rt].SD[0] = static_cast<s32>(VU0.VI[op->rd].UL);
-			}
-			EE_NEXT();
-		}
-
-		static EE_RET_TYPE Op_QMTC2(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
-		{
-			if (VU0.VI[REG_VPU_STAT].UL & 1) [[unlikely]]
-				EE_TAIL(Op_Generic);
-			if (op->rd)
-				r128_store(&VU0.VF[op->rd].UQ, r128_load(&gpr[op->rt].UQ));
-			EE_NEXT();
-		}
-
-		// VI0 to VI15 only: the control registers have side effects.
-		static EE_RET_TYPE Op_CTC2Vi(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
-		{
-			if (VU0.VI[REG_VPU_STAT].UL & 1) [[unlikely]]
-				EE_TAIL(Op_Generic);
-			if (op->rd)
-				VU0.VI[op->rd].US[0] = gpr[op->rt].US[0];
-			EE_NEXT();
-		}
-
-		// Like the interpreter, LQC2 and SQC2 keep the address's low four bits.
-		static EE_RET_TYPE Op_LQC2(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
-		{
-			const u32 addr = gpr[op->rs].UL[0] + op->imm;
-			const uptr p = vmap[addr >> 12].raw() + addr;
-			if ((VU0.VI[REG_VPU_STAT].UL & 1) || static_cast<sptr>(p) < 0) [[unlikely]]
-				EE_TAIL(Op_Generic);
-			if (op->rt)
-				r128_store(&VU0.VF[op->rt].UQ, r128_load(reinterpret_cast<const void*>(p)));
-			EE_NEXT();
-		}
-
-		static EE_RET_TYPE Op_SQC2(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
-		{
-			const u32 addr = gpr[op->rs].UL[0] + op->imm;
-			const uptr p = vmap[addr >> 12].raw() + addr;
-			if ((VU0.VI[REG_VPU_STAT].UL & 1) || static_cast<sptr>(p) < 0) [[unlikely]]
-				EE_TAIL(Op_Generic);
-			r128_store_unaligned(reinterpret_cast<void*>(p), r128_load(&VU0.VF[op->rt].UQ));
-			const uptr off = p - ctx->eeMemBase;
-			if (off < kTrackedRamBytes) [[likely]]
-			{
-				const u32 page = static_cast<u32>(off >> 12);
-				if ((ctx->codePageBits[page >> 6] & (1ULL << (page & 63))) != 0) [[unlikely]]
-					EE_TAIL(Slow_SmcWrite);
-			}
-			EE_NEXT();
-		}
-
 		EE_TAPE_COLD static EE_RET_TYPE Op_BranchGeneric(
 			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
 		{
@@ -2342,29 +2249,7 @@ namespace NoJITImprovements
 				case 0x12: // COP2 macro ops; VCALLMS and VCALLMSR start VU0, so they stay generic
 				{
 					const u32 funct = code & 0x3Fu;
-					if (rs < 0x10)
-					{
-						// A transfer with the .I bit waits for VU0.
-						if (code & 1u)
-							break;
-						if (rs == 0x01u)
-							out.fn = Op_QMFC2;
-						else if (rs == 0x02u)
-							out.fn = Op_CFC2;
-						else if (rs == 0x05u)
-							out.fn = Op_QMTC2;
-						else if (rs == 0x06u && rd < REG_STATUS_FLAG)
-							out.fn = Op_CTC2Vi;
-						else
-							break;
-						out.rd = rd;
-						out.rt = rt;
-#ifdef PCSX2_RECOMPILER_TESTS
-						++s_tape_cop2_transfer_ops;
-#endif
-						return true;
-					}
-					if (funct == 0x38u || funct == 0x39u)
+					if (rs < 0x10 || funct == 0x38u || funct == 0x39u)
 						break;
 					const bool special2 = funct >= 0x3Cu;
 					out.fn = Op_Cop2Macro;
@@ -2516,16 +2401,6 @@ namespace NoJITImprovements
 				case 0x2B: out.fn = Op_Store<u32, 3>; out.rs = rs; out.rt = rt; out.imm = sext16; return true;
 				case 0x31: out.fn = Op_LWC1; out.rd = rt; out.rs = rs; out.imm = sext16; return true;
 				case 0x33: out.fn = Op_NOP; return true; // PREF
-				case 0x36:
-				case 0x3E:
-					out.fn = opcode == 0x36 ? Op_LQC2 : Op_SQC2;
-					out.rt = rt;
-					out.rs = rs;
-					out.imm = sext16;
-#ifdef PCSX2_RECOMPILER_TESTS
-					++s_tape_cop2_transfer_ops;
-#endif
-					return true;
 				case 0x37: out.fn = rt ? Op_Load<u64, false, 7, true, false> : Op_Load<u64, false, 7, false, false>; out.rd = rt; out.rs = rs; out.imm = sext16; return true;
 				case 0x39: out.fn = Op_SWC1; out.rs = rs; out.rt = rt; out.imm = sext16; return true;
 				case 0x3F: out.fn = Op_Store<u64, 7>; out.rs = rs; out.rt = rt; out.imm = sext16; return true;
@@ -3127,7 +3002,6 @@ namespace NoJITImprovements
 		s_tape_fused_ops = 0;
 		s_tape_mmi_ops = 0;
 		s_tape_cop2_ops = 0;
-		s_tape_cop2_transfer_ops = 0;
 		s_tape_run_ops = 0;
 		s_tape_fpu_ops = 0;
 #endif
@@ -3262,11 +3136,6 @@ namespace NoJITImprovements
 	u64 GetTapeCop2MacroOpCountForTest()
 	{
 		return s_tape_cop2_ops;
-	}
-
-	u64 GetTapeCop2TransferOpCountForTest()
-	{
-		return s_tape_cop2_transfer_ops;
 	}
 
 	u64 GetTapeRunOpCountForTest()
