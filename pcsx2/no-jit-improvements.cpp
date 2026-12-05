@@ -2728,7 +2728,6 @@ namespace NoJITImprovements
 			u16 not_taken_total = 0;
 			u32 taken_pc = 0;
 			u32 has_cached_delay = 0;
-			u32 edge_delay = 0;
 
 			if (last_is_branch)
 			{
@@ -2799,28 +2798,6 @@ namespace NoJITImprovements
 						}
 					}
 				}
-				else
-				{
-					// The delay slot is the next page's first word: keep it while that page is memory.
-					const u32 delay_pc = branch_pc + sizeof(u32);
-					const auto dvmv = vtlb_private::vtlbdata.vmap[delay_pc >> vtlb_private::VTLB_PAGE_BITS];
-					if (!dvmv.isHandler(delay_pc))
-					{
-						const u32 delay_code = *reinterpret_cast<const u32*>(dvmv.assumePtr(delay_pc));
-						if (!R5900::Issue::IsBranch(delay_code) && !R5900::Issue::EndsPath(delay_code) &&
-							(delay_code >> 26) != 0x10)
-						{
-							dst_code[count] = delay_code;
-							dst_fn[count] = R5900::GetInstruction(delay_code).interpret;
-							flags |= BLOCK_FLAG_EDGE_DELAY;
-							edge_delay = 1u;
-							const u32 with_delay = total_cycles + R5900::Issue::Step(sim, delay_pc, delay_code);
-							g_ee_pool_prefix[pool_offset + count] = static_cast<u16>(with_delay);
-							taken_total = static_cast<u16>(
-								with_delay + R5900::Issue::EndCost(sim, R5900::Issue::TakenExit(sim)));
-						}
-					}
-				}
 
 				if (has_cached_delay == 0)
 					dst_tape[tape_len++] = EeTapeOp{Op_BranchUncached, 0, 0, 0, static_cast<u8>(count - 1u), 0};
@@ -2832,7 +2809,7 @@ namespace NoJITImprovements
 					flags |= BLOCK_FLAG_ENDS_ISSUE_PATH;
 			}
 
-			const u32 pool_used = std::max(count + has_cached_delay + edge_delay, tape_len);
+			const u32 pool_used = std::max(count + has_cached_delay, tape_len);
 			s_pool_cursor = pool_offset + pool_used;
 			const u32 fallthrough_pc = pc + ((count + has_cached_delay) << 2);
 			if (has_cached_delay != 0 &&
@@ -2954,8 +2931,7 @@ namespace NoJITImprovements
 			return nullptr;
 #ifdef PCSX2_RECOMPILER_TESTS
 		s_build_classifies += R5900::Issue::ClassifyCountForTest() - classifies;
-		s_built_words +=
-			hdr.instruction_count + ((hdr.flags & (BLOCK_FLAG_HAS_CACHED_DELAY | BLOCK_FLAG_EDGE_DELAY)) ? 1u : 0u);
+		s_built_words += hdr.instruction_count + ((hdr.flags & BLOCK_FLAG_HAS_CACHED_DELAY) ? 1u : 0u);
 #endif
 
 		return &hdr;
@@ -3046,13 +3022,6 @@ namespace NoJITImprovements
 			if (hdr.start_pc == pc)
 				hdr.flags |= BLOCK_FLAG_NO_CHAIN_IN;
 		}
-	}
-
-	bool EdgeDelayHolds(const EEBlockHeader& blk, u32 delay_pc)
-	{
-		const auto vmv = vtlb_private::vtlbdata.vmap[delay_pc >> vtlb_private::VTLB_PAGE_BITS];
-		return !vmv.isHandler(delay_pc) && *reinterpret_cast<const u32*>(vmv.assumePtr(delay_pc)) ==
-												g_ee_pool_code[blk.pool_offset + blk.instruction_count];
 	}
 
 	__noinline void OnCodePageWritten(u32 phys_page)

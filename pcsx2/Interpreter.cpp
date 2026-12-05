@@ -508,11 +508,9 @@ static __fi void _doBranch_shared(u32 tar)
 	branch2 = cpuRegs.branch = 1;
 
 	if (NoJITImprovements::g_deferred.block &&
+		(NoJITImprovements::g_deferred.block->flags & NoJITImprovements::BLOCK_FLAG_HAS_CACHED_DELAY) != 0 &&
 		NoJITImprovements::g_deferred.count == NoJITImprovements::g_deferred.block->instruction_count &&
-		!NoJITImprovements::g_deferred.delay_ran &&
-		((NoJITImprovements::g_deferred.block->flags & NoJITImprovements::BLOCK_FLAG_HAS_CACHED_DELAY) != 0 ||
-			((NoJITImprovements::g_deferred.block->flags & NoJITImprovements::BLOCK_FLAG_EDGE_DELAY) != 0 &&
-				NoJITImprovements::EdgeDelayHolds(*NoJITImprovements::g_deferred.block, cpuRegs.pc))))
+		!NoJITImprovements::g_deferred.delay_ran)
 	{
 		const NoJITImprovements::EEBlockHeader* const block = NoJITImprovements::g_deferred.block;
 		const u32 delay_pc = cpuRegs.pc;
