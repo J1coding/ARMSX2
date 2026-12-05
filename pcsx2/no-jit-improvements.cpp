@@ -42,7 +42,7 @@ namespace NoJITImprovements
 	u16 g_ee_pool_prefix[POOL_CAPACITY]{};
 	EEInterpretFn g_ee_pool_fn[POOL_CAPACITY]{};
 	alignas(64) EeTapeOp g_ee_pool_tape[POOL_CAPACITY]{};
-	u32 g_active_block_phys_page = kNoActiveBlock;
+	const EEBlockHeader* g_active_block = nullptr;
 	bool g_active_block_invalidated = false;
 	DeferredIssue g_deferred{};
 	bool g_branch_handled = false;
@@ -99,7 +99,7 @@ namespace NoJITImprovements
 	{ \
 		EEBlockHeader* const _next = (next_blk); \
 		ctx->curBlock = _next; \
-		g_active_block_phys_page = _next->phys_page; \
+		g_active_block = _next; \
 		g_active_block_invalidated = false; \
 		g_deferred.block = _next; \
 		g_deferred.count = 0; \
@@ -119,7 +119,7 @@ namespace NoJITImprovements
 	{ \
 		EEBlockHeader* const _next = (next_blk); \
 		ctx->curBlock = _next; \
-		g_active_block_phys_page = _next->phys_page; \
+		g_active_block = _next; \
 		g_active_block_invalidated = false; \
 		g_deferred.block = _next; \
 		g_deferred.count = 0; \
@@ -353,33 +353,16 @@ namespace NoJITImprovements
 			EE_NEXT();
 		}
 
-		// Whether a store of up to 16 bytes at RAM offset off can reach the block's words or the word after them.
-		static __fi bool StoreHitsBlock(const EEBlockHeader* blk, uptr off)
-		{
-			const uptr start = (static_cast<uptr>(blk->phys_page) << 12) | (blk->start_pc & 0xFFFu);
-			const uptr end = start + ((blk->instruction_count + 1u) << 2);
-			return off < end && off + 16u > start;
-		}
-
 		EE_TAPE_COLD static EE_RET_TYPE Slow_SmcWrite(
 			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
 		{
 			const u32 addr = gpr[op->rs].UL[0] + op->imm;
-			const uptr off = vmap[addr >> 12].assumePtr(addr) - ctx->eeMemBase;
-			const u32 page = static_cast<u32>(off >> 12);
-			// A store beside the block's own words leaves them as built: the tape goes on, and the page stays
-			// watched, so a later store that does hit them still stops it.
-			const bool beside = !g_active_block_invalidated && !StoreHitsBlock(ctx->curBlock, off);
-			OnCodePageWritten(page);
+			OnCodeStore(vmap[addr >> 12].assumePtr(addr) - ctx->eeMemBase);
 			if (op->meta < ctx->curBlock->instruction_count && ConsumeActiveBlockInvalidated()) [[unlikely]]
 			{
-				if (!beside)
-				{
-					SyncFaultState(ctx, op);
-					IntMaterializeIssue();
-					EE_STOP();
-				}
-				g_ee_code_page_bits[page >> 6] |= 1ULL << (page & 63);
+				SyncFaultState(ctx, op);
+				IntMaterializeIssue();
+				EE_STOP();
 			}
 			EE_NEXT();
 		}
@@ -3048,8 +3031,30 @@ namespace NoJITImprovements
 		}
 
 		g_ee_code_page_bits[phys_page >> 6] &= ~(1ULL << (phys_page & 63));
-		if (g_active_block_phys_page == phys_page) [[unlikely]]
+		if (g_active_block && g_active_block->phys_page == phys_page) [[unlikely]]
 			g_active_block_invalidated = true;
+	}
+
+	__noinline void OnCodeStore(uptr off)
+	{
+		const u32 page = static_cast<u32>(off >> 12);
+		const EEBlockHeader* const blk = g_active_block;
+		if (blk && blk->phys_page == page)
+		{
+			// The store's quadword, which covers an SQ's masked address, against the block's words and its
+			// cached delay word.
+			const uptr start = (static_cast<uptr>(page) << 12) | (blk->start_pc & 0xFFFu);
+			const uptr end = start + ((blk->instruction_count + 1u) << 2);
+			if ((off & ~uptr{0xF}) >= end || off + 16u <= start)
+			{
+				// The words the block runs are the ones it was built from. The page stays watched, so a later
+				// store into them still marks the block.
+				if (++s_page_gen[page] == 0) [[unlikely]]
+					ResetEEBlockCache();
+				return;
+			}
+		}
+		OnCodePageWritten(page);
 	}
 
 	void InvalidateHostRange(const void* host_ptr, u32 byte_size)
@@ -3116,7 +3121,7 @@ namespace NoJITImprovements
 			if (clear_start < block_end && block_start < clear_end)
 			{
 				hdr.cache_gen = 0;
-				if (hdr.phys_page == g_active_block_phys_page && g_active_block_phys_page != kNoActiveBlock)
+				if (g_active_block && hdr.phys_page == g_active_block->phys_page)
 					g_active_block_invalidated = true;
 			}
 		}

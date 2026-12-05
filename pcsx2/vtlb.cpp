@@ -466,7 +466,7 @@ bool vtlb_memSafeWriteBytes(u32 mem, const void* src, u32 size)
 		const uptr dst = vmv.assumePtr(mem);
 		std::memcpy(reinterpret_cast<void*>(dst), sptr, remaining_in_page);
 		if (!CHECK_EEREC)
-			NoJITImprovements::NotifyHostWrite(dst);
+			NoJITImprovements::InvalidateHostRange(reinterpret_cast<void*>(dst), static_cast<u32>(remaining_in_page));
 		sptr += remaining_in_page;
 		mem += remaining_in_page;
 	}

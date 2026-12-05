@@ -33,7 +33,6 @@ namespace NoJITImprovements
 	static constexpr u32 kTrackedPageCount = kTrackedRamBytes >> 12;
 	static constexpr u32 kCodePageBitmapWords = (kTrackedPageCount + 63) / 64;
 	static constexpr u32 kRomPageSentinel = 0xFFFFFFFFu;
-	static constexpr u32 kNoActiveBlock = 0xFFFFFFFEu;
 
 	using EEInterpretFn = void (*)();
 
@@ -133,7 +132,7 @@ namespace NoJITImprovements
 	extern u16 g_ee_pool_prefix[POOL_CAPACITY];
 	extern EEInterpretFn g_ee_pool_fn[POOL_CAPACITY];
 	alignas(64) extern EeTapeOp g_ee_pool_tape[POOL_CAPACITY];
-	extern u32 g_active_block_phys_page;
+	extern const EEBlockHeader* g_active_block;
 	extern bool g_active_block_invalidated;
 	extern DeferredIssue g_deferred;
 	extern bool g_branch_handled;
@@ -150,12 +149,15 @@ namespace NoJITImprovements
 	void SetChainBarrierPcs(const std::array<u32, 4>& pcs);
 	void InvalidateEEBlockCache(u32 address, u32 size_in_words);
 	void OnCodePageWritten(u32 phys_page);
+	// A CPU store of at most 16 bytes at RAM offset off, to a watched page.
+	void OnCodeStore(uptr off);
 	void InvalidateHostRange(const void* host_ptr, u32 byte_size);
 
 	void IntMaterializeIssue();
 	void IntIssueEndPathForTarget(u32 target);
 	void IntFinishTakenBranch(u32 target);
 
+	// host_ptr is where a CPU store of at most 16 bytes landed.
 	static __fi void NotifyHostWrite(uptr host_ptr)
 	{
 		const uptr offset = host_ptr - reinterpret_cast<uptr>(eeMem);
@@ -163,19 +165,19 @@ namespace NoJITImprovements
 		{
 			const u32 page = static_cast<u32>(offset >> 12);
 			if ((g_ee_code_page_bits[page >> 6] & (1ULL << (page & 63))) != 0) [[unlikely]]
-				OnCodePageWritten(page);
+				OnCodeStore(offset);
 		}
 	}
 
-	static __fi void BeginActiveBlock(u32 phys_page)
+	static __fi void BeginActiveBlock(const EEBlockHeader& blk)
 	{
-		g_active_block_phys_page = phys_page;
+		g_active_block = &blk;
 		g_active_block_invalidated = false;
 	}
 
 	static __fi void ClearActiveBlock()
 	{
-		g_active_block_phys_page = kNoActiveBlock;
+		g_active_block = nullptr;
 		g_active_block_invalidated = false;
 	}
 

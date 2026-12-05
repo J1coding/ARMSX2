@@ -395,9 +395,9 @@ static u32 execEEBlock(
 {
 	struct ScopedActiveBlock
 	{
-		explicit ScopedActiveBlock(u32 phys_page) { NoJITImprovements::BeginActiveBlock(phys_page); }
+		explicit ScopedActiveBlock(const NoJITImprovements::EEBlockHeader& blk) { NoJITImprovements::BeginActiveBlock(blk); }
 		~ScopedActiveBlock() { NoJITImprovements::ClearActiveBlock(); }
-	} active_guard(block.phys_page);
+	} active_guard(block);
 
 	const u32 start_pc = block.start_pc;
 	const u32* const codes = &NoJITImprovements::g_ee_pool_code[block.pool_offset];
