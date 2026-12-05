@@ -353,18 +353,33 @@ namespace NoJITImprovements
 			EE_NEXT();
 		}
 
+		// Whether a store of up to 16 bytes at RAM offset off can reach the block's words or the word after them.
+		static __fi bool StoreHitsBlock(const EEBlockHeader* blk, uptr off)
+		{
+			const uptr start = (static_cast<uptr>(blk->phys_page) << 12) | (blk->start_pc & 0xFFFu);
+			const uptr end = start + ((blk->instruction_count + 1u) << 2);
+			return off < end && off + 16u > start;
+		}
+
 		EE_TAPE_COLD static EE_RET_TYPE Slow_SmcWrite(
 			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
 		{
 			const u32 addr = gpr[op->rs].UL[0] + op->imm;
-			const uptr p = vmap[addr >> 12].assumePtr(addr);
-			const u32 page = static_cast<u32>((p - ctx->eeMemBase) >> 12);
+			const uptr off = vmap[addr >> 12].assumePtr(addr) - ctx->eeMemBase;
+			const u32 page = static_cast<u32>(off >> 12);
+			// A store beside the block's own words leaves them as built: the tape goes on, and the page stays
+			// watched, so a later store that does hit them still stops it.
+			const bool beside = !g_active_block_invalidated && !StoreHitsBlock(ctx->curBlock, off);
 			OnCodePageWritten(page);
 			if (op->meta < ctx->curBlock->instruction_count && ConsumeActiveBlockInvalidated()) [[unlikely]]
 			{
-				SyncFaultState(ctx, op);
-				IntMaterializeIssue();
-				EE_STOP();
+				if (!beside)
+				{
+					SyncFaultState(ctx, op);
+					IntMaterializeIssue();
+					EE_STOP();
+				}
+				g_ee_code_page_bits[page >> 6] |= 1ULL << (page & 63);
 			}
 			EE_NEXT();
 		}
