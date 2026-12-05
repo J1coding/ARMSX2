@@ -10,6 +10,7 @@
 #include "harness/MipsEncode.h"
 #include "harness/RecompilerTestEnvironment.h"
 #include "harness/StateSnapshot.h"
+#include "harness/VuEncode.h"
 
 #include "Cache.h"
 #include "Config.h"
@@ -20,6 +21,7 @@
 #include "R3000A.h"
 #include "R5900.h"
 #include "VU.h"
+#include "VUmicro.h"
 #include "common/FPControl.h"
 #include "ee_divtrace.h"
 #include "no-jit-improvements.h"
@@ -29,6 +31,7 @@
 
 #include <cstring>
 #include <functional>
+#include <memory>
 #include <sstream>
 #include <vector>
 
@@ -2964,6 +2967,113 @@ TEST(EeInterpBlockCache, TapeMmiNeonPackedAndEdgeCasesExact)
 	}
 
 	EXPECT_GT(NoJITImprovements::GetTapeMmiOpCountForTest(), 0u);
+}
+
+// Macro ops leave through SQC2 and CFC2, so the EE diff sees every lane and
+// flag. The second program leaves VU0 running, so its VADD has to drain it.
+TEST(EeInterpBlockCache, TapeCop2MacroOpsExact)
+{
+	const ScopedInterpCacheEnv env;
+	const auto vu0_saved = std::make_unique<VURegs>(vuRegs[0]);
+	const std::vector<MemWindow> mem_win = {{kScratch, std::vector<u8>(0x100)}};
+
+	auto set_vf = [](u32 vf, float x, float y, float z, float w) {
+		vuRegs[0].VF[vf].F[0] = x;
+		vuRegs[0].VF[vf].F[1] = y;
+		vuRegs[0].VF[vf].F[2] = z;
+		vuRegs[0].VF[vf].F[3] = w;
+	};
+	set_vf(1, 1.5f, -2.0f, 3.25f, 0.5f);
+	set_vf(2, 4.0f, 0.25f, -8.0f, 2.0f);
+	set_vf(3, -1.0f, 3.0f, 0.5f, -6.0f);
+	vuRegs[0].VI[REG_R].UL = 0x3F812345u;
+	vuRegs[0].VI[REG_VPU_STAT].UL = 0;
+	const auto vu0_pre = std::make_unique<VURegs>(vuRegs[0]);
+	auto restore_vu0 = [&vu0_pre]() { vuRegs[0] = *vu0_pre; };
+
+	const std::vector<u32> prog = {
+		MFC0(reg::t8, kCp0Count),
+		LUI(reg::a0, kScratch >> 16),
+		VMULAx_C2(0xF, 1, 2),
+		VMADDAy_C2(0xF, 2, 3),
+		VMADDw_C2(0xF, 4, 3, 1),
+		VADD_C2(0xF, 5, 1, 2),
+		VMULx_C2(0xE, 6, 5, 3),
+		VSUB_C2(0x9, 7, 6, 1),
+		VFTOI4_C2(0xF, 8, 5),
+		VITOF0_C2(0xF, 9, 8),
+		VCLIP_C2(2, 1),
+		VIADDI_C2(1, 0, 5),
+		VIADD_C2(2, 1, 1),
+		VDIV_C2(0, 1, 1, 2),
+		VWAITQ_C2(),
+		VMULq_C2(0xF, 10, 1),
+		VMFIR_C2(0xF, 11, 2),
+		VMOVE_C2(0x6, 12, 3),
+		VRNEXT_C2(0xF, 13),
+		SQC2(4, reg::a0, 0x00),
+		SQC2(5, reg::a0, 0x10),
+		SQC2(6, reg::a0, 0x20),
+		SQC2(7, reg::a0, 0x30),
+		SQC2(8, reg::a0, 0x40),
+		SQC2(9, reg::a0, 0x50),
+		SQC2(10, reg::a0, 0x60),
+		SQC2(11, reg::a0, 0x70),
+		SQC2(12, reg::a0, 0x80),
+		SQC2(13, reg::a0, 0x90),
+		CFC2(reg::t0, REG_STATUS_FLAG),
+		CFC2(reg::t1, REG_MAC_FLAG),
+		CFC2(reg::t2, REG_CLIP_FLAG),
+		CFC2(reg::t3, 2),
+		CFC2(reg::t4, REG_Q),
+		CFC2(reg::t5, REG_R),
+		MFC0(reg::t9, kCp0Count),
+		JR(reg::ra),
+		NOP,
+	};
+	const RunResult res = RunAndCompare(kProgPc, prog, {}, restore_vu0, mem_win);
+	EXPECT_EQ(res.oracle.regs.GPR.n.t3.UL[0], 10u);
+
+	// A 200-pass loop: the VU0 interpreter runs whole blocks, so it must branch
+	// to still be running when the EE reaches the VADD. The NOPs keep the
+	// branch hazard from reading vi1 as it was before the VIADDIU.
+	const std::vector<vu::VuOp> micro = {
+		vu::VuOp{vu::VIADDIU_L(1, 0, 200), vu::VNOP_U()},
+		vu::NopPair(),
+		vu::NopPair(),
+		vu::NopPair(),
+		vu::NopPair(),
+		vu::VuOp{vu::VISUBIU_L(1, 1, 1), vu::VNOP_U()},
+		vu::VuOp{vu::VIBNE_L(1, 0, -2), vu::VNOP_U()},
+		vu::NopPair(),
+		vu::VuOp{0, vu::VADD_U(vu::mask::xyzw, 9, 1, 1)},
+		vu::EBitNopPair(),
+		vu::NopPair(),
+	};
+	for (size_t i = 0; i < micro.size(); ++i)
+	{
+		std::memcpy(vuRegs[0].Micro + i * 8, &micro[i].lower, 4);
+		std::memcpy(vuRegs[0].Micro + i * 8 + 4, &micro[i].upper, 4);
+	}
+	CpuIntVU0.Clear(0, static_cast<u32>(micro.size() * 8));
+
+	const std::vector<u32> kick_prog = {
+		LUI(reg::a0, kScratch >> 16),            // 0
+		VCALLMS(0),                              // 1
+		CFC2(reg::t6, REG_VPU_STAT),             // 2
+		BEQ(reg::zero, reg::zero, Off(3, 6)),    // 3: the VADD starts a new issue path, so it runs on the tape
+		NOP,                                     // 4
+		ADDIU(reg::s7, reg::zero, 0x77),         // 5: skipped
+		VADD_C2(0xF, 14, 9, 9),                  // 6
+		SQC2(14, reg::a0, 0xA0),                 // 7
+		JR(reg::ra),                             // 8
+		NOP,                                     // 9
+	};
+	const RunResult kick = RunAndCompare(kProgPc, kick_prog, {}, restore_vu0, mem_win);
+	EXPECT_EQ(kick.oracle.regs.GPR.n.t6.UL[0] & 1u, 1u) << "VU0 finished before the macro op";
+
+	vuRegs[0] = *vu0_saved;
+	EXPECT_GT(NoJITImprovements::GetTapeCop2MacroOpCountForTest(), 0u);
 }
 
 TEST(EeInterpBlockCache, TapeCop1FpuFastpathAndBoundaryExact)
