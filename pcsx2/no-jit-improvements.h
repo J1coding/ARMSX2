@@ -199,6 +199,7 @@ namespace NoJITImprovements
 	u64 GetBlockBuildCountForTest();
 	u64 GetSpinSkipCountForTest();
 	// Words of the blocks built (body and cached delay slot), and the issue model's Classify calls made building them.
+	u32 GetPoolCursorForTest();
 	u64 GetBuiltWordCountForTest();
 	u64 GetBuildClassifyCountForTest();
 #endif

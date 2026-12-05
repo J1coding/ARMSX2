@@ -3153,6 +3153,11 @@ namespace NoJITImprovements
 		return s_block_builds;
 	}
 
+	u32 GetPoolCursorForTest()
+	{
+		return s_pool_cursor;
+	}
+
 	u64 GetBuiltWordCountForTest()
 	{
 		return s_built_words;

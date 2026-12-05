@@ -981,6 +981,38 @@ TEST(EeInterpBlockCache, DataStoreOnACodePageKeepsTheBlock)
 	EXPECT_EQ(res.cached_warm.regs.GPR.n.v0.UL[0], 5u);
 }
 
+// Two blocks that share a slot evict each other on every lookup. Each rebuild fits the pool region the slot's
+// last block used, so the pool cursor stays where it is and the pool is never reset.
+TEST(EeInterpBlockCache, CollidingBlocksRebuildWithoutGrowingThePool)
+{
+	const ScopedInterpCacheEnv env;
+	constexpr u32 kOther = kProgPc ^ 0x100010u; // identical ((pc >> 2) ^ (pc >> 18)) & (BLOCK_CACHE_SIZE - 1)
+	const std::vector<u32> prog = {ADDIU(reg::v0, reg::v0, 1), JR(reg::ra), NOP};
+	const std::vector<u32> other = {ADDIU(reg::v0, reg::v0, 2), JR(reg::ra), NOP};
+	LoadWords(kProgPc, prog);
+	LoadWords(kOther, other);
+	intCpu.Reset();
+
+	ASSERT_NE(NoJITImprovements::LookupOrBuildEEBlock(kProgPc), nullptr);
+	ASSERT_NE(NoJITImprovements::LookupOrBuildEEBlock(kOther), nullptr);
+	const u32 cursor = NoJITImprovements::GetPoolCursorForTest();
+	for (int i = 0; i < 100000; ++i)
+	{
+		const NoJITImprovements::EEBlockHeader* const a = NoJITImprovements::LookupOrBuildEEBlock(kProgPc);
+		ASSERT_NE(a, nullptr);
+		ASSERT_EQ(a->start_pc, kProgPc);
+		ASSERT_EQ(NoJITImprovements::g_ee_pool_code[a->pool_offset], prog[0]);
+		const NoJITImprovements::EEBlockHeader* const b = NoJITImprovements::LookupOrBuildEEBlock(kOther);
+		ASSERT_NE(b, nullptr);
+		ASSERT_EQ(b->start_pc, kOther);
+		ASSERT_EQ(NoJITImprovements::g_ee_pool_code[b->pool_offset], other[0]);
+		ASSERT_EQ(NoJITImprovements::GetPoolCursorForTest(), cursor) << "pass " << i;
+	}
+
+	const RunResult res = RunAndCompare(kProgPc, prog);
+	EXPECT_EQ(res.cached_warm.regs.GPR.n.v0.UL[0], 1u);
+}
+
 TEST(EeInterpBlockCache, VtlbFastpathRespectsCacheEmulation)
 {
 	const ScopedInterpCacheEnv env;
