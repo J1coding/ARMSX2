@@ -191,6 +191,8 @@ namespace NoJITImprovements
 	bool IsCacheEnabledForTest();
 	u64 GetTapeSpecializedOpCountForTest();
 	u64 GetTapeChainCountForTest();
+	// Taken exits that checked their link in full instead of trusting it.
+	u64 GetTakenLinkCheckCountForTest();
 	u64 GetTapeFusedOpCountForTest();
 	u64 GetTapeMmiOpCountForTest();
 	u64 GetTapeCop2MacroOpCountForTest();

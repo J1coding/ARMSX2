@@ -70,14 +70,17 @@ namespace NoJITImprovements
 		static u64 s_built_words = 0;
 		static u64 s_build_classifies = 0;
 		static u64 s_spin_skips = 0;
+		static u64 s_taken_link_checks = 0;
 #define EE_TAPE_NOTE_CHAIN() \
 	do \
 	{ \
 		++ctx->chainedBlocks; \
 		++s_tape_chain_count; \
 	} while (0)
+#define EE_TAPE_NOTE_LINK_CHECK() (++s_taken_link_checks)
 #else
 #define EE_TAPE_NOTE_CHAIN() ((void)0)
+#define EE_TAPE_NOTE_LINK_CHECK() ((void)0)
 #endif
 
 #if EE_TAPE_DIRECT_THREADED
@@ -133,7 +136,7 @@ namespace NoJITImprovements
 #define EE_CHAIN_TAKEN(blk, tar) \
 	do \
 	{ \
-		if ((blk)->taken_pc == (tar) && IsChainable((blk)->taken_link, (tar), ctx)) [[likely]] \
+		if ((blk)->taken_pc == (tar) && (EE_TAPE_NOTE_LINK_CHECK(), IsChainable((blk)->taken_link, (tar), ctx))) [[likely]] \
 			EE_CHAIN_TO((blk)->taken_link); \
 		EEBlockHeader* const _cand = &ctx->blockTable[GetCacheIndex(tar)]; \
 		if (IsChainable(_cand, (tar), ctx)) [[likely]] \
@@ -2999,6 +3002,7 @@ namespace NoJITImprovements
 #ifdef PCSX2_RECOMPILER_TESTS
 		s_tape_specialized_ops = 0;
 		s_tape_chain_count = 0;
+		s_taken_link_checks = 0;
 		s_tape_fused_ops = 0;
 		s_tape_mmi_ops = 0;
 		s_tape_cop2_ops = 0;
@@ -3121,6 +3125,11 @@ namespace NoJITImprovements
 	u64 GetTapeChainCountForTest()
 	{
 		return s_tape_chain_count;
+	}
+
+	u64 GetTakenLinkCheckCountForTest()
+	{
+		return s_taken_link_checks;
 	}
 
 	u64 GetTapeFusedOpCountForTest()
