@@ -3855,6 +3855,10 @@ TEST(EeInterpBlockCache, SpinLoopFastForwardRefusesWhatCanEndTheLap)
 	written_base[4] = LW(reg::v0, 4, reg::t3);
 	ExpectNoSkip("a load whose base the lap writes", written_base);
 
+	std::vector<u32> counting = base;
+	counting[12] = ADDIU(reg::a1, reg::a1, 1);
+	ExpectNoSkip("a lap that counts", counting);
+
 	// The BIOS idle loop's head makes the back edge's block MAY_WAITLOOP, which intCheckWaitLoop owns.
 	{
 		constexpr u32 kHead = 0x81fc0u;
@@ -3862,6 +3866,24 @@ TEST(EeInterpBlockCache, SpinLoopFastForwardRefusesWhatCanEndTheLap)
 	}
 
 	ExpectNoSkip("a lap of five blocks", LongerSpinProgram(2));
+
+	// The inner back edge sees the same registers on every pass of the outer loop, but the lap it starts leaves
+	// through the outer loop's store.
+	ExpectNoSkip("a head entered from outside the lap",
+		{
+			LUI(reg::gp, kSpinData >> 16),        // 0
+			ADDIU(reg::s1, reg::zero, 1000),      // 1
+			ADDIU(reg::t0, reg::zero, 0),         // 2
+			XORI(reg::t0, reg::t0, 1),            // 3: head
+			BNE(reg::t0, reg::zero, Off(4, 3)),   // 4
+			NOP,                                  // 5
+			SW(reg::s1, 12, reg::gp),             // 6
+			ADDIU(reg::s1, reg::s1, -1),          // 7
+			BNE(reg::s1, reg::zero, Off(8, 3)),   // 8
+			NOP,                                  // 9
+			JR(reg::ra),                          // 10
+			NOP,                                  // 11
+		});
 
 	{
 		const IopThreadMode saved = IopThread::s_mode;

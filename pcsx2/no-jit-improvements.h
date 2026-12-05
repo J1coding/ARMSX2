@@ -67,6 +67,8 @@ namespace NoJITImprovements
 		BLOCK_FLAG_ENDS_ISSUE_PATH = 1u << 3,
 		BLOCK_FLAG_MAY_WAITLOOP = 1u << 4,
 		BLOCK_FLAG_NO_CHAIN_IN = 1u << 5,
+		// Only ALU ops, branches, jumps and loads: a lap of such blocks changes nothing but GPRs and the cycle.
+		BLOCK_FLAG_PURE = 1u << 6,
 	};
 
 	struct alignas(64) EEBlockHeader
@@ -82,12 +84,14 @@ namespace NoJITImprovements
 		u16 not_taken_total = 0;
 		u8 instruction_count = 0;
 		u8 flags = 0;
-		u16 pad = 0;
+		u8 spin_misses = 0;
+		u8 pad = 0;
 		EEBlockHeader* taken_link = nullptr;
 		EEBlockHeader* fallthrough_link = nullptr;
 		u32 taken_pc = 0;
 		u32 fallthrough_pc = 0;
-		u32 link_pad[2] = {};
+		u32 gpr_writes = 0;
+		u32 link_pad = 0;
 	};
 	static_assert(sizeof(EEBlockHeader) == 64);
 

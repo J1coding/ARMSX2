@@ -8,6 +8,7 @@
 #include "DebugTools/Breakpoints.h"
 #include "EECycleRate.h"
 #include "EeFpuModel.h"
+#include "IopThread/IopThreadMode.h"
 #include "R5900IssueModel.h"
 #include "R5900OpcodeTables.h"
 #include "VU.h"
@@ -125,6 +126,23 @@ namespace NoJITImprovements
 	} while (0)
 #define EE_STOP() return nullptr
 #endif
+
+#define EE_CHAIN_TAKEN(blk, tar) \
+	do \
+	{ \
+		if ((blk)->taken_pc == (tar) && IsChainable((blk)->taken_link, (tar), ctx)) [[likely]] \
+			EE_CHAIN_TO((blk)->taken_link); \
+		EEBlockHeader* const _cand = &ctx->blockTable[GetCacheIndex(tar)]; \
+		if (IsChainable(_cand, (tar), ctx)) [[likely]] \
+		{ \
+			(blk)->taken_link = _cand; \
+			(blk)->taken_pc = (tar); \
+			EE_CHAIN_TO(_cand); \
+		} \
+		cpuRegs.pc = (tar); \
+		g_deferred.block = nullptr; \
+		EE_STOP(); \
+	} while (0)
 
 		static __fi u32 GetCacheIndex(u32 pc)
 		{
@@ -1817,6 +1835,227 @@ namespace NoJITImprovements
 			EE_STOP();
 		}
 
+		// GTA SA waits for its frame in a lap of pure blocks that reads two RAM words. A lap run from the state at its
+		// back edge that comes back with the same registers and cycle remainder repeats until an event handler changes
+		// what it reads, and no event test inside a lap compares a later cycle than the lap's end. So every lap that
+		// ends before the next event can be skipped, and the lap after them fires that event where it would.
+		static bool IsSpinLoad(u32 code)
+		{
+			switch (code >> 26)
+			{
+				case 0x20: case 0x21: case 0x23: case 0x24: case 0x25: case 0x27: case 0x37:
+					return true;
+				default:
+					return false;
+			}
+		}
+
+		// Jumps and branches that link or jump to a register leave no lap the tape chains around, so they are not pure.
+		static bool IsSpinPureOp(u32 code, u32& writes)
+		{
+			const u32 rt = (code >> 16) & 0x1Fu;
+			const u32 rd = (code >> 11) & 0x1Fu;
+			switch (code >> 26)
+			{
+				case 0x00:
+					switch (code & 0x3Fu)
+					{
+						case 0x00: case 0x02: case 0x03: case 0x04: case 0x06: case 0x07: case 0x0A: case 0x0B:
+						case 0x14: case 0x16: case 0x17: case 0x21: case 0x23: case 0x24: case 0x25: case 0x26:
+						case 0x27: case 0x2A: case 0x2B: case 0x2D: case 0x2F: case 0x38: case 0x3A: case 0x3B:
+						case 0x3C: case 0x3E: case 0x3F:
+							writes |= 1u << rd;
+							return true;
+						default:
+							return false;
+					}
+				case 0x01:
+					return rt <= 0x03u;
+				case 0x02: case 0x04: case 0x05: case 0x06: case 0x07: case 0x14: case 0x15: case 0x16: case 0x17:
+					return true;
+				case 0x09: case 0x0A: case 0x0B: case 0x0C: case 0x0D: case 0x0E: case 0x0F: case 0x19:
+					writes |= 1u << rt;
+					return true;
+				default:
+					if (!IsSpinLoad(code))
+						return false;
+					writes |= 1u << rt;
+					return true;
+			}
+		}
+
+		// Whether a pure block's closing jump or branch is taken (BuildBlock never puts one in a body slot).
+		static bool SpinBranchTaken(u32 code, const GPR_reg* gpr)
+		{
+			const s64 rs = gpr[(code >> 21) & 0x1Fu].SD[0];
+			const s64 rt = gpr[(code >> 16) & 0x1Fu].SD[0];
+			switch (code >> 26)
+			{
+				case 0x01: return ((code >> 16) & 1u) ? rs >= 0 : rs < 0;
+				case 0x04: case 0x14: return rs == rt;
+				case 0x05: case 0x15: return rs != rt;
+				case 0x06: case 0x16: return rs <= 0;
+				case 0x07: case 0x17: return rs > 0;
+				default: return true;
+			}
+		}
+
+		// One load, read as Op_Load reads it, when it is aligned and its address is EE RAM or the scratchpad.
+		static bool SpinLoad(u32 code, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, const EeExecCtx* ctx)
+		{
+			const u32 rt = (code >> 16) & 0x1Fu;
+			const u32 addr = gpr[(code >> 21) & 0x1Fu].UL[0] + static_cast<u32>(static_cast<s32>(static_cast<s16>(code)));
+			const u32 size_mask = (code >> 26) == 0x37u ? 7u : ((code >> 26) & 3u) == 3u ? 3u : ((code >> 26) & 1u);
+			const uptr p = vmap[addr >> 12].raw() + addr;
+			if ((addr & size_mask) != 0 || static_cast<sptr>(p) < 0 || p - ctx->eeMemBase >= kTrackedRamBytes)
+				return false;
+			if (rt == 0)
+				return true;
+			switch (code >> 26)
+			{
+				case 0x20: gpr[rt].SD[0] = *reinterpret_cast<const s8*>(p); break;
+				case 0x21: gpr[rt].SD[0] = *reinterpret_cast<const s16*>(p); break;
+				case 0x23: gpr[rt].SD[0] = *reinterpret_cast<const s32*>(p); break;
+				case 0x24: gpr[rt].UD[0] = *reinterpret_cast<const u8*>(p); break;
+				case 0x25: gpr[rt].UD[0] = *reinterpret_cast<const u16*>(p); break;
+				case 0x27: gpr[rt].UD[0] = *reinterpret_cast<const u32*>(p); break;
+				default: gpr[rt].UD[0] = *reinterpret_cast<const u64*>(p); break;
+			}
+			return true;
+		}
+
+		// One body or delay word of a pure block: a load as above, anything else through its interpreter function.
+		static bool SpinRunWord(const EEBlockHeader* b, u32 w, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap,
+			const EeExecCtx* ctx, u32& load_bases)
+		{
+			const u32 code = g_ee_pool_code[b->pool_offset + w];
+			if (IsSpinLoad(code))
+			{
+				load_bases |= 1u << ((code >> 21) & 0x1Fu);
+				return SpinLoad(code, gpr, vmap, ctx);
+			}
+			cpuRegs.code = code;
+			g_ee_pool_fn[b->pool_offset + w]();
+			return true;
+		}
+
+		static EEBlockHeader* SpinNextBlock(EEBlockHeader* link, u32 pc, const EeExecCtx* ctx)
+		{
+			if (IsChainable(link, pc, ctx))
+				return link;
+			EEBlockHeader* const cand = &ctx->blockTable[GetCacheIndex(pc)];
+			return IsChainable(cand, pc, ctx) ? cand : nullptr;
+		}
+
+		constexpr u32 kSpinMaxBlocks = 4;
+		constexpr u8 kSpinMissLimit = 4;
+
+		template <bool kSpin>
+		static EE_RET_TYPE Op_Term_BranchExit(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx);
+
+		// After kSpinMissLimit failed checks in a row the block gets the plain exit back until it is rebuilt.
+		static void MissSpin(EEBlockHeader* blk)
+		{
+			if (++blk->spin_misses < kSpinMissLimit)
+				return;
+			EeTapeOp* op = &g_ee_pool_tape[blk->pool_offset];
+			while (op->fn != Op_Term_BranchExit<true>)
+				++op;
+			op->fn = Op_Term_BranchExit<false>;
+		}
+
+		// Runs one lap from tar on the registers as they are, with the block words and charges the tape would use,
+		// and puts the registers back. Returns the lap's cycles if it ends at tar in the state it started from.
+		static u64 SpinLapCycles(EeExecCtx* ctx, EEBlockHeader* blk, GPR_reg* gpr,
+			const vtlb_private::VTLBVirtual* vmap, u32 tar)
+		{
+			GPR_reg start[32];
+			std::memcpy(start, gpr, sizeof(start));
+			const u32 saved_code = cpuRegs.code;
+			const u32 rem = *ctx->cpuBlockCycles;
+			u32 lap_rem = rem;
+			u64 lap_cycles = 0;
+			u32 writes = 0;
+			u32 load_bases = 0;
+			bool closed = false;
+			u32 pc = tar;
+			EEBlockHeader* link = blk->taken_link;
+			for (u32 n = 0; n < kSpinMaxBlocks && !closed; ++n)
+			{
+				EEBlockHeader* const b = SpinNextBlock(link, pc, ctx);
+				if (!b || (b->flags & BLOCK_FLAG_PURE) == 0)
+					break;
+				writes |= b->gpr_writes;
+				const bool ends_branch = (b->flags & BLOCK_FLAG_ENDS_WITH_BRANCH) != 0;
+				const u32 body = b->instruction_count - (ends_branch ? 1u : 0u);
+				bool ran = true;
+				for (u32 w = 0; ran && w < body; ++w)
+					ran = SpinRunWord(b, w, gpr, vmap, ctx, load_bases);
+				if (!ran)
+					break;
+				bool taken = false;
+				if (ends_branch)
+				{
+					taken = SpinBranchTaken(g_ee_pool_code[b->pool_offset + body], gpr);
+					const bool likely = (b->flags & BLOCK_FLAG_IS_LIKELY_BRANCH) != 0;
+					if ((taken || !likely) && !SpinRunWord(b, b->instruction_count, gpr, vmap, ctx, load_bases))
+						break;
+				}
+				if (taken)
+				{
+					const u32 bc = lap_rem + static_cast<u32>(b->taken_total) * ctx->eighths;
+					lap_cycles += std::max(1u, bc >> 3);
+					lap_rem = bc & 7u;
+					pc = b->taken_pc;
+					link = b->taken_link;
+				}
+				else
+				{
+					lap_rem += static_cast<u32>(ends_branch ? b->not_taken_total : b->end_none_total) * ctx->eighths;
+					pc = b->fallthrough_pc;
+					link = b->fallthrough_link;
+				}
+				closed = (pc == tar);
+			}
+			const bool fixed = closed && lap_cycles != 0 && lap_rem == rem && (load_bases & writes) == 0 &&
+							   std::memcmp(start, gpr, sizeof(start)) == 0;
+			std::memcpy(gpr, start, sizeof(start));
+			cpuRegs.code = saved_code;
+			return fixed ? lap_cycles : 0;
+		}
+
+		[[gnu::cold, gnu::noinline]] static void SkipSpinLaps(
+			EeExecCtx* ctx, EEBlockHeader* blk, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, u32 tar)
+		{
+			// Another IOP thread mode lets the IOP write EE memory while the lap runs.
+			const u64 lap_cycles =
+				(IopThread::GetMode() == IopThreadMode::Off) ? SpinLapCycles(ctx, blk, gpr, vmap, tar) : 0;
+			if (lap_cycles == 0)
+			{
+				MissSpin(blk);
+				return;
+			}
+			blk->spin_misses = 0;
+			const u64 laps = (cpuRegs.nextEventCycle - cpuRegs.cycle - 1u) / lap_cycles;
+			cpuRegs.cycle += laps * lap_cycles;
+#ifdef PCSX2_RECOMPILER_TESTS
+			s_spin_skips += (laps != 0) ? 1u : 0u;
+#endif
+		}
+
+		EE_TAPE_COLD static EE_RET_TYPE Slow_SpinBackEdge(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		{
+			EEBlockHeader* const blk = ctx->curBlock;
+			const u32 tar = ctx->branchTarget;
+			SkipSpinLaps(ctx, blk, gpr, vmap, tar);
+			EE_CHAIN_TAKEN(blk, tar);
+		}
+
+		// A pure block whose taken target is at or before its start gets the instance that offers each back edge to
+		// SkipSpinLaps.
+		template <bool kSpin>
 		static EE_RET_TYPE Op_Term_BranchExit(
 			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
 		{
@@ -1842,20 +2081,10 @@ namespace NoJITImprovements
 				if (static_cast<s64>(cpuRegs.cycle - cpuRegs.nextEventCycle) >= 0) [[unlikely]]
 					EE_TAIL(Slow_TakenEventExit);
 
-				if (blk->taken_pc == tar && IsChainable(blk->taken_link, tar, ctx)) [[likely]]
-					EE_CHAIN_TO(blk->taken_link);
+				if constexpr (kSpin)
+					EE_TAIL(Slow_SpinBackEdge);
 
-				EEBlockHeader* const cand = &ctx->blockTable[GetCacheIndex(tar)];
-				if (IsChainable(cand, tar, ctx)) [[likely]]
-				{
-					blk->taken_link = cand;
-					blk->taken_pc = tar;
-					EE_CHAIN_TO(cand);
-				}
-
-				cpuRegs.pc = tar;
-				g_deferred.block = nullptr;
-				EE_STOP();
+				EE_CHAIN_TAKEN(blk, tar);
 			}
 
 			if (!g_deferred.block) [[unlikely]]
@@ -2550,7 +2779,7 @@ namespace NoJITImprovements
 #else
 						(void)br_spec;
 #endif
-						dst_tape[tape_len++] = EeTapeOp{Op_Term_BranchExit};
+						dst_tape[tape_len++] = EeTapeOp{Op_Term_BranchExit<false>};
 
 						const u32 with_delay =
 							total_cycles + R5900::Issue::Step(sim, delay_pc, delay_code);
@@ -2586,6 +2815,20 @@ namespace NoJITImprovements
 			if (std::find(s_chain_barriers.begin(), s_chain_barriers.end(), pc) != s_chain_barriers.end())
 				flags |= BLOCK_FLAG_NO_CHAIN_IN;
 
+			// intCheckWaitLoop owns MAY_WAITLOOP blocks, and a branch with its delay slot left out stops the tape.
+			u32 gpr_writes = 0;
+			bool pure = (flags & BLOCK_FLAG_MAY_WAITLOOP) == 0 &&
+						(flags & (BLOCK_FLAG_ENDS_WITH_BRANCH | BLOCK_FLAG_HAS_CACHED_DELAY)) != BLOCK_FLAG_ENDS_WITH_BRANCH;
+			for (u32 w = 0; pure && w < count + has_cached_delay; ++w)
+				pure = IsSpinPureOp(dst_code[w], gpr_writes);
+			if (pure)
+				flags |= BLOCK_FLAG_PURE;
+			for (u32 t = 0; pure && taken_pc <= pc && t < tape_len; ++t)
+			{
+				if (dst_tape[t].fn == Op_Term_BranchExit<false>)
+					dst_tape[t].fn = Op_Term_BranchExit<true>;
+			}
+
 			hdr.start_pc = pc;
 			hdr.phys_page = phys_page;
 			hdr.pool_offset = pool_offset;
@@ -2596,10 +2839,12 @@ namespace NoJITImprovements
 			hdr.not_taken_total = not_taken_total;
 			hdr.instruction_count = static_cast<u8>(count);
 			hdr.flags = flags;
+			hdr.spin_misses = 0;
 			hdr.taken_link = nullptr;
 			hdr.fallthrough_link = nullptr;
 			hdr.taken_pc = taken_pc;
 			hdr.fallthrough_pc = fallthrough_pc;
+			hdr.gpr_writes = gpr_writes & ~1u;
 
 			if (phys_page != kRomPageSentinel)
 			{
