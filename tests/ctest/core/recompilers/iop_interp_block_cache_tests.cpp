@@ -9,6 +9,7 @@
 #include "harness/RecompilerTestEnvironment.h"
 #include "harness/StateSnapshot.h"
 
+#include "CDVD/CDVD.h"
 #include "Config.h"
 #include "IopCounters.h"
 #include "IopHw.h"
@@ -512,6 +513,53 @@ TEST(IopInterpBlockCache, IrxImportSyscallRfeInterruptHooksAndPs1ModeCycleExact)
 	EXPECT_GT(psxIntGetTapeOpCountForTest(), 0u);
 }
 
+TEST(IopInterpBlockCache, CdvdPendingNotDueKeepsTheTapeChained)
+{
+	const ScopedIopTapeEnv env;
+	// With 16 sectors buffered and a read running, a due sector-ready event clears its own bit and nothing else.
+	const int saved_reading = cdvd.Reading;
+	const u8 saved_buffered = cdvd.nextSectorsBuffered;
+	cdvd.Reading = 1;
+	cdvd.nextSectorsBuffered = 16;
+
+	using namespace reg;
+	Load(kProg, {ADDIU(s1, zero, 40), ADDIU(s1, s1, -1), BNE(s1, zero, Off(2, 1)), ADDIU(v0, v0, 1), JR(ra), NOP});
+	constexpr u32 kRead = 1u << IopEvt_CdvdRead;
+	constexpr u32 kReady = 1u << IopEvt_CdvdSectorReady;
+	const auto seed = [](u32 pending, s32 ready_in) {
+		Seed(kProg);
+		psxRegs.interrupt = pending;
+		for (const IopEventId n : {IopEvt_CdvdRead, IopEvt_CdvdSectorReady, IopEvt_SIF2})
+		{
+			psxRegs.sCycle[n] = psxRegs.cycle;
+			psxRegs.eCycle[n] = n == IopEvt_CdvdSectorReady ? ready_in : 100000;
+		}
+	};
+
+	// Slices that end at a taken branch in the loop and in the parking spin after it; neither event comes due.
+	for (const s32 budget : {8 * 4, 8 * 31, 8 * 61, 8 * 1000})
+	{
+		seed(kRead | kReady, 90000);
+		const Pass legacy = RunAndCompare("not due, budget " + std::to_string(budget), {}, budget);
+		EXPECT_EQ(legacy.snap.regs.interrupt, kRead | kReady);
+		EXPECT_LE(psxIntGetTapeChainCountForTest(), 8u) << "taken branches left their links for the full event test";
+	}
+
+	// Sector ready comes due inside the loop and is the only event taken.
+	seed(kRead | kReady, 50);
+	const Pass due = RunAndCompare("sector ready due", {}, 8 * 1000);
+	EXPECT_EQ(due.snap.regs.interrupt, kRead);
+	EXPECT_EQ(due.snap.regs.GPR.n.v0, 40u);
+
+	// Any other pending event sends every taken branch to the full event test.
+	seed(kRead | (1u << IopEvt_SIF2), 0);
+	RunAndCompare("SIF2 pending", {}, 8 * 1000);
+	EXPECT_GE(psxIntGetTapeChainCountForTest(), 2u * 39u);
+
+	cdvd.Reading = saved_reading;
+	cdvd.nextSectorsBuffered = saved_buffered;
+}
+
 TEST(IopInterpBlockCache, IdleSpinSkipsWholeTripsAndLandsWhereTheLoopWould)
 {
 	const ScopedIopTapeEnv env;
@@ -549,4 +597,21 @@ TEST(IopInterpBlockCache, IdleSpinSkipsWholeTripsAndLandsWhereTheLoopWould)
 	Seed(kProg);
 	RunAndCompare("long idle", windows, 8 * 100000);
 	EXPECT_GT(psxIntGetTapeIdleTripsSkippedForTest(), 2u * 49990u);
+
+	// A CDVD event pending inside the spin: no trip is skipped past it.
+	const int saved_reading = cdvd.Reading;
+	const u8 saved_buffered = cdvd.nextSectorsBuffered;
+	cdvd.Reading = 1;
+	cdvd.nextSectorsBuffered = 16;
+	for (const s32 ready_in : {501, 150001})
+	{
+		Seed(kProg);
+		psxRegs.interrupt = 1u << IopEvt_CdvdSectorReady;
+		psxRegs.sCycle[IopEvt_CdvdSectorReady] = psxRegs.cycle;
+		psxRegs.eCycle[IopEvt_CdvdSectorReady] = ready_in;
+		const Pass legacy = RunAndCompare("sector ready in " + std::to_string(ready_in), windows, 8 * 100000);
+		EXPECT_EQ(legacy.snap.regs.interrupt, ready_in < 100000 ? 0u : 1u << IopEvt_CdvdSectorReady);
+	}
+	cdvd.Reading = saved_reading;
+	cdvd.nextSectorsBuffered = saved_buffered;
 }
