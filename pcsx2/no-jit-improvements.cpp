@@ -148,10 +148,12 @@ namespace NoJITImprovements
 		EE_STOP(); \
 	} while (0)
 
-		// Slots 2k and 2k+1 form a set; a block sits in either.
+		// Slots 2k and 2k+1 form a set; a block sits in either. The multiplicative hash spreads code that sits at
+		// the same offset in different 256 KB regions, which a hash of a few address bits puts in one set.
 		static __fi u32 GetCacheSet(u32 pc)
 		{
-			return ((pc >> 2) ^ (pc >> 18)) & (BLOCK_CACHE_SIZE - 2);
+			static_assert(BLOCK_CACHE_SIZE == (1u << 17), "the hash's top 16 bits pick one of 65536 sets");
+			return ((pc >> 2) * 0x9E3779B1u) >> 16 << 1;
 		}
 
 		static __fi bool IsChainable(const EEBlockHeader* next, u32 expected_pc, const EeExecCtx* ctx)
@@ -3206,6 +3208,11 @@ namespace NoJITImprovements
 	u32 GetPoolCursorForTest()
 	{
 		return s_pool_cursor;
+	}
+
+	u32 GetCacheSetForTest(u32 pc)
+	{
+		return GetCacheSet(pc);
 	}
 
 	u64 GetBuiltWordCountForTest()

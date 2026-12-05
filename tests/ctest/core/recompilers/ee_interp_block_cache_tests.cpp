@@ -272,6 +272,19 @@ RunResult RunAndCompare(u32 entry_pc,
 	return res;
 }
 
+// n word addresses from 1 MB up whose blocks land in the same block table set as pc's.
+std::vector<u32> SameSetPcs(u32 pc, size_t n)
+{
+	std::vector<u32> out;
+	const u32 set = NoJITImprovements::GetCacheSetForTest(pc);
+	for (u32 a = 0x100000; out.size() < n; a += 4)
+	{
+		if (NoJITImprovements::GetCacheSetForTest(a) == set)
+			out.push_back(a);
+	}
+	return out;
+}
+
 } // namespace
 
 TEST(EeInterpBlockCache, StraightLineAndTakenBranchCycleExact)
@@ -986,8 +999,9 @@ TEST(EeInterpBlockCache, DataStoreOnACodePageKeepsTheBlock)
 TEST(EeInterpBlockCache, CollidingBlocksRebuildWithoutGrowingThePool)
 {
 	const ScopedInterpCacheEnv env;
-	// Three blocks with identical ((pc >> 2) ^ (pc >> 18)) & 0xFFFF: a set holds two, so they keep replacing each other.
-	const u32 pcs[3] = {kProgPc, kProgPc ^ 0x100010u, kProgPc ^ 0x200020u};
+	// Three blocks in one set, which holds two, so they keep replacing each other.
+	const std::vector<u32> others = SameSetPcs(kProgPc, 2);
+	const u32 pcs[3] = {kProgPc, others[0], others[1]};
 	const std::vector<u32> progs[3] = {
 		{ADDIU(reg::v0, reg::v0, 1), JR(reg::ra), NOP},
 		{ADDIU(reg::v0, reg::v0, 2), JR(reg::ra), NOP},
@@ -1018,7 +1032,7 @@ TEST(EeInterpBlockCache, CollidingBlocksRebuildWithoutGrowingThePool)
 TEST(EeInterpBlockCache, TwoBlocksSharingASlotAlternateWithoutRebuilding)
 {
 	const ScopedInterpCacheEnv env;
-	constexpr u32 kOther = kProgPc ^ 0x100010u; // identical ((pc >> 2) ^ (pc >> 18)) & 0xFFFF
+	const u32 kOther = SameSetPcs(kProgPc, 1)[0];
 	const std::vector<u32> prog = {ADDIU(reg::v0, reg::v0, 1), JR(reg::ra), NOP};
 	const std::vector<u32> other = {ADDIU(reg::v0, reg::v0, 2), JR(reg::ra), NOP};
 	LoadWords(kProgPc, prog);
@@ -1046,7 +1060,7 @@ TEST(EeInterpBlockCache, TwoBlocksSharingASlotAlternateWithoutRebuilding)
 TEST(EeInterpBlockCache, RangeClearDropsABlockInEitherWayOfItsSet)
 {
 	const ScopedInterpCacheEnv env;
-	constexpr u32 kOther = kProgPc ^ 0x100010u; // the same set as kProgPc
+	const u32 kOther = SameSetPcs(kProgPc, 1)[0];
 	LoadWords(kProgPc, {ADDIU(reg::v0, reg::v0, 1), JR(reg::ra), NOP});
 	LoadWords(kOther, {ADDIU(reg::v0, reg::v0, 2), JR(reg::ra), NOP});
 	intCpu.Reset();
@@ -2753,11 +2767,12 @@ TEST(EeInterpBlockCache, TapeSetCollisionAndWaitLoopExact)
 {
 	const ScopedInterpCacheEnv env;
 
-	// Part A: taken_link to a block evicted from its set (0x10100, 0x110110 and 0x210120 share one).
+	// Part A: taken_link to a block evicted from its set (0x10100, kBlockC and kBlockD share one).
 	{
 		constexpr u32 kBlockB = 0x10100u;
-		constexpr u32 kBlockC = kBlockB ^ 0x100010u; // identical ((pc >> 2) ^ (pc >> 18)) & 0xFFFF
-		constexpr u32 kBlockD = kBlockB ^ 0x200020u; // the same set again
+		const std::vector<u32> same_set = SameSetPcs(kBlockB, 2);
+		const u32 kBlockC = same_set[0];
+		const u32 kBlockD = same_set[1];
 		const std::vector<u32> main_prog = {
 			ADDIU(reg::t0, reg::zero, 4),          // 0: 0x10000
 			ADDIU(reg::t1, reg::zero, 2),          // 1: 0x10004 (evict trigger iter)
@@ -2781,14 +2796,14 @@ TEST(EeInterpBlockCache, TapeSetCollisionAndWaitLoopExact)
 			NOP,                                   // 6: 0x10118
 		};
 		const std::vector<u32> block_c = {
-			ADDIU(reg::s1, reg::s1, 10),           // 0: 0x110110
-			J(kBlockD),                            // 1: 0x110114
-			NOP,                                   // 2: 0x110118
+			ADDIU(reg::s1, reg::s1, 10),
+			J(kBlockD),
+			NOP,
 		};
 		const std::vector<u32> block_d = {
-			ADDIU(reg::s1, reg::s1, 10),           // 0: 0x210120 (evicts 0x10100 from the set)
-			J(kProgPc + 4u * 4u),                  // 1: 0x210124
-			NOP,                                   // 2: 0x210128
+			ADDIU(reg::s1, reg::s1, 10),           // evicts 0x10100 from the set
+			J(kProgPc + 4u * 4u),
+			NOP,
 		};
 
 		const RunResult res = RunAndCompare(
@@ -2805,16 +2820,21 @@ TEST(EeInterpBlockCache, TapeSetCollisionAndWaitLoopExact)
 	}
 
 	// Part B: fallthrough_link to a block evicted from its set across normal not-taken, likely not-taken,
-	// and page-edge Op_Term_EndNone (pc ^ 0x100010 and pc ^ 0x200020 share pc's set).
+	// and page-edge Op_Term_EndNone (two evictors share each target's set).
 	{
 		constexpr u32 kEntry = 0x10FD0u;
 		constexpr u32 kLoopHead = 0x10FD8u;
-		constexpr u32 kEvictNormal = 0x10FE0u ^ 0x100010u;   // collides with 0x10FE0
-		constexpr u32 kEvictNormal2 = 0x10FE0u ^ 0x200020u;
-		constexpr u32 kEvictLikely = 0x10FE8u ^ 0x100010u;   // collides with 0x10FE8
-		constexpr u32 kEvictLikely2 = 0x10FE8u ^ 0x200020u;
-		constexpr u32 kEvictPageEdge = 0x11000u ^ 0x100010u; // collides with 0x11000
-		constexpr u32 kEvictPageEdge2 = 0x11000u ^ 0x200020u;
+		const std::vector<u32> normal = SameSetPcs(0x10FE0u, 2);
+		const std::vector<u32> likely = SameSetPcs(0x10FE8u, 2);
+		const std::vector<u32> page_edge = SameSetPcs(0x11000u, 2);
+		const u32 kEvictNormal = normal[0], kEvictNormal2 = normal[1];
+		const u32 kEvictLikely = likely[0], kEvictLikely2 = likely[1];
+		const u32 kEvictPageEdge = page_edge[0], kEvictPageEdge2 = page_edge[1];
+		for (const u32 a : {kEvictNormal, kEvictNormal2, kEvictLikely, kEvictLikely2, kEvictPageEdge, kEvictPageEdge2})
+		{
+			for (const u32 b : {kEvictNormal, kEvictNormal2, kEvictLikely, kEvictLikely2, kEvictPageEdge, kEvictPageEdge2})
+				ASSERT_TRUE(a == b || a + 8 <= b || b + 8 <= a) << "two two-word evictors overlap";
+		}
 
 		const std::vector<u32> main_prog = {
 			ADDIU(reg::t0, reg::zero, 4),           // 0: 0x10FD0
