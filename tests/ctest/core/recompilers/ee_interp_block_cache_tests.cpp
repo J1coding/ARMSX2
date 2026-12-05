@@ -986,30 +986,32 @@ TEST(EeInterpBlockCache, DataStoreOnACodePageKeepsTheBlock)
 TEST(EeInterpBlockCache, CollidingBlocksRebuildWithoutGrowingThePool)
 {
 	const ScopedInterpCacheEnv env;
-	constexpr u32 kOther = kProgPc ^ 0x100010u; // identical ((pc >> 2) ^ (pc >> 18)) & (BLOCK_CACHE_SIZE - 1)
-	const std::vector<u32> prog = {ADDIU(reg::v0, reg::v0, 1), JR(reg::ra), NOP};
-	const std::vector<u32> other = {ADDIU(reg::v0, reg::v0, 2), JR(reg::ra), NOP};
-	LoadWords(kProgPc, prog);
-	LoadWords(kOther, other);
+	// Three blocks with identical ((pc >> 2) ^ (pc >> 18)) & 0xFFFF: a set holds two, so they keep replacing each other.
+	const u32 pcs[3] = {kProgPc, kProgPc ^ 0x100010u, kProgPc ^ 0x200020u};
+	const std::vector<u32> progs[3] = {
+		{ADDIU(reg::v0, reg::v0, 1), JR(reg::ra), NOP},
+		{ADDIU(reg::v0, reg::v0, 2), JR(reg::ra), NOP},
+		{ADDIU(reg::v0, reg::v0, 3), JR(reg::ra), NOP},
+	};
+	for (int k = 0; k < 3; ++k)
+		LoadWords(pcs[k], progs[k]);
 	intCpu.Reset();
 
-	ASSERT_NE(NoJITImprovements::LookupOrBuildEEBlock(kProgPc), nullptr);
-	ASSERT_NE(NoJITImprovements::LookupOrBuildEEBlock(kOther), nullptr);
+	for (int k = 0; k < 3; ++k)
+		ASSERT_NE(NoJITImprovements::LookupOrBuildEEBlock(pcs[k]), nullptr);
+	const u64 builds = NoJITImprovements::GetBlockBuildCountForTest();
 	const u32 cursor = NoJITImprovements::GetPoolCursorForTest();
 	for (int i = 0; i < 100000; ++i)
 	{
-		const NoJITImprovements::EEBlockHeader* const a = NoJITImprovements::LookupOrBuildEEBlock(kProgPc);
-		ASSERT_NE(a, nullptr);
-		ASSERT_EQ(a->start_pc, kProgPc);
-		ASSERT_EQ(NoJITImprovements::g_ee_pool_code[a->pool_offset], prog[0]);
-		const NoJITImprovements::EEBlockHeader* const b = NoJITImprovements::LookupOrBuildEEBlock(kOther);
+		const NoJITImprovements::EEBlockHeader* const b = NoJITImprovements::LookupOrBuildEEBlock(pcs[i % 3]);
 		ASSERT_NE(b, nullptr);
-		ASSERT_EQ(b->start_pc, kOther);
-		ASSERT_EQ(NoJITImprovements::g_ee_pool_code[b->pool_offset], other[0]);
+		ASSERT_EQ(b->start_pc, pcs[i % 3]);
+		ASSERT_EQ(NoJITImprovements::g_ee_pool_code[b->pool_offset], progs[i % 3][0]);
 		ASSERT_EQ(NoJITImprovements::GetPoolCursorForTest(), cursor) << "pass " << i;
 	}
+	ASSERT_EQ(NoJITImprovements::GetBlockBuildCountForTest(), builds + 100000) << "the blocks stopped replacing each other";
 
-	const RunResult res = RunAndCompare(kProgPc, prog);
+	const RunResult res = RunAndCompare(kProgPc, progs[0]);
 	EXPECT_EQ(res.cached_warm.regs.GPR.n.v0.UL[0], 1u);
 }
 
@@ -1039,6 +1041,27 @@ TEST(EeInterpBlockCache, TwoBlocksSharingASlotAlternateWithoutRebuilding)
 
 	const RunResult res = RunAndCompare(kProgPc, prog);
 	EXPECT_EQ(res.cached_warm.regs.GPR.n.v0.UL[0], 1u);
+}
+
+TEST(EeInterpBlockCache, RangeClearDropsABlockInEitherWayOfItsSet)
+{
+	const ScopedInterpCacheEnv env;
+	constexpr u32 kOther = kProgPc ^ 0x100010u; // the same set as kProgPc
+	LoadWords(kProgPc, {ADDIU(reg::v0, reg::v0, 1), JR(reg::ra), NOP});
+	LoadWords(kOther, {ADDIU(reg::v0, reg::v0, 2), JR(reg::ra), NOP});
+	intCpu.Reset();
+
+	ASSERT_NE(NoJITImprovements::LookupOrBuildEEBlock(kProgPc), nullptr);
+	ASSERT_NE(NoJITImprovements::LookupOrBuildEEBlock(kOther), nullptr);
+	for (const u32 pc : {kProgPc, kOther})
+	{
+		const u64 builds = NoJITImprovements::GetBlockBuildCountForTest();
+		intCpu.Clear(pc, 1);
+		const auto* const b = NoJITImprovements::LookupOrBuildEEBlock(pc);
+		ASSERT_NE(b, nullptr);
+		EXPECT_EQ(b->start_pc, pc);
+		EXPECT_EQ(NoJITImprovements::GetBlockBuildCountForTest(), builds + 1) << "the cleared block at " << std::hex << pc << " was kept";
+	}
 }
 
 TEST(EeInterpBlockCache, VtlbFastpathRespectsCacheEmulation)
@@ -2726,14 +2749,15 @@ TEST(EeInterpBlockCache, TapeLi32NopElisionAndMtc1Mfc0Exact)
 	EXPECT_GT(NoJITImprovements::GetTapeFusedOpCountForTest(), 0u);
 }
 
-TEST(EeInterpBlockCache, TapeDirectMappedCollisionAndWaitLoopExact)
+TEST(EeInterpBlockCache, TapeSetCollisionAndWaitLoopExact)
 {
 	const ScopedInterpCacheEnv env;
 
-	// Part A: Direct-mapped taken_link collision (0x10100 vs 0x110110 share GetCacheIndex).
+	// Part A: taken_link to a block evicted from its set (0x10100, 0x110110 and 0x210120 share one).
 	{
 		constexpr u32 kBlockB = 0x10100u;
 		constexpr u32 kBlockC = kBlockB ^ 0x100010u; // identical ((pc >> 2) ^ (pc >> 18)) & 0xFFFF
+		constexpr u32 kBlockD = kBlockB ^ 0x200020u; // the same set again
 		const std::vector<u32> main_prog = {
 			ADDIU(reg::t0, reg::zero, 4),          // 0: 0x10000
 			ADDIU(reg::t1, reg::zero, 2),          // 1: 0x10004 (evict trigger iter)
@@ -2757,9 +2781,14 @@ TEST(EeInterpBlockCache, TapeDirectMappedCollisionAndWaitLoopExact)
 			NOP,                                   // 6: 0x10118
 		};
 		const std::vector<u32> block_c = {
-			ADDIU(reg::s1, reg::s1, 10),           // 0: 0x20100 (evicts 0x10100 in s_ee_blocks)
-			J(kProgPc + 4u * 4u),                  // 1: 0x20104
-			NOP,                                   // 2: 0x20108
+			ADDIU(reg::s1, reg::s1, 10),           // 0: 0x110110
+			J(kBlockD),                            // 1: 0x110114
+			NOP,                                   // 2: 0x110118
+		};
+		const std::vector<u32> block_d = {
+			ADDIU(reg::s1, reg::s1, 10),           // 0: 0x210120 (evicts 0x10100 from the set)
+			J(kProgPc + 4u * 4u),                  // 1: 0x210124
+			NOP,                                   // 2: 0x210128
 		};
 
 		const RunResult res = RunAndCompare(
@@ -2767,21 +2796,25 @@ TEST(EeInterpBlockCache, TapeDirectMappedCollisionAndWaitLoopExact)
 			[&]() {
 				LoadWords(kBlockB, block_b);
 				LoadWords(kBlockC, block_c);
+				LoadWords(kBlockD, block_d);
 			});
 		EXPECT_EQ(res.cached_cold.regs.GPR.n.s0.UL[0], 4u);
-		EXPECT_EQ(res.cached_cold.regs.GPR.n.s1.UL[0], 10u);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.s1.UL[0], 20u);
 		EXPECT_EQ(res.cached_warm.regs.GPR.n.s0.UL[0], 4u);
-		EXPECT_EQ(res.cached_warm.regs.GPR.n.s1.UL[0], 10u);
+		EXPECT_EQ(res.cached_warm.regs.GPR.n.s1.UL[0], 20u);
 	}
 
-	// Part B: Direct-mapped fallthrough_link collision across normal not-taken,
-	// likely not-taken, and page-edge Op_Term_EndNone (pc ^ 0x100010 shares GetCacheIndex).
+	// Part B: fallthrough_link to a block evicted from its set across normal not-taken, likely not-taken,
+	// and page-edge Op_Term_EndNone (pc ^ 0x100010 and pc ^ 0x200020 share pc's set).
 	{
 		constexpr u32 kEntry = 0x10FD0u;
 		constexpr u32 kLoopHead = 0x10FD8u;
 		constexpr u32 kEvictNormal = 0x10FE0u ^ 0x100010u;   // collides with 0x10FE0
+		constexpr u32 kEvictNormal2 = 0x10FE0u ^ 0x200020u;
 		constexpr u32 kEvictLikely = 0x10FE8u ^ 0x100010u;   // collides with 0x10FE8
+		constexpr u32 kEvictLikely2 = 0x10FE8u ^ 0x200020u;
 		constexpr u32 kEvictPageEdge = 0x11000u ^ 0x100010u; // collides with 0x11000
+		constexpr u32 kEvictPageEdge2 = 0x11000u ^ 0x200020u;
 
 		const std::vector<u32> main_prog = {
 			ADDIU(reg::t0, reg::zero, 4),           // 0: 0x10FD0
@@ -2811,32 +2844,29 @@ TEST(EeInterpBlockCache, TapeDirectMappedCollisionAndWaitLoopExact)
 			JR(reg::ra),                            // 20: 0x11020
 			NOP,                                    // 21: 0x11024
 		};
-		const std::vector<u32> evict_normal = {
-			J(kEvictLikely),
-			ADDIU(reg::s3, reg::s3, 100),
-		};
-		const std::vector<u32> evict_likely = {
-			J(kEvictPageEdge),
-			ADDIU(reg::s4, reg::s4, 100),
-		};
-		const std::vector<u32> evict_page_edge = {
-			J(kLoopHead),
-			ADDIU(reg::s5, reg::s5, 100),
-		};
+		const std::vector<u32> evict_normal = {J(kEvictNormal2), ADDIU(reg::s3, reg::s3, 100)};
+		const std::vector<u32> evict_normal2 = {J(kEvictLikely), ADDIU(reg::s3, reg::s3, 100)};
+		const std::vector<u32> evict_likely = {J(kEvictLikely2), ADDIU(reg::s4, reg::s4, 100)};
+		const std::vector<u32> evict_likely2 = {J(kEvictPageEdge), ADDIU(reg::s4, reg::s4, 100)};
+		const std::vector<u32> evict_page_edge = {J(kEvictPageEdge2), ADDIU(reg::s5, reg::s5, 100)};
+		const std::vector<u32> evict_page_edge2 = {J(kLoopHead), ADDIU(reg::s5, reg::s5, 100)};
 
 		const RunResult res = RunAndCompare(
 			kEntry, main_prog, {},
 			[&]() {
 				LoadWords(kEvictNormal, evict_normal);
+				LoadWords(kEvictNormal2, evict_normal2);
 				LoadWords(kEvictLikely, evict_likely);
+				LoadWords(kEvictLikely2, evict_likely2);
 				LoadWords(kEvictPageEdge, evict_page_edge);
+				LoadWords(kEvictPageEdge2, evict_page_edge2);
 			});
 		EXPECT_EQ(res.cached_cold.regs.GPR.n.s0.UL[0], 4u);
 		EXPECT_EQ(res.cached_cold.regs.GPR.n.s1.UL[0], 8u);
 		EXPECT_EQ(res.cached_cold.regs.GPR.n.s2.UL[0], 12u);
-		EXPECT_EQ(res.cached_cold.regs.GPR.n.s3.UL[0], 100u);
-		EXPECT_EQ(res.cached_cold.regs.GPR.n.s4.UL[0], 100u);
-		EXPECT_EQ(res.cached_cold.regs.GPR.n.s5.UL[0], 100u);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.s3.UL[0], 200u);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.s4.UL[0], 200u);
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.s5.UL[0], 200u);
 	}
 
 	// Part C: Tight back-edge loop with Speedhacks.WaitLoop enabled stays chained and cycle-exact.
