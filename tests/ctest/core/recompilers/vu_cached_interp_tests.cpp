@@ -1184,6 +1184,57 @@ TEST(VuCachedInterp, StickyOnlyFmacsKeepTheStatusExact)
 	EXPECT_GT(VuCachedInterp::GetStats(1).stickyFmacs, 0u);
 }
 
+// The tape works ahead on a broadcast ft and reuses that until the register, Q or I changes.
+TEST(VuCachedInterp, BroadcastMultipliesSeeEveryWriteToFt)
+{
+	ASSERT_TRUE(RecompilerTestEnvironment::IsReady());
+	const u32 nopL = VIADD_L(vi::vi0, vi::vi0, vi::vi0);
+	constexpr u32 kIBit = 0x80000000u;
+	const u32 useFt = VMULx_U(mask::xyzw, 11, 4, 5);
+	const VuOp writers[] = {
+		{VLQ_L(mask::xyzw, 5, vi::vi0, 3), useFt},
+		{VLQI_L(mask::x, 5, vi::vi1), useFt},
+		{VLQD_L(mask::x, 5, vi::vi1), useFt},
+		{VMOVE_L(mask::xyzw, 5, 6), useFt},
+		{VMR32_L(mask::xyzw, 5, 6), useFt},
+		{VMFIR_L(mask::xyzw, 5, vi::vi1), useFt},
+		{VMOVE_L(mask::xyzw, 5, 11), useFt},
+		{VLQ_L(mask::xyzw, 5, vi::vi0, 3), VMULx_U(mask::xyzw, 5, 4, 5)},
+		{nopL, VMULx_U(mask::x, 5, 4, 5)},
+		{nopL, VADD_U(mask::xyzw, 5, 4, 6)},
+		{nopL, VMAX_U(mask::xyzw, 5, 4, 6)},
+		{nopL, VABS_U(mask::xyzw, 5, 6)},
+		{VDIV_L(4, 0, 6, 1), VMULq_U(mask::xyzw, 11, 4)},
+		{0x40490FDBu, VMULi_U(mask::xyzw, 11, 4) | kIBit},
+	};
+	for (int vuIdx : {0, 1})
+	{
+		const auto seed = [&] {
+			for (u32 r = 4; r < 7; ++r)
+			{
+				for (u32 l = 0; l < 4; ++l)
+					vuRegs[vuIdx].VF[r].F[l] = -1.1f * static_cast<float>(r * 4 + l);
+			}
+			for (u32 q = 0; q < 4; ++q)
+				WriteQuad(vuIdx, q, 7.3f + q, 2.0f, 3.0f, 4.0f);
+			vuRegs[vuIdx].VI[vi::vi1].UL = 2;
+			vuRegs[vuIdx].VI[REG_I].F = 1.7f;
+		};
+		for (const VuOp& writer : writers)
+		{
+			for (const u32 use : {VMULx_U(mask::xyzw, 0, 4, 5), VMADDx_U(mask::xyz, 0, 4, 5), VMULq_U(mask::xyzw, 0, 4), VMULi_U(mask::xyzw, 0, 4)})
+			{
+				const auto into = [&](u32 fd) { return VuOp{nopL, use | (fd << 6)}; };
+				const VuOp waitQ = {VWAITQ_L(), VNOP_U()};
+				const std::vector<VuOp> prog = {into(10), writer, into(12), waitQ, into(13), {VDIV_L(4, 1, 6, 2), VNOP_U()}, waitQ,
+					{VDIV_L(4, 2, 6, 3), VNOP_U()}, waitQ, into(14), EBitNopPair(), NopPair()};
+				AssertExactParity(vuIdx, "write to ft", prog, seed);
+				ASSERT_FALSE(HasFailure()) << "writer " << (&writer - writers) << ", use " << std::hex << use << " on VU" << vuIdx;
+			}
+		}
+	}
+}
+
 TEST(VuCachedInterp, RepeatedJumpStaysOnTheTape)
 {
 	ASSERT_TRUE(RecompilerTestEnvironment::IsReady());
