@@ -632,11 +632,11 @@ static __fi u32 eeDivideCap(u32 mb, u32 lt)
 	in arm64/FPU-divunit-arm64.cpp is the same recurrence written for the
 	pipes it runs on, and EeFpuDivUnitArm64Form holds the two to each other.
 
-	eeDivideSignificandImpl(), which runs either, carries the model's calling
-	convention so that the frame saving the registers the loop uses is the
-	loop's own: eeDivide reaches it under that convention too, and a plain
-	call from there would make eeDivide save every register the convention
-	preserves, the vector file included, on the loop's behalf. */
+	eeDivideMiss(), which runs either, carries the model's calling convention
+	so that the frame saving the registers the loop uses is the loop's own:
+	eeDivide reaches it under that convention too, and a plain call from there
+	would make eeDivide save every register the convention preserves, the
+	vector file included, on the loop's behalf. */
 static u32 eeDivideSignificandPortable(u32 sma, u32 smb)
 {
 	const u32 divisor = smb << 2;
@@ -660,12 +660,23 @@ static u32 eeDivideSignificandPortable(u32 sma, u32 smb)
 }
 
 #ifdef PCSX2_RECOMPILER_TESTS
-static std::atomic<u64> s_ee_divide_recurrence_runs{0};
+static std::atomic<u64> s_ee_recurrence_runs{0};
 #endif
 
-// 1.0 / x is nearly every VU DIV and the divisor alone decides T or T+1, so 2 bits per divisor keep the answer:
-// 0 not run yet, 1 T, 2 T+1, 3 neither. Every thread fills it with fetch_or; an entry only goes from 0 to its value.
-static std::atomic<u8> s_ee_recip_digits[1u << 21];
+// 1.0 / x is most VU DIVs and the divisor alone decides T or T+1, so 2 bits per divisor keep the answer:
+// 0 not run yet, 1 T, 2 T+1. Every thread fills it with fetch_or; an entry only goes from 0 to its value.
+static std::atomic<u8> s_ee_recip_kept[1u << 21];
+
+// The latest answers for other dividends and for roots. An entry is one word, operands and answer together,
+// so threads can share them: another thread's entry either matches in full or is a miss.
+static constexpr u32 EE_KEPT_BITS = 10;
+static std::atomic<u64> s_ee_divide_kept[1u << EE_KEPT_BITS];
+static std::atomic<u64> s_ee_sqrt_kept[1u << EE_KEPT_BITS];
+
+static __fi u32 eeKeptSlot(u64 key)
+{
+	return static_cast<u32>((key * 0x9E3779B97F4A7C15ull) >> (64 - EE_KEPT_BITS));
+}
 
 template <bool kArm64>
 static __fi u32 eeDivideDigits(u32 sma, u32 smb, [[maybe_unused]] u64 T2, [[maybe_unused]] u32 T)
@@ -677,50 +688,60 @@ static __fi u32 eeDivideDigits(u32 sma, u32 smb, [[maybe_unused]] u64 T2, [[mayb
 	return eeDivideSignificandPortable(sma, smb);
 }
 
-// kDividePath is the form eeDivide runs; the tests' reference loop is the other.
-template <bool kArm64, bool kDividePath>
-static EEFPU_MODEL_CALL u32 eeDivideSignificandImpl(u32 sma, u32 smb)
+// What the unit adds to T, the truncated 24-bit quotient: 0 or 1.
+template <bool kArm64>
+static __fi u32 eeDivideUp(u32 sma, u32 smb, u64 T2, u32 T)
+{
+	const u32 lt = (sma < smb) ? 1u : 0u;
+	const u32 rem = (u32)(((u64)sma << (23 + lt)) - (u64)T * smb);
+	if ((smb - rem) > eeDivideCap(smb, lt))
+		return 0;
+#ifdef PCSX2_RECOMPILER_TESTS
+	s_ee_recurrence_runs.fetch_add(1, std::memory_order_relaxed);
+#endif
+	// On A>=B the recurrence has a 25th digit, which the caller drops.
+	return (eeDivideDigits<kArm64>(sma, smb, T2, T) >> (1u - lt)) - T;
+}
+
+static __noinline EEFPU_MODEL_CALL u32 eeDivideMiss(u32 sma, u32 smb, u64 T2, u32 T)
+{
+	const u32 up = eeDivideUp<EE_DIVUNIT_ARM64 != 0>(sma, smb, T2, T);
+	if (sma == 0x800000u)
+	{
+		const u32 i = smb & 0x7FFFFFu;
+		s_ee_recip_kept[i >> 2].fetch_or(static_cast<u8>((up + 1u) << ((i & 3u) * 2u)), std::memory_order_relaxed);
+	}
+	else
+	{
+		const u64 key = ((u64)sma << 25) | ((u64)smb << 1);
+		s_ee_divide_kept[eeKeptSlot(key)].store(key | up, std::memory_order_relaxed);
+	}
+	return up;
+}
+
+// The kept answers come before the cap: which way the cap goes is close to a coin toss to the branch predictor.
+static __fi u32 eeDivideSignificand(u32 sma, u32 smb)
 {
 	const u32 lt = (sma < smb) ? 1u : 0u;
 	// floor(2^24 ma / mb): the truncated quotient on A<B, one bit more on
 	// A>=B, and its bits are the quotient bits the arm64 form walks.
 	const u64 T2 = ((u64)sma << 24) / smb;
-	const u32 T = lt ? (u32)T2 : (u32)(T2 >> 1);
-	const u32 rem = (u32)(((u64)sma << (23 + lt)) - (u64)T * smb);
-	if ((smb - rem) > eeDivideCap(smb, lt))
+	const u32 T = (u32)(T2 >> (1u - lt));
+	u32 up;
+	if (sma == 0x800000u)
 	{
-		// Only the 24 bits the caller keeps are the answer. On A>=B the
-		// recurrence's own last digit is as often 1 as 0 and is dropped
-		// there, so this arm supplies a 0 for it rather than reproducing
-		// it -- do not compare the two below that bit.
-		return lt ? T : (T << 1);
+		const u32 i = smb & 0x7FFFFFu;
+		up = ((s_ee_recip_kept[i >> 2].load(std::memory_order_relaxed) >> ((i & 3u) * 2u)) & 3u) - 1u;
+		if (up > 1u) [[unlikely]]
+			up = eeDivideMiss(sma, smb, T2, T);
 	}
-	std::atomic<u8>* kept_byte = nullptr;
-	u32 shift = 0;
-	if constexpr (kDividePath)
+	else
 	{
-		if (sma == 0x800000u) // lt is 1 here: the cap settles a divisor of 1.0
-		{
-			const u32 i = smb & 0x7FFFFFu;
-			kept_byte = &s_ee_recip_digits[i >> 2];
-			shift = (i & 3u) * 2u;
-			const u32 kept = (kept_byte->load(std::memory_order_relaxed) >> shift) & 3u;
-			if (kept == 1u || kept == 2u)
-				return T + kept - 1u;
-		}
-#ifdef PCSX2_RECOMPILER_TESTS
-		s_ee_divide_recurrence_runs.fetch_add(1, std::memory_order_relaxed);
-#endif
+		const u64 key = ((u64)sma << 25) | ((u64)smb << 1);
+		const u64 diff = s_ee_divide_kept[eeKeptSlot(key)].load(std::memory_order_relaxed) ^ key;
+		up = (diff <= 1u) ? (u32)diff : eeDivideMiss(sma, smb, T2, T);
 	}
-	const u32 q = eeDivideDigits<kArm64>(sma, smb, T2, T);
-	if (kept_byte)
-		kept_byte->fetch_or(static_cast<u8>(((q == T) ? 1u : (q == T + 1u) ? 2u : 3u) << shift), std::memory_order_relaxed);
-	return q;
-}
-
-static __fi u32 eeDivideSignificand(u32 sma, u32 smb)
-{
-	return eeDivideSignificandImpl<EE_DIVUNIT_ARM64 != 0, true>(sma, smb);
+	return (T + up) << (1u - lt);
 }
 
 EEFPU_MODEL_CALL u32 eeDivide(u32 a, u32 b)
@@ -794,6 +815,9 @@ static u32 eeSqrtSignificand(u32 m)
 		if ((2ull * root + 1ull - (x - (u64)root * root)) > (1u << 23))
 			return root;
 	}
+#ifdef PCSX2_RECOMPILER_TESTS
+	s_ee_recurrence_runs.fetch_add(1, std::memory_order_relaxed);
+#endif
 
 	EeSrtRemainder rem = {m, 0};
 	u32 root = 0;
@@ -819,6 +843,13 @@ static u32 eeSqrtSignificand(u32 m)
 	return (root >> 2) & 0xFFFFFFu;
 }
 
+static __noinline EEFPU_MODEL_CALL u32 eeSqrtMiss(u32 m)
+{
+	const u32 root = eeSqrtSignificand(m);
+	s_ee_sqrt_kept[eeKeptSlot(m)].store(((u64)m << 24) | root, std::memory_order_relaxed);
+	return root;
+}
+
 EEFPU_MODEL_CALL u32 eeSqrtBits(u32 t)
 {
 	const u32 E = (t >> 23) & 0xFFu;
@@ -828,7 +859,9 @@ EEFPU_MODEL_CALL u32 eeSqrtBits(u32 t)
 		          // EeRecFpu.SqrtSOfNegativeZeroIsPositiveZero.
 
 	const u32 m = (0x800000u | (t & 0x7FFFFFu)) << ((E & 1u) ? 1 : 2);
-	return (((E + 127u) >> 1) << 23) | (eeSqrtSignificand(m) & 0x7FFFFFu);
+	const u64 kept = s_ee_sqrt_kept[eeKeptSlot(m)].load(std::memory_order_relaxed);
+	const u32 root = ((kept >> 24) == m) ? (u32)kept : eeSqrtMiss(m);
+	return (((E + 127u) >> 1) << 23) | (root & 0x7FFFFFu);
 }
 
 /*	Nothing in the interpreter swaps EmuConfig.Cpu.FPUDivFPCR into the host FPCR
@@ -1393,12 +1426,15 @@ u32 DivideSignificand(u32 ma, u32 mb)
 
 u32 DivideSignificandPortable(u32 ma, u32 mb)
 {
-	return COP1::eeDivideSignificandImpl<false, false>(ma, mb);
+	const u32 lt = (ma < mb) ? 1u : 0u;
+	const u64 T2 = ((u64)ma << 24) / mb;
+	const u32 T = (u32)(T2 >> (1u - lt));
+	return (T + COP1::eeDivideUp<false>(ma, mb, T2, T)) << (1u - lt);
 }
 
 u64 DivideRecurrenceRuns()
 {
-	return COP1::s_ee_divide_recurrence_runs.load(std::memory_order_relaxed);
+	return COP1::s_ee_recurrence_runs.load(std::memory_order_relaxed);
 }
 } // namespace Internal
 #endif
