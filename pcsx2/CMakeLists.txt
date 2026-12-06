@@ -38,6 +38,11 @@ else()
 		-Wno-missing-braces
 		-Wno-unknown-pragmas
 	)
+	# Apple clang 21 (Xcode 27) moves repeated code into shared functions even at -O3, which puts several calls
+	# inside every hot interpreter handler.
+	if(APPLE AND ARCH_ARM64)
+		target_compile_options(PCSX2_FLAGS INTERFACE -mno-outline)
+	endif()
 endif()
 
 if(WIN32)
