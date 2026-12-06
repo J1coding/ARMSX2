@@ -1184,4 +1184,150 @@ TEST(VuCachedInterp, StickyOnlyFmacsKeepTheStatusExact)
 	EXPECT_GT(VuCachedInterp::GetStats(1).stickyFmacs, 0u);
 }
 
+TEST(VuCachedInterp, RepeatedJumpStaysOnTheTape)
+{
+	ASSERT_TRUE(RecompilerTestEnvironment::IsReady());
+	const u32 nopL = VIADD_L(vi::vi0, vi::vi0, vi::vi0);
+	// A loop of 100 trips that calls the last block with JALR; the block returns with JR.
+	const std::vector<VuOp> prog = {
+		{VIADDIU_L(vi::vi1, vi::vi0, 100), VNOP_U()},
+		{VIADDIU_L(vi::vi2, vi::vi0, 11), VNOP_U()},
+		{nopL, VNOP_U()},
+		{VJALR_L(vi::vi3, vi::vi2), VNOP_U()},
+		{VIADDI_L(vi::vi1, vi::vi1, -1), VNOP_U()},
+		{nopL, VNOP_U()},
+		{nopL, VNOP_U()},
+		{VIBNE_L(vi::vi1, vi::vi0, -5), VNOP_U()},
+		{nopL, VNOP_U()},
+		EBitNopPair(),
+		NopPair(),
+		{nopL, VADD_U(mask::xyzw, vf::vf5, vf::vf5, vf::vf2)},
+		{VJR_L(vi::vi3), VNOP_U()},
+		{nopL, VNOP_U()},
+	};
+	for (int vuIdx : {1, 0})
+	{
+		const auto seed = [&] { vuRegs[vuIdx].VF[2].f = {1.0f, 2.0f, -1.0f, 0.5f}; };
+		AssertExactParity(vuIdx, "call loop", prog, seed);
+		VuCachedInterp::ResetStats(vuIdx);
+		const ParityState got = RunSinglePass(vuIdx, prog, seed, 20000, true);
+		EXPECT_EQ(got.regs.VF[5].f.x, 100.0f);
+		EXPECT_LT(VuCachedInterp::GetStats(vuIdx).cacheHits, 10u) << "lookups on VU" << vuIdx;
+	}
+}
+
+// The tape refuses the first block (CLIP with FCSET in one pair); the loop after it must not be stepped to the end.
+TEST(VuCachedInterp, Vu1ReturnsToTheTapeAfterARefusedBlock)
+{
+	ASSERT_TRUE(RecompilerTestEnvironment::IsReady());
+	std::vector<VuOp> prog = {{VFCSET_L(0x123456), VCLIP_U(vf::vf1, vf::vf2)}};
+	const std::vector<VuOp> loop = AddLoopProgram(50);
+	prog.insert(prog.end(), loop.begin(), loop.end());
+	const auto seed = [] {
+		VU1.VF[1].f = {-5.0f, 3.0f, 1.0f, 1.0f};
+		VU1.VF[2].f = {1.5f, -2.0f, 0.25f, 4.0f};
+	};
+	AssertExactParity(1, "refused then loop", prog, seed);
+	VuCachedInterp::ResetStats(1);
+	RunSinglePass(1, prog, seed, 20000, true);
+	EXPECT_GT(VuCachedInterp::GetStats(1).blockCompiles, 0u);
+}
+
+// Random graphs of blocks one to six pairs long, joined by every kind of branch and full of flag readers, so reads
+// of flag instances older than a block's entry are common. Whole runs and slices against the stepping interpreter.
+// No FM*: microVU's analysis, shared with the JIT, can hand it the flags of a block's first FMAC too early.
+TEST(VuCachedInterp, ShortBlocksSeeOlderFlagInstances)
+{
+	ASSERT_TRUE(RecompilerTestEnvironment::IsReady());
+	const u32 nopL = VIADD_L(vi::vi0, vi::vi0, vi::vi0);
+	std::mt19937 rng(0xB10Cu);
+	const auto pick = [&rng](u32 n) { return static_cast<u32>(rng() % n); };
+	const auto upper = [&]() -> u32 {
+		const u32 fs = 1u + pick(8), ft = 1u + pick(8), fd = 1u + pick(8);
+		const u32 mask = std::array{mask::xyzw, mask::x, mask::xyz, mask::w}[pick(4)];
+		switch (pick(6))
+		{
+			case 0: return VNOP_U();
+			case 1: return VCLIP_U(fs, ft) | mask::xyz; // the field an assembler sets
+			case 2: return VSUB_U(mask, fd, fs, ft);
+			case 3: return VMUL_U(mask, fd, fs, ft);
+			default: return VADD_U(mask, fd, fs, ft);
+		}
+	};
+	const auto lower = [&]() -> u32 {
+		const u32 it = 4u + pick(6);
+		switch (pick(12))
+		{
+			case 0: return VFSAND_L(it, 0xFFF);
+			case 1: return VFSEQ_L(it, pick(0x1000));
+			case 2: return VFSOR_L(it, pick(0x1000));
+			case 3: return VFCGET_L(it);
+			case 4: return VFCAND_L(rng() & 0xFFFFFFu);
+			case 5: return VFCOR_L(rng() & 0xFFFFFFu);
+			case 6: return VIADD_L(it, it, vi::vi1);
+			default: return nopL;
+		}
+	};
+
+	for (u32 n = 0; n < 3000; ++n)
+	{
+		constexpr u32 kBlocks = 7; // vi10 to vi15 hold the starts of blocks 1 to 6
+		std::array<u32, kBlocks> body;
+		std::array<u32, kBlocks + 1> start;
+		start[0] = 9;
+		for (u32 b = 0; b < kBlocks; ++b)
+		{
+			body[b] = pick(5);
+			start[b + 1] = start[b] + body[b] + 2;
+		}
+		std::vector<VuOp> prog = {{VIADDIU_L(vi::vi3, vi::vi0, 6), VNOP_U()}};
+		for (u32 b = 1; b < kBlocks; ++b)
+			prog.push_back({VIADDIU_L(9 + b, vi::vi0, start[b]), VNOP_U()});
+		prog.push_back({VB_L(1), VNOP_U()});
+		prog.push_back({nopL, VNOP_U()});
+		for (u32 b = 0; b < kBlocks; ++b)
+		{
+			for (u32 i = 0; i < body[b]; ++i)
+				prog.push_back({lower(), upper()});
+			const u32 next = std::min(b + 1 + pick(3), kBlocks - 1);
+			const s16 skip = static_cast<s16>(static_cast<s32>(start[std::max(next, b + 1)]) - static_cast<s32>(prog.size()) - 1);
+			u32 branch = VIBNE_L(vi::vi4 + pick(6), vi::vi0, skip);
+			const u32 kind = pick(5);
+			if (kind == 0)
+				branch = VB_L(skip);
+			else if (kind <= 2 && b + 1 < kBlocks)
+				branch = VJR_L(9 + std::max(next, b + 1));
+			prog.push_back({branch, upper()});
+			prog.push_back({lower(), upper()});
+		}
+		prog.push_back({VIADDI_L(vi::vi3, vi::vi3, -1), upper()});
+		prog.push_back({lower(), upper()});
+		prog.push_back({lower(), upper()});
+		prog.push_back({VIBNE_L(vi::vi3, vi::vi0, static_cast<s16>(static_cast<s32>(start[0]) - static_cast<s32>(prog.size()) - 1)), upper()});
+		prog.push_back({lower(), upper()});
+		prog.push_back(EBitNopPair());
+		prog.push_back(NopPair());
+
+		std::array<float, 8 * 4> regs;
+		for (float& f : regs)
+			f = std::array{0.0f, 1.0f, -1.0f, 2.5f, -0.5f, 1.0e30f, -1.0e-30f, 3.0f}[pick(8)];
+		for (int vuIdx : {1, 0})
+		{
+			const auto seed = [&] { std::memcpy(&vuRegs[vuIdx].VF[1], regs.data(), sizeof(regs)); };
+			AssertExactParity(vuIdx, "whole", prog, seed);
+
+			const ParityState ref = RunSinglePass(vuIdx, prog, seed, 20000, false);
+			const u32 slice = 3u + n % 40u;
+			RunSinglePass(vuIdx, prog, seed, slice, true);
+			for (u32 i = 0; i < 2000 && (VU0.VI[REG_VPU_STAT].UL & RunBit(vuIdx)); ++i)
+				GetInterp(vuIdx).Execute(slice);
+			for (int r = 0; r < 16; ++r)
+				EXPECT_EQ(vuRegs[vuIdx].VI[r].US[0], ref.regs.VI[r].US[0]) << "VI[" << r << "] in slices";
+			for (u32 r : {REG_STATUS_FLAG, REG_MAC_FLAG, REG_CLIP_FLAG})
+				EXPECT_EQ(vuRegs[vuIdx].VI[r].UL, ref.regs.VI[r].UL) << "VI[" << r << "] in slices";
+			ASSERT_FALSE(HasFailure()) << "program " << n << " on VU" << vuIdx;
+		}
+	}
+}
+
 } // namespace recompiler_tests
