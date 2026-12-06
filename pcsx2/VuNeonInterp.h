@@ -22,15 +22,25 @@
 
 namespace VuNeonInterp
 {
-// The flags of a *Chop kernel, one word per lane: bit 0 zero, bit 1 underflow, bit 2 overflow, bit 31 sign.
 #if VU_NEON_INTERP
-using FlagLanes = uint32x4_t;
+using Vec = uint32x4_t;
 #else
-struct alignas(16) FlagLanes
+struct alignas(16) Vec
 {
 	u32 v[4];
 };
 #endif
+
+// FMAC flags, one word per lane: bit 0 zero, bit 1 underflow, bit 2 overflow, bit 31 sign.
+using FlagLanes = Vec;
+
+struct FtParts // from PrepareFt
+{
+	Vec b;
+	Vec whole;
+	Vec rest;
+	Vec range;
+};
 
 struct FmacFlags
 {
@@ -69,6 +79,11 @@ static __fi FlagLanes AndLanes(const FlagLanes& a, const FlagLanes& b)
 static __fi FlagLanes MakeLanes(u32 x, u32 yzw)
 {
 	return std::bit_cast<FlagLanes>(std::array<u32, 4>{x, yzw, yzw, yzw});
+}
+
+static __fi Vec SplatLanes(u32 v)
+{
+	return MakeLanes(v, v);
 }
 
 static __fi u32 MacFromLanes(const FlagLanes& lanes)
@@ -142,6 +157,61 @@ static __fi FmacFlags ForLanes(VECTOR* dst, u32 xyzw, LaneOp op)
 	return {std::bit_cast<FlagLanes>(mac), std::bit_cast<FlagLanes>(sticky)};
 }
 
+template <bool HostChop>
+static __fi EeFpuModel::Result AddSubLane(u32 a, u32 b, bool issub)
+{
+	if (HostChop && EeFpuModel::Chop::AddSubOperand(a) && EeFpuModel::Chop::AddSubOperand(b))
+		return {EeFpuModel::Chop::AddSub(a, b, issub), false, false};
+	return EeFpuModel::AddSub(a, b, issub);
+}
+
+template <bool HostChop>
+static __fi EeFpuModel::Result MulLane(u32 a, u32 b)
+{
+	u32 product;
+	if (HostChop && EeFpuModel::Chop::Mul(a, b, product))
+		return {product, false, false};
+	return EeFpuModel::Mul(a, b);
+}
+
+template <bool HostChop>
+static __noinline FmacFlags AddSubScalar(VECTOR* dst, Vec a, Vec b, u32 xyzw, bool issub)
+{
+	const auto va = std::bit_cast<std::array<u32, 4>>(a);
+	const auto vb = std::bit_cast<std::array<u32, 4>>(b);
+	return ForLanes(dst, xyzw, [&](int lane, u32&) { return AddSubLane<HostChop>(va[lane], vb[lane], issub); });
+}
+
+template <bool HostChop>
+static __noinline FmacFlags MulScalar(VECTOR* dst, Vec a, Vec b, u32 xyzw)
+{
+	const auto va = std::bit_cast<std::array<u32, 4>>(a);
+	const auto vb = std::bit_cast<std::array<u32, 4>>(b);
+	return ForLanes(dst, xyzw, [&](int lane, u32&) { return MulLane<HostChop>(va[lane], vb[lane]); });
+}
+
+template <bool HostChop>
+static __fi EeFpuModel::Result MaddSubLane(u32 acc, u32 a, u32 b, bool issub, u32& productFlags)
+{
+	EeFpuModel::Result r = MulLane<HostChop>(a, b);
+	productFlags = LaneFlags(r);
+	if (!r.overflow)
+		return AddSubLane<HostChop>(acc, r.bits, issub);
+	r.bits ^= issub ? 0x80000000u : 0u; // the accumulator is never read
+	return r;
+}
+
+template <bool HostChop>
+static __noinline FmacFlags MaddSubScalar(VECTOR* dst, Vec acc, Vec a, Vec b, u32 xyzw, bool issub)
+{
+	const auto vacc = std::bit_cast<std::array<u32, 4>>(acc);
+	const auto va = std::bit_cast<std::array<u32, 4>>(a);
+	const auto vb = std::bit_cast<std::array<u32, 4>>(b);
+	return ForLanes(dst, xyzw, [&](int lane, u32& productFlags) {
+		return MaddSubLane<HostChop>(vacc[lane], va[lane], vb[lane], issub, productFlags);
+	});
+}
+
 static __fi u32 FpMaxScalar(u32 a, u32 b)
 {
 	return (static_cast<s32>(a) < 0 && static_cast<s32>(b) < 0) ? std::min<s32>(a, b) : std::max<s32>(a, b);
@@ -212,6 +282,16 @@ alignas(16) inline constexpr u32 kClipWeightNeg[4] = {0x02u, 0x08u, 0x20u, 0x00u
 alignas(16) inline constexpr u8 kOpRotFs[16] = {4, 5, 6, 7, 8, 9, 10, 11, 0, 1, 2, 3, 12, 13, 14, 15};
 alignas(16) inline constexpr u8 kOpRotFt[16] = {8, 9, 10, 11, 0, 1, 2, 3, 4, 5, 6, 7, 255, 255, 255, 255};
 
+static __fi uint32x4_t RotateFs(uint32x4_t fs)
+{
+	return vreinterpretq_u32_u8(vqtbl1q_u8(vreinterpretq_u8_u32(fs), vld1q_u8(kOpRotFs)));
+}
+
+static __fi uint32x4_t RotateFt(uint32x4_t ft)
+{
+	return vreinterpretq_u32_u8(vqtbl1q_u8(vreinterpretq_u8_u32(ft), vld1q_u8(kOpRotFt)));
+}
+
 // The fast kernels need chop, and denormal operands read as zero.
 static __fi bool IsFpcrChopZero()
 {
@@ -247,24 +327,39 @@ static __fi uint32x4_t Opaque(uint32x4_t v)
 	return v;
 }
 
+// A denormal counts as zero here. In asm because the compiler turns the intrinsic into an integer test, where it does not.
+static __fi uint32x4_t IsZero(uint32x4_t v)
+{
+#if defined(__clang__) || defined(__GNUC__)
+	uint32x4_t zero;
+	__asm__("fcmeq %0.4s, %1.4s, #0.0" : "=w"(zero) : "w"(v));
+	return zero;
+#else
+	return vceqzq_f32(vreinterpretq_f32_u32(v));
+#endif
+}
+
 static __fi uint32x4_t Lanes(uint32x4_t v) { return v; }
 static __fi uint32x4_t Lanes(u32 v) { return vdupq_n_u32(v); }
 
 // The kernels flag in `undecided` the lanes where EeFpuModel may answer differently; the caller redoes such an op.
 // An exact product the PS2 gets one step low loses at most one unit before it is rounded, which changes no other product.
 // A tail (what rounding drops) under 2^15 units depends on the multiplier array, so it stays undecided.
-static __fi uint32x4_t ProductUndecided(float32x4_t p, float32x4_t tail, uint32x4_t twiceP, uint32x4_t zero, uint32x4_t floor)
+constexpr u32 kProductRange = 0xC0000001u;
+
+// range moves the sure products, 2^-63 to 2^126, down to zero, but never a NaN. tailScale is 2^31, kept in a register by the tape.
+static __fi uint32x4_t ProductUndecided(float32x4_t p, float32x4_t tail, uint32x4_t twiceP, uint32x4_t zero, uint32x4_t range, uint32x4_t tailScale)
 {
-	const uint32x4_t shortTail = vandq_u32(Opaque(vcagtq_f32(p, vmulq_f32(tail, vdupq_n_f32(0x1p31f)))), vreinterpretq_u32_f32(tail));
-	const uint32x4_t mag = vsubq_u32(vsraq_n_u32(twiceP, Opaque(zero), 2), floor);
+	const uint32x4_t shortTail = vandq_u32(Opaque(vcagtq_f32(p, vmulq_f32(tail, vreinterpretq_f32_u32(tailScale)))), vreinterpretq_u32_f32(tail));
+	const uint32x4_t mag = vaddq_u32(vsraq_n_u32(range, Opaque(zero), 2), twiceP);
 	return vorrq_u32(shortTail, Opaque(vcgtq_u32(mag, vdupq_n_u32(0xBE000000u))));
 }
 
-static __fi uint32x4_t MulLanes(uint32x4_t a, uint32x4_t b, uint32x4_t& undecided)
+static __fi uint32x4_t MulLanes(uint32x4_t a, uint32x4_t b, uint32x4_t& undecided, uint32x4_t tailScale = vdupq_n_u32(0x4F000000u))
 {
 	const float32x4_t fa = vreinterpretq_f32_u32(a);
 	const float32x4_t fb = vreinterpretq_f32_u32(b);
-	const uint32x4_t zero = Opaque(vorrq_u32(vceqzq_f32(fa), vceqzq_f32(fb)));
+	const uint32x4_t zero = Opaque(vorrq_u32(IsZero(a), IsZero(b)));
 	const uint32x4_t digit7 = vandq_u32(vaddq_u32(b, vdupq_n_u32(0x2000u)), b);
 	const uint32x4_t booth = vbslq_u32(vdupq_n_u32(0x8000u), veorq_u32(digit7, vshlq_n_u32(b, 4)), b);
 	const uint32x4_t low = Opaque(vbicq_u32(vtstq_u32(booth, vdupq_n_u32(0x82AAu)), zero));
@@ -272,7 +367,7 @@ static __fi uint32x4_t MulLanes(uint32x4_t a, uint32x4_t b, uint32x4_t& undecide
 	const uint32x4_t tiny = veorq_u32(vandq_u32(veorq_u32(a, b), vdupq_n_u32(0x80000000u)), vandq_u32(low, vdupq_n_u32(0x80800000u)));
 	const float32x4_t p = vfmaq_f32(vreinterpretq_f32_u32(tiny), fa, fb);
 	const uint32x4_t twiceP = Opaque(vshlq_n_u32(vreinterpretq_u32_f32(p), 1));
-	undecided = ProductUndecided(p, vfmsq_f32(p, fa, fb), twiceP, zero, vdupq_n_u32(0x3FFFFFFFu));
+	undecided = ProductUndecided(p, vfmsq_f32(p, fa, fb), twiceP, zero, vdupq_n_u32(kProductRange), tailScale);
 	return vreinterpretq_u32_f32(p);
 }
 
@@ -296,19 +391,46 @@ static __fi uint32x4_t MulLanes(uint32x4_t a, u32 b, uint32x4_t& undecided)
 	const float32x4_t p = vfmaq_lane_f32(vmulq_lane_f32(fa, parts, 1), fa, parts, 0);
 	const float32x4_t tail = vfmsq_f32(p, fa, vreinterpretq_f32_u32(vdupq_n_u32(b)));
 	const uint32x4_t twiceP = Opaque(vshlq_n_u32(vreinterpretq_u32_f32(p), 1));
-	undecided = ProductUndecided(p, tail, twiceP, vceqzq_f32(fa), vdupq_n_u32(exp ? 0x3FFFFFFFu : 0u));
+	undecided = ProductUndecided(p, tail, twiceP, IsZero(a), vdupq_n_u32(exp ? kProductRange : 0u), vdupq_n_u32(0x4F000000u));
+	return vreinterpretq_u32_f32(p);
+}
+
+// Where an exact product comes out one step low, whole + rest lies just under b; elsewhere rest is zero.
+// range lets a zero b have a zero product. A b so small that rest would be a denormal gets a NaN: always undecided.
+static __fi FtParts PrepareFt(uint32x4_t b)
+{
+	const uint32x4_t digit7 = vandq_u32(vaddq_u32(b, vdupq_n_u32(0x2000u)), b);
+	const uint32x4_t booth = Opaque(vbslq_u32(vdupq_n_u32(0x8000u), veorq_u32(digit7, vshlq_n_u32(b, 4)), b));
+	const uint32x4_t low = Opaque(vtstq_u32(booth, vdupq_n_u32(0x82AAu)));
+	const uint32x4_t exp = vaddq_u32(vshlq_n_u32(b, 1), vdupq_n_u32(0xFF000000u)); // from FF000000 up for a zero
+	const uint32x4_t tooSmall = Opaque(vcgtq_u32(vdupq_n_u32(0x18000000u), exp));
+	const uint32x4_t nonzero = Opaque(vcgtq_u32(vdupq_n_u32(0xFF000000u), exp));
+	const uint32x4_t power = vandq_u32(b, vdupq_n_u32(0xFF800000u));
+	const uint32x4_t rest = vreinterpretq_u32_f32(vmulq_n_f32(vreinterpretq_f32_u32(power), std::bit_cast<float>(0x33FFFFFFu)));
+	return {b, vorrq_u32(vaddq_u32(b, low), tooSmall), vandq_u32(rest, vorrq_u32(low, vdupq_n_u32(0x80000000u))), vandq_u32(nonzero, vdupq_n_u32(kProductRange))};
+}
+
+template <int Lane>
+static __fi uint32x4_t MulLanes(uint32x4_t a, const FtParts& ft, uint32x4_t& undecided, uint32x4_t tailScale)
+{
+	const float32x4_t fa = vreinterpretq_f32_u32(a);
+	const float32x4_t p = vfmaq_laneq_f32(vmulq_laneq_f32(fa, vreinterpretq_f32_u32(ft.rest), Lane), fa, vreinterpretq_f32_u32(ft.whole), Lane);
+	const float32x4_t tail = vfmsq_laneq_f32(p, fa, vreinterpretq_f32_u32(ft.b), Lane);
+	undecided = ProductUndecided(p, tail, vshlq_n_u32(vreinterpretq_u32_f32(p), 1), IsZero(a), vdupq_laneq_u32(ft.range, Lane), tailScale);
 	return vreinterpretq_u32_f32(p);
 }
 
 // The adder has one guard bit: the smaller operand loses what lies below it.
 static __fi void GuardLanes(uint32x4_t a, uint32x4_t b, float32x4_t& ga, float32x4_t& gb)
 {
-	const uint32x4_t expA = vshrq_n_u32(vshlq_n_u32(a, 1), 24);
-	const uint32x4_t expB = vshrq_n_u32(vshlq_n_u32(b, 1), 24);
-	const uint32x4_t aSmaller = Opaque(vcgtq_u32(expB, expA));
-	const int32x4_t diff = vreinterpretq_s32_u32(vabdq_u32(expA, expB));
-	const int32x4_t within = vreinterpretq_s32_u32(vcltq_s32(diff, vdupq_n_s32(25)));
-	const uint32x4_t keep = vreinterpretq_u32_s32(vshrq_n_s32(vshlq_s32(within, diff), 1));
+	const uint32x4_t twiceA = vshlq_n_u32(a, 1);
+	const uint32x4_t twiceB = vshlq_n_u32(b, 1);
+	const uint32x4_t aSmaller = Opaque(vcgtq_u32(twiceB, twiceA));
+	const uint8x16_t bytes = vabdq_u8(vreinterpretq_u8_u32(twiceA), vreinterpretq_u8_u32(twiceB));
+	const uint32x4_t diff = vreinterpretq_u32_u8(bytes); // of the exponents, in the top byte
+	const int32x4_t diffLess1 = vreinterpretq_s32_u32(vsraq_n_u32(vdupq_n_u32(~0u), diff, 24));
+	const uint32x4_t within = Opaque(vcltq_u32(diff, vdupq_n_u32(25u << 24)));
+	const uint32x4_t keep = vreinterpretq_u32_s32(vshlq_s32(vreinterpretq_s32_u32(within), diffLess1));
 	ga = vreinterpretq_f32_u32(vandq_u32(a, vornq_u32(keep, aSmaller)));
 	gb = vreinterpretq_f32_u32(vandq_u32(b, vorrq_u32(keep, aSmaller)));
 }
@@ -344,55 +466,6 @@ static __fi bool AnyLane(uint32x4_t lanes, u32 xyzw)
 static __fi FlagLanes FastLanes(uint32x4_t val, u32 xyzw)
 {
 	return vandq_u32(vsriq_n_u32(val, vceqzq_u32(vshlq_n_u32(val, 1)), 31), vld1q_u32(kLaneFlagMask.v[xyzw]));
-}
-
-template <bool HostChop>
-static __fi EeFpuModel::Result AddSubLane(u32 a, u32 b, bool issub)
-{
-	if (HostChop && EeFpuModel::Chop::AddSubOperand(a) && EeFpuModel::Chop::AddSubOperand(b))
-		return {EeFpuModel::Chop::AddSub(a, b, issub), false, false};
-	return EeFpuModel::AddSub(a, b, issub);
-}
-
-template <bool HostChop>
-static __fi EeFpuModel::Result MulLane(u32 a, u32 b)
-{
-	u32 product;
-	if (HostChop && EeFpuModel::Chop::Mul(a, b, product))
-		return {product, false, false};
-	return EeFpuModel::Mul(a, b);
-}
-
-template <bool HostChop>
-static __noinline FmacFlags AddSubScalar(VECTOR* dst, uint32x4_t a, uint32x4_t b, u32 xyzw, bool issub)
-{
-	const auto va = std::bit_cast<std::array<u32, 4>>(a);
-	const auto vb = std::bit_cast<std::array<u32, 4>>(b);
-	return ForLanes(dst, xyzw, [&](int lane, u32&) { return AddSubLane<HostChop>(va[lane], vb[lane], issub); });
-}
-
-template <bool HostChop>
-static __noinline FmacFlags MulScalar(VECTOR* dst, uint32x4_t a, uint32x4_t b, u32 xyzw)
-{
-	const auto va = std::bit_cast<std::array<u32, 4>>(a);
-	const auto vb = std::bit_cast<std::array<u32, 4>>(b);
-	return ForLanes(dst, xyzw, [&](int lane, u32&) { return MulLane<HostChop>(va[lane], vb[lane]); });
-}
-
-template <bool HostChop>
-static __noinline FmacFlags MaddSubScalar(VECTOR* dst, uint32x4_t acc, uint32x4_t a, uint32x4_t b, u32 xyzw, bool issub)
-{
-	const auto vacc = std::bit_cast<std::array<u32, 4>>(acc);
-	const auto va = std::bit_cast<std::array<u32, 4>>(a);
-	const auto vb = std::bit_cast<std::array<u32, 4>>(b);
-	return ForLanes(dst, xyzw, [&](int lane, u32& productFlags) {
-		EeFpuModel::Result r = MulLane<HostChop>(va[lane], vb[lane]);
-		productFlags = LaneFlags(r);
-		if (!r.overflow)
-			return AddSubLane<HostChop>(vacc[lane], r.bits, issub);
-		r.bits ^= issub ? 0x80000000u : 0u; // the accumulator is never read
-		return r;
-	});
 }
 
 template <bool NeedFlags>
@@ -462,8 +535,6 @@ static __fi void MaddSubVec(VURegs* VU, VECTOR* dst, uint32x4_t acc, uint32x4_t 
 
 #endif // VU_NEON_INTERP
 } // namespace detail
-
-// --- Tier 1 exact ops ---
 
 static __fi void Abs(VECTOR* dst, const VECTOR& fs, u32 xyzw)
 {
@@ -656,8 +727,6 @@ static __fi void StoreQuad(u32* dst, const VECTOR& src, u32 xyzw)
 #endif
 }
 
-// --- Tier 2 guarded FMAC ops ---
-
 static __fi void AddSub(VURegs* VU, VECTOR* dst, const VECTOR& fs, const VECTOR& ft, u32 xyzw, bool issub)
 {
 #if VU_NEON_INTERP
@@ -741,8 +810,8 @@ static __fi void MaddSubBroadcast(VURegs* VU, VECTOR* dst, const VECTOR& acc, co
 static __fi void OpMula(VURegs* VU, const VECTOR& fs, const VECTOR& ft, u32 xyzw)
 {
 #if VU_NEON_INTERP
-	const uint32x4_t fsRot = vreinterpretq_u32_u8(vqtbl1q_u8(vreinterpretq_u8_u32(vld1q_u32(fs.UL)), vld1q_u8(detail::kOpRotFs)));
-	const uint32x4_t ftRot = vreinterpretq_u32_u8(vqtbl1q_u8(vreinterpretq_u8_u32(vld1q_u32(ft.UL)), vld1q_u8(detail::kOpRotFt)));
+	const uint32x4_t fsRot = detail::RotateFs(vld1q_u32(fs.UL));
+	const uint32x4_t ftRot = detail::RotateFt(vld1q_u32(ft.UL));
 	detail::MulVec(VU, &VU->ACC, fsRot, ftRot, xyzw);
 #else
 	VECTOR fsRot, ftRot;
@@ -755,8 +824,8 @@ static __fi void OpMula(VURegs* VU, const VECTOR& fs, const VECTOR& ft, u32 xyzw
 static __fi void OpMsub(VURegs* VU, VECTOR* dst, const VECTOR& acc, const VECTOR& fs, const VECTOR& ft, u32 xyzw)
 {
 #if VU_NEON_INTERP
-	const uint32x4_t fsRot = vreinterpretq_u32_u8(vqtbl1q_u8(vreinterpretq_u8_u32(vld1q_u32(fs.UL)), vld1q_u8(detail::kOpRotFs)));
-	const uint32x4_t ftRot = vreinterpretq_u32_u8(vqtbl1q_u8(vreinterpretq_u8_u32(vld1q_u32(ft.UL)), vld1q_u8(detail::kOpRotFt)));
+	const uint32x4_t fsRot = detail::RotateFs(vld1q_u32(fs.UL));
+	const uint32x4_t ftRot = detail::RotateFt(vld1q_u32(ft.UL));
 	detail::MaddSubVec(VU, dst, vld1q_u32(acc.UL), fsRot, ftRot, xyzw, true);
 #else
 	VECTOR fsRot, ftRot;
@@ -801,104 +870,6 @@ static __fi u32 ClipBits(const VECTOR& fs, u32 ftW)
 	if (static_cast<s32>(fs.i.z) > value) bits |= 0x10u;
 	if (static_cast<s32>(fs.i.z ^ 0x80000000u) > value) bits |= 0x20u;
 	return bits;
-#endif
-}
-
-template <bool NeedFlags>
-static __fi FmacFlags AddSubChop(VECTOR* dst, const VECTOR& fs, const VECTOR& ft, u32 xyzw, bool issub)
-{
-#if VU_NEON_INTERP
-	return detail::AddSubVecChop<NeedFlags>(dst, vld1q_u32(fs.UL), vld1q_u32(ft.UL), xyzw, issub);
-#else
-	return detail::ForLanes(dst, xyzw, [&](int lane, u32&) { return EeFpuModel::AddSub(fs.UL[lane], ft.UL[lane], issub); });
-#endif
-}
-
-template <bool NeedFlags>
-static __fi FmacFlags AddSubBroadcastChop(VECTOR* dst, const VECTOR& fs, u32 bc, u32 xyzw, bool issub)
-{
-#if VU_NEON_INTERP
-	return detail::AddSubVecChop<NeedFlags>(dst, vld1q_u32(fs.UL), vdupq_n_u32(bc), xyzw, issub);
-#else
-	return detail::ForLanes(dst, xyzw, [&](int lane, u32&) { return EeFpuModel::AddSub(fs.UL[lane], bc, issub); });
-#endif
-}
-
-template <bool NeedFlags>
-static __fi FmacFlags MulChop(VECTOR* dst, const VECTOR& fs, const VECTOR& ft, u32 xyzw)
-{
-#if VU_NEON_INTERP
-	return detail::MulVecChop<NeedFlags>(dst, vld1q_u32(fs.UL), vld1q_u32(ft.UL), xyzw);
-#else
-	return detail::ForLanes(dst, xyzw, [&](int lane, u32&) { return EeFpuModel::Mul(fs.UL[lane], ft.UL[lane]); });
-#endif
-}
-
-template <bool NeedFlags>
-static __fi FmacFlags MulBroadcastChop(VECTOR* dst, const VECTOR& fs, u32 bc, u32 xyzw)
-{
-#if VU_NEON_INTERP
-	return detail::MulVecChop<NeedFlags>(dst, vld1q_u32(fs.UL), bc, xyzw);
-#else
-	return detail::ForLanes(dst, xyzw, [&](int lane, u32&) { return EeFpuModel::Mul(fs.UL[lane], bc); });
-#endif
-}
-
-template <bool NeedFlags>
-static __fi FmacFlags MaddSubChop(VECTOR* dst, const VECTOR& acc, const VECTOR& fs, const VECTOR& ft, u32 xyzw, bool issub)
-{
-#if VU_NEON_INTERP
-	return detail::MaddSubVecChop<NeedFlags>(dst, vld1q_u32(acc.UL), vld1q_u32(fs.UL), vld1q_u32(ft.UL), xyzw, issub);
-#else
-	return detail::ForLanes(dst, xyzw, [&](int lane, u32& product) {
-		const auto r = EeFpuModel::MulAccumulate(acc.UL[lane], fs.UL[lane], ft.UL[lane], issub);
-		product = LaneFlags(r.product);
-		return r.result;
-	});
-#endif
-}
-
-template <bool NeedFlags>
-static __fi FmacFlags MaddSubBroadcastChop(VECTOR* dst, const VECTOR& acc, const VECTOR& fs, u32 bc, u32 xyzw, bool issub)
-{
-#if VU_NEON_INTERP
-	return detail::MaddSubVecChop<NeedFlags>(dst, vld1q_u32(acc.UL), vld1q_u32(fs.UL), bc, xyzw, issub);
-#else
-	return detail::ForLanes(dst, xyzw, [&](int lane, u32& product) {
-		const auto r = EeFpuModel::MulAccumulate(acc.UL[lane], fs.UL[lane], bc, issub);
-		product = LaneFlags(r.product);
-		return r.result;
-	});
-#endif
-}
-
-template <bool NeedFlags>
-static __fi FmacFlags OpMulaChop(VECTOR* acc, const VECTOR& fs, const VECTOR& ft, u32 xyzw)
-{
-#if VU_NEON_INTERP
-	const uint32x4_t fsRot = vreinterpretq_u32_u8(vqtbl1q_u8(vreinterpretq_u8_u32(vld1q_u32(fs.UL)), vld1q_u8(detail::kOpRotFs)));
-	const uint32x4_t ftRot = vreinterpretq_u32_u8(vqtbl1q_u8(vreinterpretq_u8_u32(vld1q_u32(ft.UL)), vld1q_u8(detail::kOpRotFt)));
-	return detail::MulVecChop<NeedFlags>(acc, fsRot, ftRot, xyzw);
-#else
-	VECTOR fsRot, ftRot;
-	fsRot.UL[0] = fs.UL[1]; fsRot.UL[1] = fs.UL[2]; fsRot.UL[2] = fs.UL[0]; fsRot.UL[3] = fs.UL[3];
-	ftRot.UL[0] = ft.UL[2]; ftRot.UL[1] = ft.UL[0]; ftRot.UL[2] = ft.UL[1]; ftRot.UL[3] = 0u;
-	return MulChop<NeedFlags>(acc, fsRot, ftRot, xyzw);
-#endif
-}
-
-template <bool NeedFlags>
-static __fi FmacFlags OpMsubChop(VECTOR* dst, const VECTOR& acc, const VECTOR& fs, const VECTOR& ft, u32 xyzw)
-{
-#if VU_NEON_INTERP
-	const uint32x4_t fsRot = vreinterpretq_u32_u8(vqtbl1q_u8(vreinterpretq_u8_u32(vld1q_u32(fs.UL)), vld1q_u8(detail::kOpRotFs)));
-	const uint32x4_t ftRot = vreinterpretq_u32_u8(vqtbl1q_u8(vreinterpretq_u8_u32(vld1q_u32(ft.UL)), vld1q_u8(detail::kOpRotFt)));
-	return detail::MaddSubVecChop<NeedFlags>(dst, vld1q_u32(acc.UL), fsRot, ftRot, xyzw, true);
-#else
-	VECTOR fsRot, ftRot;
-	fsRot.UL[0] = fs.UL[1]; fsRot.UL[1] = fs.UL[2]; fsRot.UL[2] = fs.UL[0]; fsRot.UL[3] = fs.UL[3];
-	ftRot.UL[0] = ft.UL[2]; ftRot.UL[1] = ft.UL[0]; ftRot.UL[2] = ft.UL[1]; ftRot.UL[3] = 0u;
-	return MaddSubChop<NeedFlags>(dst, acc, fsRot, ftRot, xyzw, true);
 #endif
 }
 
