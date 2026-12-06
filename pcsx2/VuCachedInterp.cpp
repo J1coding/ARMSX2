@@ -20,6 +20,7 @@
 #include <bit>
 #include <cstring>
 #include <memory>
+#include <utility>
 #include <vector>
 
 namespace VuCachedInterp
@@ -117,8 +118,6 @@ enum class StopReason : u8
 	EBit,
 	Budget,
 	LinkMiss,
-	Jump,
-	Fallback,
 };
 
 struct VuTapeBlock
@@ -129,6 +128,7 @@ struct VuTapeBlock
 	vuaot::PipeState entry;
 	vuaot::PipeState end;
 	VuTapeBlock* nextInBucket = nullptr;
+	// The blocks that follow, once known. Only blocks the tape can run are linked; a jump keeps its last two targets.
 	VuTapeBlock* takenLink = nullptr;
 	VuTapeBlock* fallLink = nullptr;
 	u32 takenPC = 0;
@@ -139,9 +139,10 @@ struct VuTapeBlock
 	u8 qLane = 0;
 	u8 pLane = 0;
 	u8 remapMask = 0;
-	u8 sOrder[4] = {};
-	u8 mOrder[4] = {};
-	u8 cOrder[4] = {};
+	u8 oldFlags = 0; // rings (1 status, 2 MAC, 4 clip) whose entry slots 0 to 2 the block reads
+	u8 sOrder[4] = {0, 1, 2, 3};
+	u8 mOrder[4] = {0, 1, 2, 3};
+	u8 cOrder[4] = {0, 1, 2, 3};
 	u8 ebitFS = 0;
 	u8 ebitFM = 0;
 	u8 ebitFC = 0;
@@ -183,9 +184,8 @@ struct alignas(16) VuExecCtx
 	u8 stopReason;
 	u8 vuIndex;
 	u8 pad[3];
-	s64 remainingCycles;
 	u64 blockStartCycle;
-	u64 cacheHits;
+	u64 endCycle;
 	u32 prevResetGen;
 	VuTapeBlock* curBlock;
 	VuTapeBlock* prevBlock;
@@ -262,10 +262,18 @@ static __noinline void DrainXgKickForMemWrite(VuExecCtx* ctx, VURegs* vu, u16 pa
 	_vuXGKICKTransfer(static_cast<s32>((curCycle - vu->xgkicklastcycle) - 1), false);
 }
 
-static __fi void ApplyBlockRemap(VuExecCtx* ctx, const VuTapeBlock* blk)
+// Puts the flag rings in the order the next block expects. oldFlags is what that block reads: without older
+// instances only the newest, slot 3, has to move.
+static __fi void ApplyBlockRemap(VuExecCtx* ctx, const VuTapeBlock* blk, u8 oldFlags)
 {
 	const u8 rm = blk->remapMask;
-	if (rm)
+	if (!(rm & oldFlags))
+	{
+		ctx->statusRing[3] = ctx->statusRing[blk->sOrder[3]];
+		ctx->macRing[3] = ctx->macRing[blk->mOrder[3]];
+		ctx->clipRing[3] = ctx->clipRing[blk->cOrder[3]];
+	}
+	else
 	{
 		if (rm & 1u)
 		{
@@ -1019,9 +1027,7 @@ static VU_RET_TYPE Op_XgKick(VuExecCtx* ctx, const VuTapeOp* op, VURegs* vu)
 		_vuXGKICKTransfer(static_cast<s32>((curCycle - vu->xgkicklastcycle) - 1), false);
 		vu->cycle = curCycle;
 		_vuXGKICKTransfer(0, true);
-		const u64 extra = vu->cycle - curCycle;
-		ctx->blockStartCycle += extra;
-		ctx->remainingCycles -= static_cast<s64>(extra);
+		ctx->blockStartCycle += vu->cycle - curCycle;
 	}
 	const u32 addr = (vu->VI[op->fs].US[0] & 0x3FFu) * 16u;
 	vu->xgkickenable = true;
@@ -1119,78 +1125,82 @@ static VU_RET_TYPE Op_Ibgez(VuExecCtx* ctx, const VuTapeOp* op, VURegs* vu)
 //  Block terminators with direct block-to-block chaining
 // ---------------------------------------------------------------------------
 
+static __fi VuTapeBlock* TermBlock(const VuTapeOp* op)
+{
+	VuTapeBlock* blk;
+	std::memcpy(&blk, &op->imm, sizeof(blk));
+	return blk;
+}
+
+// Ends blk. True if the tape goes on with next; otherwise everything a stop needs but nextPC is set.
+template <bool HasRemap>
+static __fi bool EndBlock(VuExecCtx* ctx, VuTapeBlock* blk, VuTapeBlock* next)
+{
+	const u64 cycle = ctx->blockStartCycle + blk->cycles;
+	ctx->blockStartCycle = cycle;
+	const bool chain = next && cycle + next->cycles <= ctx->endCycle;
+	if constexpr (HasRemap)
+		ApplyBlockRemap(ctx, blk, chain ? next->oldFlags : 7u);
+	if (chain) [[likely]]
+		return true;
+
+	ctx->curBlock = blk;
+	ctx->prevBlock = blk;
+	ctx->stopReason = static_cast<u8>(next ? StopReason::Budget : StopReason::LinkMiss);
+	return false;
+}
+
 template <bool HasRemap>
 static VU_RET_TYPE Op_Term_Branch(VuExecCtx* ctx, const VuTapeOp* op, VURegs* vu)
 {
-	VuTapeBlock* blk = ctx->curBlock;
-	ctx->blockStartCycle += blk->cycles;
-	ctx->remainingCycles -= static_cast<s64>(blk->cycles);
-	if constexpr (HasRemap)
-		ApplyBlockRemap(ctx, blk);
+	VuTapeBlock* blk = TermBlock(op);
+	VuTapeBlock* next = blk->takenLink;
+	if (EndBlock<HasRemap>(ctx, blk, next)) [[likely]]
+		VU_CHAIN(next);
 
-	VuTapeBlock* nextBlk = blk->takenLink;
-	if (nextBlk && !nextBlk->scalarFallback && !nextBlk->hasDTBit &&
-		ctx->remainingCycles >= static_cast<s64>(nextBlk->cycles)) [[likely]]
-	{
-		ctx->curBlock = nextBlk;
-		ctx->cacheHits++;
-		VU_CHAIN(nextBlk);
-	}
-
-	ctx->prevBlock = blk;
 	ctx->prevTaken = true;
 	ctx->nextPC = blk->takenPC;
-	ctx->stopReason = static_cast<u8>(nextBlk ? StopReason::Budget : StopReason::LinkMiss);
 	VU_STOP();
 }
 
 template <bool HasRemap>
 static VU_RET_TYPE Op_Term_CondBranch(VuExecCtx* ctx, const VuTapeOp* op, VURegs* vu)
 {
-	VuTapeBlock* blk = ctx->curBlock;
-	ctx->blockStartCycle += blk->cycles;
-	ctx->remainingCycles -= static_cast<s64>(blk->cycles);
-	if constexpr (HasRemap)
-		ApplyBlockRemap(ctx, blk);
-
+	VuTapeBlock* blk = TermBlock(op);
 	const bool taken = ctx->branchTaken != 0u;
-	VuTapeBlock* nextBlk = taken ? blk->takenLink : blk->fallLink;
-	if (nextBlk && !nextBlk->scalarFallback && !nextBlk->hasDTBit &&
-		ctx->remainingCycles >= static_cast<s64>(nextBlk->cycles)) [[likely]]
-	{
-		ctx->curBlock = nextBlk;
-		ctx->cacheHits++;
-		VU_CHAIN(nextBlk);
-	}
+	VuTapeBlock* next = taken ? blk->takenLink : blk->fallLink;
+	if (EndBlock<HasRemap>(ctx, blk, next)) [[likely]]
+		VU_CHAIN(next);
 
-	ctx->prevBlock = blk;
 	ctx->prevTaken = taken;
 	ctx->nextPC = taken ? blk->takenPC : blk->fallPC;
-	ctx->stopReason = static_cast<u8>(nextBlk ? StopReason::Budget : StopReason::LinkMiss);
 	VU_STOP();
 }
 
 static VU_RET_TYPE Op_Term_Jump(VuExecCtx* ctx, const VuTapeOp* op, VURegs* vu)
 {
-	VuTapeBlock* blk = ctx->curBlock;
-	ctx->blockStartCycle += blk->cycles;
-	ctx->remainingCycles -= static_cast<s64>(blk->cycles);
-	ApplyBlockRemap(ctx, blk);
+	VuTapeBlock* blk = TermBlock(op);
+	VuTapeBlock* next = blk->takenLink;
+	if (!next || next->startPC != ctx->jumpTarget)
+	{
+		next = blk->fallLink;
+		if (next && next->startPC != ctx->jumpTarget)
+			next = nullptr;
+	}
+	if (EndBlock<true>(ctx, blk, next)) [[likely]]
+		VU_CHAIN(next);
 
-	ctx->prevBlock = blk;
 	ctx->nextPC = ctx->jumpTarget;
-	ctx->stopReason = static_cast<u8>(StopReason::Jump);
 	VU_STOP();
 }
 
 static VU_RET_TYPE Op_Term_EBit(VuExecCtx* ctx, const VuTapeOp* op, VURegs* vu)
 {
-	VuTapeBlock* blk = ctx->curBlock;
+	VuTapeBlock* blk = TermBlock(op);
 	const u32 drainCyc = std::max<u32>(blk->ebitEndQRem, blk->ebitEndPRem);
 	const u64 finalCycle = ctx->blockStartCycle + blk->cycles + drainCyc;
 	vu->cycle = finalCycle;
 	ctx->blockStartCycle = finalCycle;
-	ctx->remainingCycles -= static_cast<s64>(blk->cycles + drainCyc);
 
 	u32 finalStatus = StatusValue(ctx->statusRing[blk->ebitFS]);
 	if (blk->ebitDivFlush)
@@ -1961,6 +1971,58 @@ static u32 DropUnreadFlags(std::vector<VuTapeOp>& tape, std::vector<FlagFmac>& f
 	return sticky;
 }
 
+// The rings in which the block reads an entry slot other than the newest, slot 3. endStatus, endMac and endClip are
+// the slots read after the block.
+static u8 FindOldFlagReads(const std::vector<VuTapeOp>& tape, const std::vector<FlagFmac>& fmacs, u32 endStatus, u32 endMac, u32 endClip)
+{
+	u32 known[3] = {8u, 8u, 8u};
+	u8 old = 0;
+	const auto read = [&](u32 ring, u32 slots) {
+		if (slots & ~known[ring])
+			old |= 1u << ring;
+	};
+	for (size_t i = 0, f = 0; i < tape.size(); i++)
+	{
+		const VuTapeOp& op = tape[i];
+		if (f < fmacs.size() && fmacs[f].at == i)
+		{
+			known[0] |= (op.flags & kFlagDoS) ? 1u << (op.flags & 3u) : 0u;
+			known[1] |= (op.flags & kFlagDoM) ? 1u << ((op.flags >> 4) & 3u) : 0u;
+			f++;
+		}
+		else if (op.fn == Op_Fsand || op.fn == Op_Fseq || op.fn == Op_Fsor)
+		{
+			read(0, 1u << op.extra);
+		}
+		else if (op.fn == Op_DivSet || op.fn == Op_DivSetImmediate || op.fn == Op_Fsset)
+		{
+			read(0, 1u << op.extra);
+			known[0] |= 1u << (op.flags & 3u);
+		}
+		else if (op.fn == Op_Fmand || op.fn == Op_Fmeq || op.fn == Op_Fmor)
+		{
+			read(1, 1u << op.extra);
+		}
+		else if (op.fn == Op_Fcand<> || op.fn == Op_Fceq || op.fn == Op_Fcor || op.fn == Op_Fcget)
+		{
+			read(2, 1u << op.extra);
+		}
+		else if (op.fn == Op_Fcset)
+		{
+			known[2] |= 1u << op.extra;
+		}
+		else if (op.fn == Op_Clip<>)
+		{
+			read(2, 1u << ((op.flags >> 2) & 3u));
+			known[2] |= 1u << (op.flags & 3u);
+		}
+	}
+	read(0, endStatus);
+	read(1, endMac);
+	read(2, endClip);
+	return old;
+}
+
 // ---------------------------------------------------------------------------
 //  Per-VU block cache & arena
 // ---------------------------------------------------------------------------
@@ -2380,13 +2442,21 @@ private:
 			{
 				u32 endStatus = 0;
 				u32 endMac = 0;
+				u32 endClip = 0;
 				if (br.endKind == vuaot::BlockEnd::EBit)
+				{
 					endStatus = 1u << blk->ebitFS;
+					endClip = 1u << blk->ebitFC;
+				}
 				for (u32 k = 0; k < 4 && br.endKind != vuaot::BlockEnd::EBit; ++k)
 				{
 					endStatus |= (br.end.needExactMatch & 1u) ? (1u << blk->sOrder[k]) : 0u;
 					endMac |= (br.end.needExactMatch & 2u) ? (1u << blk->mOrder[k]) : 0u;
+					endClip |= (br.end.needExactMatch & 4u) ? (1u << blk->cOrder[k]) : 0u;
 				}
+				blk->oldFlags = FindOldFlagReads(m_scratchTape, m_scratchFmacs, endStatus, endMac, endClip);
+				const VuTapeBlock* self = blk.get();
+				std::memcpy(&m_scratchTape.back().imm, &self, sizeof(self));
 				m_stats.stickyFmacs += DropUnreadFlags(m_scratchTape, m_scratchFmacs, endStatus, endMac);
 				if (m_opCursor + m_scratchTape.size() > m_arenaCapacity)
 				{
@@ -2471,8 +2541,8 @@ static void InitCtxFromCleanVuRegs(VuExecCtx& ctx, const VURegs* vu, u32 vuIndex
 	ctx.pPipe[0] = ctx.pPipe[1] = vu->VI[REG_P].UL;
 	ctx.lastMac = ctx.macRing[3];
 	ctx.vuIndex = static_cast<u8>(vuIndex);
-	ctx.remainingCycles = remaining;
 	ctx.blockStartCycle = vu->cycle;
+	ctx.endCycle = vu->cycle + remaining;
 	ctx.nextPC = vu->VI[REG_TPC].UL & (vuIndex ? VU1_PROGMASK : VU0_PROGMASK);
 }
 
@@ -2679,8 +2749,8 @@ static bool InitCtxFromVuRegs(VuExecCtx& ctx, vuaot::PipeState& entryState, cons
 	// resume) re-enter cached execution immediately.
 	std::memset(&ctx, 0, sizeof(ctx));
 	ctx.vuIndex = static_cast<u8>(vuIndex);
-	ctx.remainingCycles = remaining;
 	ctx.blockStartCycle = vu->cycle;
+	ctx.endCycle = vu->cycle + remaining;
 	ctx.nextPC = vu->VI[REG_TPC].UL & (vuIndex ? VU1_PROGMASK : VU0_PROGMASK);
 
 	// Q / FDIV pipe: bail to 1..4 scalar steps if FDIV is inside its last 4 cycles
@@ -2832,12 +2902,16 @@ void Execute(u32 vuIndex, u32 maxCycles, u64 startCycles, bool* mtvuRunning)
 		VuTapeBlock* blk = cache.LookupOrCompile(ctx.nextPC, curState, vu->Micro);
 		if (ctx.prevBlock)
 		{
-			if (cache.ResetGen() == prevGen && ctx.stopReason == static_cast<u8>(StopReason::LinkMiss))
+			if (cache.ResetGen() == prevGen && ctx.stopReason == static_cast<u8>(StopReason::LinkMiss) &&
+				!blk->scalarFallback && !blk->hasDTBit)
 			{
-				if (ctx.prevTaken)
-					ctx.prevBlock->takenLink = blk;
+				VuTapeBlock* prev = ctx.prevBlock;
+				if (prev->endKind == static_cast<u8>(vuaot::BlockEnd::Jump))
+					prev->fallLink = std::exchange(prev->takenLink, blk);
+				else if (ctx.prevTaken)
+					prev->takenLink = blk;
 				else
-					ctx.prevBlock->fallLink = blk;
+					prev->fallLink = blk;
 			}
 			ctx.prevBlock = nullptr;
 		}
@@ -2850,10 +2924,9 @@ void Execute(u32 vuIndex, u32 maxCycles, u64 startCycles, bool* mtvuRunning)
 		}
 
 		// Never overshoot the caller's cycle budget (enforces exact VU0 clock & VU1 budget).
-		if (ctx.remainingCycles < static_cast<s64>(blk->cycles))
+		if (ctx.blockStartCycle + blk->cycles > ctx.endCycle)
 			break;
 
-		ctx.curBlock = blk;
 		ctx.prevResetGen = cache.ResetGen();
 		ctx.stopReason = static_cast<u8>(StopReason::None);
 		executedAny = true;
@@ -2870,16 +2943,14 @@ void Execute(u32 vuIndex, u32 maxCycles, u64 startCycles, bool* mtvuRunning)
 		{
 			if (mtvu && mtvuRunning)
 				*mtvuRunning = false;
-			cache.MutableStats().cacheHits += ctx.cacheHits;
 			return;
 		}
 
 		curState = ctx.curBlock->end;
-		if (ctx.remainingCycles <= 0)
+		if (ctx.blockStartCycle >= ctx.endCycle)
 			break;
 	}
 
-	cache.MutableStats().cacheHits += ctx.cacheHits;
 	if (executedAny)
 		SyncCtxToVuRegs(vu, ctx, curState);
 }
