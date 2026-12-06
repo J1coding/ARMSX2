@@ -14,6 +14,7 @@ namespace VuCachedInterp
 		u64 blockCompiles = 0;
 		u64 scalarFallbacks = 0;
 		u64 invalidations = 0;
+		u64 stickyFmacs = 0;
 	};
 
 	void Reset(u32 vuIndex);

@@ -16,6 +16,7 @@
 #include <cstring>
 #include <functional>
 #include <gtest/gtest.h>
+#include <random>
 #include <vector>
 
 namespace recompiler_tests
@@ -1072,6 +1073,115 @@ TEST(VuCachedInterp, FlagHackDropsTheStatusOfAnFmacNothingReads)
 	EXPECT_EQ(on.regs.VI[REG_STATUS_FLAG].UL & 0xFFFu, 0u) << "hack on skips the first ADD's status, as the JIT does";
 	EXPECT_EQ(on.regs.VF[3].UL[0], ref.regs.VF[3].UL[0]);
 	EXPECT_EQ(on.regs.VF[4].UL[0], ref.regs.VF[4].UL[0]);
+}
+
+// Random FMAC programs with flag readers, a loop, and FSSET or DIV, whole and in slices, against the stepping
+// interpreter. Operands include zeros, denormals and the largest exponents. FSSET with a DIV in flight, and FSSET
+// raising sticky I or D, are left out: the tape already differs there.
+TEST(VuCachedInterp, StickyOnlyFmacsKeepTheStatusExact)
+{
+	ASSERT_TRUE(RecompilerTestEnvironment::IsReady());
+	const u32 nopL = VIADD_L(vi::vi0, vi::vi0, vi::vi0);
+	std::mt19937 rng(0x57A7u);
+	const auto pick = [&rng](u32 n) { return static_cast<u32>(rng() % n); };
+	const auto operand = [&]() -> u32 {
+		const u32 r = rng();
+		switch (pick(10))
+		{
+			case 0: return r & 0x80000000u;
+			case 1: return r & 0x807FFFFFu;
+			case 2: return r | 0x7F000000u;
+			case 3: return (r & 0x80FFFFFFu) | 0x01000000u;
+			default: return (r & 0x83FFFFFFu) | 0x3C000000u;
+		}
+	};
+	const auto fmac = [&]() -> u32 {
+		static constexpr u8 kOps[] = {0x00, 0x04, 0x08, 0x0C, 0x18, 0x1C, 0x1E, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25,
+			0x26, 0x27, 0x28, 0x29, 0x2A, 0x2C, 0x2D};
+		static constexpr u8 kAccOps[][2] = {{0, 0}, {1, 1}, {2, 2}, {3, 3}, {6, 0}, {7, 0}, {7, 2}, {8, 0}, {8, 1},
+			{8, 2}, {8, 3}, {9, 0}, {9, 1}, {9, 2}, {9, 3}, {10, 0}, {10, 1}, {10, 2}, {11, 0}, {11, 1}};
+		const u32 fs = pick(21), ft = pick(21), fd = pick(13), m = 1u + pick(15);
+		const u32 mask = (m & 1u ? mask::x : 0u) | (m & 2u ? mask::y : 0u) | (m & 4u ? mask::z : 0u) | (m & 8u ? mask::w : 0u);
+		switch (pick(12))
+		{
+			case 0: return VOPMULA_U(mask::xyz, fs, ft);
+			case 1: return VOPMSUB_U(mask::xyz, fd, fs, ft);
+			case 2: case 3: case 4: case 5:
+			{
+				const auto& op = kAccOps[pick(std::size(kAccOps))];
+				return UpperFD(mask, ft, fs, op[0], op[0] < 7 ? pick(4) : op[1]);
+			}
+			default:
+			{
+				const u32 op = kOps[pick(std::size(kOps))];
+				return Upper(mask, ft, fs, fd, op < 0x1C ? op + pick(4) : op);
+			}
+		}
+	};
+	const auto lower = [&](u32 reads, bool div) -> u32 {
+		const u32 it = 4u + pick(8);
+		if (pick(100) >= reads)
+			return pick(3) ? nopL : VLQ_L(mask::xyzw, 13u + pick(8), vi::vi0, static_cast<s16>(pick(64)));
+		switch (pick(10))
+		{
+			case 0: case 1: case 2: return VFSAND_L(it, 0xFFF);
+			case 3: return VFSEQ_L(it, pick(0x1000));
+			case 4: return VFSOR_L(it, pick(0x1000));
+			case 5: return VFMAND_L(it, vi::vi2);
+			case 6: case 7: return div ? VDIV_L(13u + pick(8), pick(4), 13u + pick(8), pick(4)) : VFSSET_L(pick(0x400));
+			case 8: return div ? VSQRT_L(13u + pick(8), pick(4)) : VFSSET_L(0);
+			default: return VWAITQ_L();
+		}
+	};
+
+	VuCachedInterp::ResetStats(0);
+	VuCachedInterp::ResetStats(1);
+	for (u32 n = 0; n < 2000; ++n)
+	{
+		const u32 reads = std::array{0u, 5u, 15u, 40u}[n & 3u];
+		const bool div = n & 4u;
+		std::vector<VuOp> prog = {{VIADDIU_L(vi::vi1, vi::vi0, 3), VNOP_U()}, {VIADDIU_L(vi::vi2, vi::vi0, 0x7FFF), VNOP_U()}};
+		const u32 body = 4u + pick(30);
+		for (u32 i = 0; i < body; ++i)
+			prog.push_back({lower(reads, div), pick(5) ? fmac() : VNOP_U()});
+		prog.push_back({VIADDI_L(vi::vi1, vi::vi1, -1), fmac()});
+		prog.push_back({nopL, VNOP_U()});
+		prog.push_back({VIBNE_L(vi::vi1, vi::vi0, -static_cast<s32>(body) - 3), fmac()});
+		prog.push_back({lower(reads, div), fmac()});
+		for (u32 i = pick(8); i > 0; --i)
+			prog.push_back({lower(reads, div), fmac()});
+		prog.push_back(EBitNopPair());
+		prog.push_back(NopPair());
+
+		std::array<u32, 64 * 4> quads;
+		for (u32& q : quads)
+			q = operand();
+		const u32 status = pick(0x1000);
+		for (int vuIdx : {1, 0})
+		{
+			const auto seed = [&] {
+				VURegs& vu = vuRegs[vuIdx];
+				std::memcpy(vu.Mem, quads.data(), sizeof(quads));
+				std::memcpy(&vu.VF[1], quads.data() + 4, 20 * 16);
+				std::memcpy(&vu.ACC, quads.data() + 100, 16);
+				vu.VI[REG_I].UL = quads[104];
+				vu.VI[REG_STATUS_FLAG].UL = vu.statusflag = status;
+			};
+			AssertExactParity(vuIdx, "whole", prog, seed);
+
+			const ParityState ref = RunSinglePass(vuIdx, prog, seed, 20000, false);
+			RunSinglePass(vuIdx, prog, seed, 5u + n % 60u, true);
+			for (u32 i = 0; i < 500 && (VU0.VI[REG_VPU_STAT].UL & RunBit(vuIdx)); ++i)
+				GetInterp(vuIdx).Execute(5u + n % 60u);
+			EXPECT_EQ(vuRegs[vuIdx].VI[REG_STATUS_FLAG].UL & 0xFFFu, ref.regs.VI[REG_STATUS_FLAG].UL & 0xFFFu);
+			EXPECT_EQ(vuRegs[vuIdx].VI[REG_MAC_FLAG].UL & 0xFFFFu, ref.regs.VI[REG_MAC_FLAG].UL & 0xFFFFu);
+			for (int r = 0; r < 16; ++r)
+				EXPECT_EQ(vuRegs[vuIdx].VI[r].US[0], ref.regs.VI[r].US[0]) << "VI[" << r << "] in slices";
+			ASSERT_FALSE(HasFailure()) << "program " << n << " on VU" << vuIdx;
+		}
+	}
+	EXPECT_GT(VuCachedInterp::GetStats(0).stickyFmacs, 0u);
+	EXPECT_GT(VuCachedInterp::GetStats(1).stickyFmacs, 0u);
 }
 
 } // namespace recompiler_tests
