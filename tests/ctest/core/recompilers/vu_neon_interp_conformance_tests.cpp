@@ -978,4 +978,35 @@ TEST(VuNeonInterpConformance, DeterministicPrng50kVectorsChopZeroAndIeeeNearest)
 	}
 }
 
+// Few fs mantissa bits leave products with no tail or a short one, where the array's missing columns decide the last bit.
+TEST(VuNeonInterpConformance, ExactAndShortTailProducts)
+{
+	ASSERT_TRUE(RecompilerTestEnvironment::IsReady());
+	FPControlRegisterBackup fp_guard(EmuConfig.Cpu.FPUFPCR);
+	std::mt19937_64 rng(0x4F2A);
+	const auto word = [&](u32 mantissaBits) {
+		const u64 r = rng();
+		const u32 exp = (r & 7u) ? 100u + static_cast<u32>(r >> 8) % 54u : static_cast<u32>(r >> 8) & 0xFFu;
+		return static_cast<u32>(r >> 63) << 31 | exp << 23 | (static_cast<u32>(r >> 16) & (0x7FFFFFu << (23u - mantissaBits)) & 0x7FFFFFu);
+	};
+	for (u32 n = 0; n < 50000 && !HasFatalFailure(); ++n)
+	{
+		u32 acc[4], fs[4], ft[4];
+		for (int i = 0; i < 4; ++i)
+		{
+			acc[i] = word(23);
+			fs[i] = word(n % 13u);
+			ft[i] = word(23);
+			// A lone low bit of ft is the whole rule for that bit.
+			if (n & 1u)
+				ft[i] = (ft[i] & 0xFF800000u) | 1u << (rng() % 23u);
+		}
+		VerifyFmacOp(VU1, FmacOp::Mul, VMUL_U(mask::xyzw, kFd, kFs, kFt), false, kFd, acc, fs, ft, 0xFu, 0u, 0u, "mul");
+		VerifyFmacOp(VU1, FmacOp::Mul, VMULx_U(mask::xyzw, kFd, kFs, kFt), false, kFd, acc, fs, ft, 0xFu, 0u, 0u, "mulx", ft[0], true);
+		VerifyFmacOp(VU1, FmacOp::Madd, VMADD_U(mask::xyzw, kFd, kFs, kFt), false, kFd, acc, fs, ft, 0xFu, 0u, 0u, "madd");
+		VerifyFmacOp(VU1, FmacOp::Madd, VMADDx_U(mask::xyzw, kFd, kFs, kFt), false, kFd, acc, fs, ft, 0xFu, 0u, 0u, "maddx", ft[0], true);
+		VerifyFmacOp(VU1, FmacOp::Msub, VMSUBx_U(mask::xyzw, kFd, kFs, kFt), false, kFd, acc, fs, ft, 0xFu, 0u, 0u, "msubx", ft[0], true);
+	}
+}
+
 } // namespace recompiler_tests
