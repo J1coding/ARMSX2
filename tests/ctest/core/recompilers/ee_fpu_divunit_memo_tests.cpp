@@ -1,11 +1,9 @@
 // SPDX-FileCopyrightText: 2026 ARMSX2 Dev Team
 // SPDX-License-Identifier: GPL-3.0+
 //
-// 1.0 / x is nearly every VU DIV, and which of T and T+1 the recurrence gives
-// it depends on the divisor alone, so Divide keeps the answer per divisor.
-// These tests hold the kept answers to the memo-free reference loop on every
-// divisor, and check that a reciprocal runs its digits once while any other
-// dividend runs them every time.
+// The unit keeps its answers: every reciprocal's, and the latest of the other
+// divides and the square roots. These tests check that a repeated operation
+// runs its digits once, and hold the kept answers to the memo-free loop.
 
 #include "EeFpuModel.h"
 
@@ -20,30 +18,59 @@ constexpr u32 kOne = 0x800000u;
 constexpr u32 kOther = 0xC00001u;
 } // namespace
 
-TEST(EeFpuDivUnitMemo, AReciprocalRunsItsDigitsOnceAndOtherDividendsEveryTime)
+TEST(EeFpuDivUnitMemo, ARepeatedDivideRunsItsDigitsOnce)
 {
-	u64 second_runs = 0;
-	for (u32 mb = kOne + 1; mb < kOne + 1 + 4096; ++mb)
+	for (const u32 ma : {kOne, kOther})
 	{
-		const u32 first = DivideSignificand(kOne, mb);
-		const u64 before = DivideRecurrenceRuns();
-		const u32 second = DivideSignificand(kOne, mb);
-		second_runs += DivideRecurrenceRuns() - before;
-		ASSERT_EQ(first, second) << "divisor " << mb;
+		u64 first_runs = 0, second_runs = 0;
+		for (u32 mb = kOne + 1; mb < kOne + 1 + 4096; ++mb)
+		{
+			const u64 before = DivideRecurrenceRuns();
+			const u32 first = DivideSignificand(ma, mb);
+			const u64 between = DivideRecurrenceRuns();
+			const u32 second = DivideSignificand(ma, mb);
+			first_runs += between - before;
+			second_runs += DivideRecurrenceRuns() - between;
+			ASSERT_EQ(first, second) << "dividend " << ma << " divisor " << mb;
+		}
+		EXPECT_EQ(second_runs, 0u) << "dividend " << ma;
+		if (ma != kOne) // another test may have kept the reciprocals already
+			EXPECT_GT(first_runs, 0u) << "the counter is dead";
 	}
-	EXPECT_EQ(second_runs, 0u);
+}
 
-	// The counter is live: these rows miss the cap shortcut and are never kept.
-	u64 other_runs = 0;
-	for (u32 mb = kOne + 1; mb < kOne + 1 + 4096; ++mb)
+TEST(EeFpuDivUnitMemo, ARepeatedRootRunsItsDigitsOnce)
+{
+	u64 first_runs = 0, second_runs = 0;
+	for (u32 t = 0x3F000001u; t < 0x40000000u; t += 4099)
 	{
 		const u64 before = DivideRecurrenceRuns();
-		DivideSignificand(kOther, mb);
-		DivideSignificand(kOther, mb);
-		other_runs += DivideRecurrenceRuns() - before;
+		const u32 first = EeFpuModel::SqrtBits(t);
+		const u64 between = DivideRecurrenceRuns();
+		// The same significand and parity in another binade shares the answer.
+		const u32 second = EeFpuModel::SqrtBits(t + 0x01000000u);
+		first_runs += between - before;
+		second_runs += DivideRecurrenceRuns() - between;
+		ASSERT_EQ(first + 0x00800000u, second) << "operand " << t;
 	}
-	EXPECT_GT(other_runs, 0u);
-	EXPECT_EQ(other_runs % 2, 0u);
+	EXPECT_GT(first_runs, 0u);
+	EXPECT_EQ(second_runs, 0u);
+}
+
+// 4096 pairs drawn at random: some come back while their answer is kept, some
+// after another pair has taken its place.
+TEST(EeFpuDivUnitMemo, KeptDividesMatchThePortableLoop)
+{
+	u32 mismatches = 0, draw = 1;
+	for (u32 i = 0; i < 1u << 20; ++i)
+	{
+		draw = draw * 1664525u + 1013904223u;
+		const u32 pair = draw >> 20;
+		const u32 ma = kOne | (pair * 2039u), mb = kOne | ((pair % 61u) * 137447u);
+		const u32 drop = ma < mb ? 0u : 1u; // the 25th digit is not the caller's
+		mismatches += (DivideSignificand(ma, mb) >> drop) != (DivideSignificandPortable(ma, mb) >> drop);
+	}
+	EXPECT_EQ(mismatches, 0u);
 }
 
 TEST(EeFpuDivUnitMemo, MatchesThePortableLoopOnEveryReciprocal)
