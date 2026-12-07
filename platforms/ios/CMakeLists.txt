@@ -304,7 +304,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
 		set(ARMSX2_CODE_SIGN_IDENTITY "")
 	endif()
 
-	if(ARMSX2_ENABLE_JIT_ENTITLEMENTS)
+	if(ARMSX2_ENABLE_JIT_ENTITLEMENTS AND NOT ARMSX2_APP_STORE)
 		set(ARMSX2_CODE_SIGN_ENTITLEMENTS "${CMAKE_SOURCE_DIR}/Entitlements.plist")
 	else()
 		set(ARMSX2_CODE_SIGN_ENTITLEMENTS "")
@@ -378,6 +378,15 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
 			XCODE_ATTRIBUTE_MTL_ENABLE_DEBUG_INFO "$<IF:$<CONFIG:Debug>,INCLUDE_SOURCE,>"
 		)
 
+		if(ARMSX2_APP_STORE)
+			set(IOS_APP_STORE_FILES
+				"${CMAKE_SOURCE_DIR}/assets/Assets.xcassets"
+				"${CMAKE_SOURCE_DIR}/assets/PrivacyInfo.xcprivacy"
+			)
+			target_sources(ARMSX2iOS PRIVATE ${IOS_APP_STORE_FILES})
+			set_source_files_properties(${IOS_APP_STORE_FILES} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+			set_target_properties(ARMSX2iOS PROPERTIES XCODE_ATTRIBUTE_ASSETCATALOG_COMPILER_APPICON_NAME AppIcon)
+		endif()
 		set(BOOT_SPLASH_VIDEO "${CMAKE_SOURCE_DIR}/assets/video/boot_intro.mp4")
 		set(IOS_APP_ICON_FILES
 			"${CMAKE_SOURCE_DIR}/assets/Assets.xcassets/AppIcon.appiconset/icon-20.png"
