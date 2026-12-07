@@ -584,6 +584,7 @@ namespace
 int DarwinMisc::iPSX2_CRASH_DIAG = 0;
 int DarwinMisc::iPSX2_REC_DIAG = 0;
 int DarwinMisc::iPSX2_FORCE_EE_INTERP = 0;
+bool DarwinMisc::appStoreBuild = false;
 int DarwinMisc::iPSX2_FORCE_JIT_VERIFY = 0;
 int DarwinMisc::iPSX2_CALL_TGT_X9 = 0;
 int DarwinMisc::iPSX2_CRASH_PACK = 0;

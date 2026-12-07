@@ -70,6 +70,9 @@ For a quicker development build, `./scripts/build-ios-ipa.sh --fast` compiles
 the Swift UI at `-Onone`. It builds in `build/device-fast`, writes
 `ARMSX2-iOS-development.ipa` there and shares `build/core-device`.
 
+`APP_STORE=ON ./scripts/build-ios-ipa.sh` builds it as an App Store release,
+which treats running without JIT as normal: no JIT prompt, badge or warnings.
+
 ## Automatic Signing
 
 If you have an Apple developer team and want Xcode automatic signing, regenerate
