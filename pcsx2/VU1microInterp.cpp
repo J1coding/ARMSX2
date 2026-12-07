@@ -328,12 +328,14 @@ void InterpVU1::Step()
 void InterpVU1::Execute(u32 cycles)
 {
 	const bool mtvu = THREAD_VU1;
+	// The VU rounds toward zero. The round modes in the game database are for the recompilers.
+	const FPControlRegister fpcr = FPControlRegister(EmuConfig.Cpu.VU1FPCR).SetRoundMode(FPRoundMode::ChopZero);
 	// The MTVU thread runs only VU1 work, so it keeps VU1's rounding mode between programs: each FPCR change stalls the core.
 	std::optional<FPControlRegisterBackup> fpcr_backup;
 	if (!mtvu)
-		fpcr_backup.emplace(EmuConfig.Cpu.VU1FPCR);
-	else if (FPControlRegister::GetCurrent() != EmuConfig.Cpu.VU1FPCR)
-		FPControlRegister::SetCurrent(EmuConfig.Cpu.VU1FPCR);
+		fpcr_backup.emplace(fpcr);
+	else if (FPControlRegister::GetCurrent() != fpcr)
+		FPControlRegister::SetCurrent(fpcr);
 
 	VU1.VI[REG_TPC].UL <<= 3;
 #ifdef PCSX2_RECOMPILER_TESTS
