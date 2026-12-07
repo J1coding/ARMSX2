@@ -410,7 +410,14 @@ namespace NoJITImprovements
 			if (br & kSlotSlow)
 			{
 				if (cpuRegs.branch == 0)
+				{
+					// An exception: the branch is not taken, but it still settles the clock, as doBranch does.
+					*ctx->lastBranchToPtr = ctx->lastBranchTo;
+					intUpdateCPUCycles();
+					if (static_cast<s64>(cpuRegs.cycle - cpuRegs.nextEventCycle) >= 0)
+						intEventTest();
 					EE_STOP();
+				}
 				IntIssueEndPathForTarget(tar);
 			}
 			else
