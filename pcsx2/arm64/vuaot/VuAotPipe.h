@@ -152,6 +152,7 @@ namespace vuaot
 		Jump,       // JR/JALR: target known only at run time
 		EvilJump,   // branch in a branch delay slot (blockType 2): run-time select
 		MBit,       // VU0 M-bit break
+		Cut,        // maxPairs reached: goes on at takenPC
 	};
 
 	struct BlockResult
@@ -197,7 +198,8 @@ namespace vuaot
 	public:
 		PipeAnalyzer(const u8* micro, const PipeConfig& cfg);
 
-		BlockResult Analyze(u32 startPC, const PipeState& entry);
+		// A block with no end in its first maxPairs pairs is cut there, with every flag instance live.
+		BlockResult Analyze(u32 startPC, const PipeState& entry, u32 maxPairs = ~0u);
 
 		const PipeConfig& Config() const { return cfg_; }
 

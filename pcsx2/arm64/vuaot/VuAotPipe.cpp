@@ -1231,8 +1231,9 @@ namespace vuaot
 		incPC(-2);
 	}
 
-	BlockResult PipeAnalyzer::Analyze(u32 startPC, const PipeState& entry)
+	BlockResult PipeAnalyzer::Analyze(u32 startPC, const PipeState& entry, u32 maxPairs)
 	{
+		bool cut = false;
 		BlockResult res;
 		res.startPC = startPC;
 		res.entry = entry;
@@ -1364,7 +1365,8 @@ namespace vuaot
 				branch_ = 0;
 			}
 
-			if (info().uOp.mBit && !branch && !info().uOp.eBit)
+			cut = count_ >= maxPairs && !branch && !info().isEOB;
+			if (cut || (info().uOp.mBit && !branch && !info().uOp.eBit))
 			{
 				regs_.needExactMatch |= 7;
 				if (regs_.xgkickcycles)
@@ -1444,6 +1446,11 @@ namespace vuaot
 		else if (last.uOp.mBit && !last.uOp.eBit)
 		{
 			res.endKind = BlockEnd::MBit;
+		}
+		else if (cut)
+		{
+			res.endKind = BlockEnd::Cut;
+			res.takenPC = (res.pcs.back() + 8) & memMask;
 		}
 		else
 		{
