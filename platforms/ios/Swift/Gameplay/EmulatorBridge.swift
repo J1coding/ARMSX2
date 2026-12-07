@@ -15,7 +15,7 @@ enum StikDebugLauncher {
     }
 
     static func open(reason: String = "manual", completion: ((Bool) -> Void)? = nil) {
-#if canImport(UIKit)
+#if canImport(UIKit) && !ARMSX2_APP_STORE
         let bundleID = Bundle.main.bundleIdentifier ?? "com.armsx2.ios"
         let encodedBundleID = bundleID.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? bundleID
         let appName = Bundle.main.infoDictionary?["CFBundleDisplayName"] as? String ?? "ARMSX2iOS"

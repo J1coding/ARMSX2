@@ -287,6 +287,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
 	armsx2_require_files(SWIFT_SOURCES)
 
 	configure_file("${CMAKE_SOURCE_DIR}/Info.plist.in" "${CMAKE_BINARY_DIR}/Info.plist" @ONLY)
+	if(ARMSX2_APP_STORE)
+		execute_process(COMMAND plutil -remove LSApplicationQueriesSchemes "${CMAKE_BINARY_DIR}/Info.plist"
+			COMMAND_ERROR_IS_FATAL ANY)
+	endif()
 
 	if(ARMSX2_REAL_DEVICE OR ARMSX2_MAC_CATALYST)
 		set(ARMSX2_CODE_SIGNING_ALLOWED "YES")

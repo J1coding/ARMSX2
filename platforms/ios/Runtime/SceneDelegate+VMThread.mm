@@ -128,10 +128,7 @@ static void ARMSX2StartJITKeepalive()
 // JIT availability check for real devices. The allocation path can use MAP_JIT,
 // dual-map, or legacy mprotect depending on what iOS/LiveContainer permits.
 - (void)checkJITAndStartVM {
-#ifdef ARMSX2_APP_STORE
-    DarwinMisc::iPSX2_FORCE_EE_INTERP = 1;
-    [self startVMThread];
-#elif !TARGET_OS_SIMULATOR
+#if !TARGET_OS_SIMULATOR && !defined(ARMSX2_APP_STORE)
     // Do not change the process-wide backend request underneath an active VM.
     if (s_vmThreadActive.load(std::memory_order_acquire)) {
         [self startVMThread];
@@ -219,6 +216,7 @@ static void ARMSX2StartJITKeepalive()
                 return;
             }
 
+#ifndef ARMSX2_APP_STORE
             // The persistent thread reuses the JIT memory from its first boot, so check the
             // grant before signaling it: after a revoke the recompiler would write into dead memory.
             if (requestedJIT && !DarwinMisc::ValidateJITAlive())
@@ -234,6 +232,7 @@ static void ARMSX2StartJITKeepalive()
                     15.0f);
 
             }
+#endif
 
             if (s_vmThreadUsesJIT == requestedJIT)
             {
@@ -282,9 +281,10 @@ static void ARMSX2StartJITKeepalive()
                     "EmuCore/CPU/Recompiler", "EnableFastmem",
                     EmuConfig.Cpu.Recompiler.EnableFastmem);
         }
+        s_vmInitComplete.store(false, std::memory_order_release);
+#ifndef ARMSX2_APP_STORE
         // Init watchdog: if CPUThreadInitialize hangs (a Universal TXM prepare that never
         // traps), show an error and return to the menu instead of a black screen.
-        s_vmInitComplete.store(false, std::memory_order_release);
         std::thread watchdog([]() {
             for (int i = 0; i < 150; i++) // 15 seconds at 100ms intervals
             {
@@ -309,6 +309,7 @@ static void ARMSX2StartJITKeepalive()
             }
         });
         watchdog.detach();
+#endif
         const bool cpuInitOk = VMManager::Internal::CPUThreadInitialize();
         s_vmInitComplete.store(true, std::memory_order_release);
         ARMSX2ResolveIdleVMPrewarm();
