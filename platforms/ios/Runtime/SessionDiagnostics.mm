@@ -74,10 +74,11 @@ namespace
         // The counter restarts at 0 on every new game.
         const uint64_t delta = frames >= s_prevFrames ? frames - s_prevFrames : frames;
         const double dt = static_cast<double>(ns - s_prevNs) / 1e9;
-        fprintf(stderr, "@@DIAG_PERF@@ t=%.1f fps=%.1f state=%d bg=%d headroom_mib=%lld mem_mib=%u thermal=%s\n",
+        fprintf(stderr, "@@DIAG_PERF@@ t=%.1f fps=%.1f state=%d bg=%d headroom_mib=%lld mem_mib=%u ee=%.0f gs=%.0f vu=%.0f gpu=%.0f thermal=%s\n",
             static_cast<double>(ns - s_startNs) / 1e9, dt > 0 ? static_cast<double>(delta) / dt : 0.0,
             static_cast<int>(VMManager::GetState()), s_background.load() ? 1 : 0,
-            HeadroomMiB(), FootprintMiB(), ThermalName());
+            HeadroomMiB(), FootprintMiB(), PerformanceMetrics::GetCPUThreadUsage(), PerformanceMetrics::GetGSThreadUsage(),
+            PerformanceMetrics::GetVUThreadUsage(), PerformanceMetrics::GetGPUUsage(), ThermalName());
         s_prevFrames = frames;
         s_prevNs = ns;
     }
