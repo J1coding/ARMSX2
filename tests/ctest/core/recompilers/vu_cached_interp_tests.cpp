@@ -1203,6 +1203,42 @@ TEST(VuCachedInterp, DivMatchesAtTheEdgesOfTheHostsRange)
 	}
 }
 
+// Every store first moves a kick that is under way on: it changes a quadword that has not left, not one that has.
+TEST(VuCachedInterp, AStoreDuringAKickChangesOnlyWhatHasNotLeft)
+{
+	ASSERT_TRUE(RecompilerTestEnvironment::IsReady());
+	const u32 nopL = VIADD_L(vi::vi0, vi::vi0, vi::vi0);
+	for (const s16 quad : {s16(1), s16(19)})
+	{
+		for (const u32 store : {VSQ_L(mask::xyzw, vf::vf1, vi::vi0, quad), VSQ_L(mask::x, vf::vf1, vi::vi0, quad),
+				 VSQI_L(mask::xyzw, vf::vf1, vi::vi2), VSQD_L(mask::xyzw, vf::vf1, vi::vi3),
+				 VISW_L(mask::xyzw, vi::vi3, vi::vi0, quad), VISWR_L(mask::xyzw, vi::vi3, vi::vi2)})
+		{
+			const std::vector<VuOp> prog = {
+				{VIADDIU_L(vi::vi2, vi::vi0, quad), VNOP_U()},
+				{VIADDIU_L(vi::vi3, vi::vi0, quad + 1), VNOP_U()},
+				{VIADDIU_L(vi::vi1, vi::vi0, 3), VNOP_U()},
+				{VXGKICK_L(vi::vi0), VNOP_U()},
+				{VIADDI_L(vi::vi1, vi::vi1, -1), VNOP_U()},
+				{nopL, VNOP_U()},
+				{VIBNE_L(vi::vi1, vi::vi0, -3), VNOP_U()},
+				{nopL, VNOP_U()},
+				{store, VNOP_U()},
+				EBitNopPair(),
+				NopPair(),
+			};
+			AssertExactParity(1, "store", prog, [] {
+				// An A+D packet of 20 quadwords.
+				WriteQuadU32(1, 0, 0x00008014u, (1u << 28), 0x0000000Eu, 0u);
+				for (u32 i = 1; i <= 20; ++i)
+					WriteQuadU32(1, i, i, i, 0x0000000Fu, 0u);
+				VU1.VF[1].f = {1.0f, 2.0f, 3.0f, 4.0f};
+			});
+			ASSERT_FALSE(HasFailure()) << std::hex << store << " to quadword " << quad;
+		}
+	}
+}
+
 // The tape works ahead on a broadcast ft and reuses that until the register, Q or I changes.
 TEST(VuCachedInterp, BroadcastMultipliesSeeEveryWriteToFt)
 {
