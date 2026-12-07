@@ -4128,6 +4128,162 @@ std::vector<u32> TwoChargesProgram()
 
 } // namespace
 
+namespace
+{
+enum class WordAt
+{
+	First,
+	Body,
+	TakenSlot,
+	NotTakenSlot,
+	LikelySlot,
+	JumpSlot,
+};
+
+constexpr u32 kPatchedWord = 18;
+// Words 23 and up land on the next page, so the tape enters there after the overflow and chains to the block with the word.
+constexpr u32 kPlacedPad = 1024 - 23;
+constexpr u32 kPlacedPc = kProgPc + 4 * kPlacedPad;
+
+// Four laps of short blocks that chain into each other, with `word` at one place of the block that starts at word 15.
+// Every lap also overflows in a later body, after a branch not taken and a taken one.
+std::vector<u32> PlacedWordProgram(u32 word, WordAt at)
+{
+	constexpr u32 patch = ADDIU(reg::t6, reg::t6, 0);
+	const u32 branch = at == WordAt::NotTakenSlot ? BEQ(reg::s0, reg::zero, Off(20, 23)) :
+					   at == WordAt::LikelySlot   ? BNEL(reg::s0, reg::zero, Off(20, 23)) :
+					   at == WordAt::JumpSlot     ? JALR(reg::t8, reg::s5) :
+													BNE(reg::s0, reg::zero, Off(20, 23));
+	const bool in_slot = at != WordAt::First && at != WordAt::Body;
+	std::vector<u32> prog(kPlacedPad, NOP);
+	prog[0] = J(kPlacedPc);
+	prog.insert(prog.end(), {
+		ADDIU(reg::s0, reg::zero, 4),                                     // 0
+		LUI(reg::a1, kUnmapped >> 16),                                    // 1
+		LUI(reg::a2, kRcnt0 >> 16),                                       // 2
+		LUI(reg::a3, kPlacedPc >> 16),                                    // 3
+		ORI(reg::a3, reg::a3, kPlacedPc & 0xFFFFu),                       // 4
+		LUI(reg::t5, 0x7FFF),                                             // 5
+		ORI(reg::t5, reg::t5, 0xFFFF),                                    // 6
+		LUI(reg::t9, patch >> 16),                                        // 7
+		ORI(reg::t9, reg::t9, patch & 0xFFFFu),                           // 8
+		ADDIU(reg::s5, reg::a3, 4 * 23),                                  // 9
+		ADDIU(reg::t9, reg::t9, 1),                                       // 10: lap head; every lap stores another word
+		ADDU(reg::t2, reg::t2, reg::s0),                                  // 11
+		BEQ(reg::zero, reg::zero, Off(12, 15)),                           // 12
+		ADDIU(reg::s8, reg::s8, -0x1000),                                 // 13: a page down every lap, to kPlacedPc in the last
+		ADDIU(reg::s7, reg::s7, 1),                                       // 14: skipped
+		at == WordAt::First ? word : ADDIU(reg::t3, reg::t3, 1),          // 15
+		ADDU(reg::t3, reg::t3, reg::t2),                                  // 16
+		at == WordAt::Body ? word : XOR(reg::t4, reg::t4, reg::t3),       // 17
+		patch,                                                            // 18
+		SLL(reg::t4, reg::t4, 1),                                         // 19
+		branch,                                                           // 20
+		in_slot ? word : ADDU(reg::t1, reg::t1, reg::t3),                 // 21
+		ADDIU(reg::s6, reg::s6, 1),                                       // 22
+		BEQ(reg::s0, reg::zero, Off(23, 29)),                             // 23: not taken
+		ADDIU(reg::s6, reg::s6, 2),                                       // 24
+		ADDU(reg::t3, reg::t3, reg::s6),                                  // 25
+		BEQ(reg::zero, reg::zero, Off(26, 29)),                           // 26
+		NOP,                                                              // 27
+		ADDIU(reg::s7, reg::s7, 1),                                       // 28: skipped
+		ADDIU(reg::s0, reg::s0, -1),                                      // 29
+		ADD(reg::v0, reg::t5, reg::t5),                                   // 30: overflows, with EPC at the next word
+		ADDU(reg::t4, reg::t4, reg::t3),                                  // 31: so the handler skips this one
+		BNE(reg::s0, reg::zero, Off(32, 10)),                             // 32
+		ADDIU(reg::t2, reg::t2, 3),                                       // 33
+		MFC0(reg::t0, kCp0Count),                                         // 34
+		JR(reg::ra),                                                      // 35
+		NOP,                                                              // 36
+	});
+	return prog;
+}
+} // namespace
+
+// The tape may keep a block's cycles, branch and identity to itself while it runs, but a word that throws, rewrites
+// code, leaves the block or reads the clock must find them as the step interpreter has them, in every place a word
+// can have. The handler folds EPC, Cause (with BD) and Count of every exception into s2 to s4.
+TEST(EeInterpBlockCache, FaultsStoresAndClockReadsSeeExactStateInEveryPlace)
+{
+	const ScopedInterpCacheEnv env;
+	const std::vector<u32> handler = {
+		MFC0(reg::k0, kCp0Epc),                  // 0
+		MFC0(reg::k1, kCp0Cause),                // 1
+		DSLL(reg::s2, reg::s2, 1),               // 2
+		DADDU(reg::s2, reg::s2, reg::k0),        // 3
+		DSLL(reg::s3, reg::s3, 1),               // 4
+		DADDU(reg::s3, reg::s3, reg::k1),        // 5
+		BGEZ(reg::k1, Off(6, 9)),                // 6
+		ADDIU(reg::k0, reg::k0, 4),              // 7: over the word
+		ADDIU(reg::k0, reg::k0, 4),              // 8: and over the slot's branch
+		MFC0(reg::k1, kCp0Count),                // 9
+		DSLL(reg::s4, reg::s4, 1),               // 10
+		DADDU(reg::s4, reg::s4, reg::k1),        // 11
+		MTC0(reg::k0, kCp0Epc),                  // 12
+		ERET,                                    // 13
+	};
+	const ScopedVectorHandler tlb_guard(kTlbVector, handler);
+	const ScopedVectorHandler common_guard(kCommonVector, handler);
+
+	struct Placed
+	{
+		const char* name;
+		u32 word;
+	};
+	const Placed words[] = {
+		{"TLB miss on a load", LW(reg::v1, 0, reg::a1)},
+		{"TLB miss on a quad load", LQ(reg::v1, 0, reg::a1)},
+		{"TLB miss on a store", SW(reg::t9, 0, reg::a1)},
+		{"overflow", ADD(reg::v0, reg::t5, reg::t5)},
+		{"a store into the block", SW(reg::t9, 4 * kPatchedWord, reg::a3)},
+		{"a late store into the block", SW(reg::t9, 4 * kPatchedWord, reg::s8)},
+		{"a late generic store into the block", SWR(reg::t9, 4 * kPatchedWord, reg::s8)},
+		{"an address error", LW(reg::v1, 2, reg::a2)},
+		{"a timer read", LW(reg::v1, 0, reg::a2)},
+		{"a Count read", MFC0(reg::v1, kCp0Count)},
+		{"a generic op", MULT(reg::t3, reg::t2)},
+	};
+	for (const Placed& placed : words)
+	{
+		for (const WordAt at : {WordAt::First, WordAt::Body, WordAt::TakenSlot, WordAt::NotTakenSlot, WordAt::LikelySlot, WordAt::JumpSlot})
+		{
+			const std::vector<u32> prog = PlacedWordProgram(placed.word, at);
+			const std::string label = std::string(placed.name) + ", place " + std::to_string(static_cast<int>(at));
+			if (placed.word == ADD(reg::v0, reg::t5, reg::t5) &&
+				(at == WordAt::TakenSlot || at == WordAt::LikelySlot || at == WordAt::JumpSlot))
+			{
+				// The step interpreter syncs the clock once more here than the tape does, so only EPC and Cause are checked.
+				LoadWords(kProgPc, prog);
+				intCpu.Reset();
+				ResetAndSeedBase(kProgPc);
+				cpuRegs.nextEventCycle = 1u << 30;
+				EXPECT_LT(intEeExecuteCachedForTest(kParkingPc, 1u << 12), 1u << 12) << label;
+				u64 epcs = 0;
+				u64 causes = 0;
+				for (u32 lap = 0; lap < 4; ++lap)
+				{
+					epcs = (((epcs << 1) + kPlacedPc + 4 * 21) << 1) + kPlacedPc + 4 * 31;
+					causes = (((causes << 1) + 0xFFFFFFFF80000030u) << 1) + 0x30u;
+				}
+				EXPECT_EQ(cpuRegs.GPR.n.s2.UD[0], epcs) << label;
+				EXPECT_EQ(cpuRegs.GPR.n.s3.UD[0], causes) << label;
+				continue;
+			}
+			for (const bool die : {true, false})
+			{
+				for (const u64 period : {u64{1}, u64{9}, u64{1} << 30})
+				{
+					RunSpin(label.c_str(), prog, u64{1} << 20, period, die, [&prog]() {
+						LoadWords(kProgPc, prog);
+						ResetTimer0();
+						cpuRegs.GPR.n.s8.UD[0] = kPlacedPc + 0x4000u;
+					});
+				}
+			}
+		}
+	}
+}
+
 TEST(EeInterpBlockCache, CounterReadMidBlockStaysOnTheTape)
 {
 	const ScopedInterpCacheEnv env;
