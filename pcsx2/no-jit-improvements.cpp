@@ -12,6 +12,7 @@
 #include "R5900IssueModel.h"
 #include "R5900OpcodeTables.h"
 #include "VU.h"
+#include "VuNeonInterp.h"
 #include "ee_divtrace.h"
 #include "vtlb.h"
 
@@ -25,6 +26,10 @@
 
 #if defined(__aarch64__) || defined(_M_ARM64)
 #include <arm_neon.h>
+#endif
+
+#ifdef PCSX2_RECOMPILER_TESTS
+extern void (*g_cop2ReadHook)(u32 ee_pc, u32 op, u32 fs, const u32* lanes);
 #endif
 
 namespace NoJITImprovements
@@ -52,7 +57,10 @@ namespace NoJITImprovements
 		static constexpr u32 kRomBytes = Ps2MemSize::Rom + Ps2MemSize::Rom1 + Ps2MemSize::Rom2;
 		static constexpr u32 kMaxBlockPoolSlots = BLOCK_INSTRUCTION_CAPACITY + 2;
 
+		// Headers in build order, so the hot ones share cache lines and no two pcs fight for one. 0 is no block.
 		static std::array<EEBlockHeader, BLOCK_CACHE_SIZE> s_ee_blocks{};
+		static std::array<u32, BLOCK_CACHE_SIZE> s_block_index{}; // the first header of each hash chain
+		static u32 s_header_cursor = 1;
 		static std::array<u32, kTrackedPageCount> s_page_gen{};
 		static u32 s_cache_gen = 1;
 		static std::array<u32, 4> s_chain_barriers{~0u, ~0u, ~0u, ~0u};
@@ -64,6 +72,7 @@ namespace NoJITImprovements
 		static u64 s_tape_fused_ops = 0;
 		static u64 s_tape_mmi_ops = 0;
 		static u64 s_tape_cop2_ops = 0;
+		static u64 s_tape_cop2_transfer_ops = 0;
 		static u64 s_tape_run_ops = 0;
 		static u64 s_tape_fpu_ops = 0;
 		static u64 s_block_builds = 0;
@@ -87,82 +96,62 @@ namespace NoJITImprovements
 	do \
 	{ \
 		const EeTapeOp* const nextOp = op + 1; \
-		EE_TAPE_MUSTTAIL return nextOp->fn(nextOp, gpr, vmap, ctx); \
+		EE_TAPE_MUSTTAIL return nextOp->fn(nextOp, gpr, vmap, ctx, blk, br, rem); \
 	} while (0)
 #define EE_TAIL(...) \
 	do \
 	{ \
-		EE_TAPE_MUSTTAIL return (__VA_ARGS__)(op, gpr, vmap, ctx); \
+		EE_TAPE_MUSTTAIL return (__VA_ARGS__)(op, gpr, vmap, ctx, blk, br, rem); \
 	} while (0)
 #define EE_CHAIN_TO(next_blk) \
 	do \
 	{ \
 		EEBlockHeader* const _next = (next_blk); \
-		ctx->curBlock = _next; \
-		g_active_block_phys_page = _next->phys_page; \
-		g_active_block_invalidated = false; \
-		g_deferred.block = _next; \
-		g_deferred.count = 0; \
-		g_deferred.delay_ran = false; \
 		EE_TAPE_NOTE_CHAIN(); \
 		const EeTapeOp* const _nextOp = &g_ee_pool_tape[_next->pool_offset]; \
-		EE_TAPE_MUSTTAIL return _nextOp->fn(_nextOp, gpr, vmap, ctx); \
+		EE_TAPE_MUSTTAIL return _nextOp->fn(_nextOp, gpr, vmap, ctx, _next, br, rem); \
 	} while (0)
 #define EE_STOP() return
 #else
 #define EE_RET_TYPE const EeTapeOp*
 #define EE_TAPE_COLD __noinline
 #define EE_NEXT() return op + 1
-#define EE_TAIL(...) return (__VA_ARGS__)(op, gpr, vmap, ctx)
+#define EE_TAIL(...) return (__VA_ARGS__)(op, gpr, vmap, ctx, blk, br, rem)
 #define EE_CHAIN_TO(next_blk) \
 	do \
 	{ \
-		EEBlockHeader* const _next = (next_blk); \
-		ctx->curBlock = _next; \
-		g_active_block_phys_page = _next->phys_page; \
-		g_active_block_invalidated = false; \
-		g_deferred.block = _next; \
-		g_deferred.count = 0; \
-		g_deferred.delay_ran = false; \
+		blk = (next_blk); \
 		EE_TAPE_NOTE_CHAIN(); \
-		return &g_ee_pool_tape[_next->pool_offset]; \
+		return &g_ee_pool_tape[blk->pool_offset]; \
 	} while (0)
 #define EE_STOP() return nullptr
 #endif
 
-#define EE_CHAIN_TAKEN(blk, tar) \
-	do \
-	{ \
-		if ((blk)->taken_pc == (tar) && IsChainable((blk)->taken_link, (tar), ctx)) [[likely]] \
-			EE_CHAIN_TO((blk)->taken_link); \
-		EEBlockHeader* const _cand = &ctx->blockTable[GetCacheIndex(tar)]; \
-		if (IsChainable(_cand, (tar), ctx)) [[likely]] \
-		{ \
-			(blk)->taken_link = _cand; \
-			(blk)->taken_pc = (tar); \
-			EE_CHAIN_TO(_cand); \
-		} \
-		cpuRegs.pc = (tar); \
-		g_deferred.block = nullptr; \
-		EE_STOP(); \
-	} while (0)
+		// The handlers hand on the running block, its branch and the cycles not charged yet, in eighths (rem).
+		// br: the target under these two bits. kSlotSlow: an exception or a sync in the delay slot ended the issue path.
+		static constexpr u64 kTaken = 1ull << 32;
+		static constexpr u64 kSlotSlow = 1ull << 33;
 
 		static __fi u32 GetCacheIndex(u32 pc)
 		{
 			return ((pc >> 2) ^ (pc >> 18)) & (BLOCK_CACHE_SIZE - 1);
 		}
 
+		static __fi EEBlockHeader* FindBlock(u32 pc)
+		{
+			u32 id = s_block_index[GetCacheIndex(pc)];
+			while (id != 0 && s_ee_blocks[id].start_pc != pc)
+				id = s_ee_blocks[id].hash_next;
+			return id != 0 ? &s_ee_blocks[id] : nullptr;
+		}
+
 		static __fi bool IsChainable(const EEBlockHeader* next, u32 expected_pc, const EeExecCtx* ctx)
 		{
-			if (!next)
-				return false;
-			if (next->start_pc != expected_pc)
+			if (next->chain_pc != expected_pc)
 				return false;
 			if (next->cache_gen != ctx->cacheGen)
 				return false;
 			if (next->phys_page != kRomPageSentinel && next->page_gen != ctx->pageGen[next->phys_page])
-				return false;
-			if ((next->flags & (BLOCK_FLAG_ENDS_ISSUE_PATH | BLOCK_FLAG_NO_CHAIN_IN)) != BLOCK_FLAG_ENDS_ISSUE_PATH)
 				return false;
 #ifdef PCSX2_RECOMPILER_TESTS
 			if (expected_pc == ctx->parkPc || ctx->chainedBlocks >= ctx->chainBudget)
@@ -171,9 +160,18 @@ namespace NoJITImprovements
 			return true;
 		}
 
-		static __fi void SyncFaultState(const EeExecCtx* ctx, const EeTapeOp* op)
+		// While the tape runs, g_deferred, the active page, cpuBlockCycles and cpuRegs.branch are stale. Whatever calls
+		// out to code that can read them, throw or stop the tape writes them first.
+		static __fi void PublishBlock(const EeExecCtx* ctx, const EEBlockHeader* blk, u32 rem)
 		{
-			const EEBlockHeader* const blk = ctx->curBlock;
+			g_deferred.block = blk;
+			BeginActiveBlock(blk->phys_page);
+			*ctx->cpuBlockCycles = rem;
+		}
+
+		static __fi void SyncFaultState(const EeTapeOp* op, const EeExecCtx* ctx, const EEBlockHeader* blk, u64 br, u32 rem)
+		{
+			PublishBlock(ctx, blk, rem);
 			const u32 idx = op->meta;
 			cpuRegs.pc = blk->start_pc + ((idx + 1u) << 2);
 			cpuRegs.code = g_ee_pool_code[blk->pool_offset + idx];
@@ -186,16 +184,43 @@ namespace NoJITImprovements
 			{
 				g_deferred.count = blk->instruction_count;
 				g_deferred.delay_ran = true;
+				if (br & kTaken)
+					cpuRegs.branch = 1;
 			}
 			*ctx->lastBranchToPtr = ctx->lastBranchTo;
 		}
 
+		// After a call-out from `op`: false if the tape has to stop. Otherwise picks up the cycles the call left and, in
+		// a delay slot, what it did to the branch.
+		static __fi bool ResumeAfterCall(const EeTapeOp* op, const EeExecCtx* ctx, const EEBlockHeader* blk, u64& br, u32& rem)
+		{
+			if (op->meta < blk->instruction_count)
+			{
+				if (!g_deferred.block) [[unlikely]]
+					return false;
+				if (ConsumeActiveBlockInvalidated()) [[unlikely]]
+				{
+					IntMaterializeIssue();
+					return false;
+				}
+			}
+			else if (!g_deferred.block || ((br & kTaken) != 0 && cpuRegs.branch == 0)) [[unlikely]]
+			{
+				br |= kSlotSlow;
+			}
+			else if (br & kTaken)
+			{
+				cpuRegs.branch = 0;
+			}
+			rem = *ctx->cpuBlockCycles;
+			return true;
+		}
+
 		// Cold slowpaths (all EE_TAPE_CC + noinline so hot handlers stay frameless).
 		template <bool IsStore>
-		EE_TAPE_COLD static EE_RET_TYPE Slow_AddrErr(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		EE_TAPE_COLD static EE_RET_TYPE Slow_AddrErr(EE_ARGS)
 		{
-			SyncFaultState(ctx, op);
+			SyncFaultState(op, ctx, blk, br, rem);
 			const u32 addr = gpr[op->rs].UL[0] + op->imm;
 			Console.Error("Address Error, addr=0x%x [%s]", addr, IsStore ? "store" : "load");
 			Cpu->CancelInstruction();
@@ -203,8 +228,7 @@ namespace NoJITImprovements
 		}
 
 		template <bool IsStore>
-		EE_TAPE_COLD static EE_RET_TYPE Slow_Lwc1Swc1Unaligned(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		EE_TAPE_COLD static EE_RET_TYPE Slow_Lwc1Swc1Unaligned(EE_ARGS)
 		{
 			Console.Error(IsStore ? "FPU (SWC1 Opcode): Invalid Unaligned Memory Address" :
 									"FPU (LWC1 Opcode): Invalid Unaligned Memory Address");
@@ -212,10 +236,9 @@ namespace NoJITImprovements
 		}
 
 		template <typename T, bool Signed, bool WriteDest, bool TimerSync>
-		EE_TAPE_COLD static EE_RET_TYPE Slow_Read(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		EE_TAPE_COLD static EE_RET_TYPE Slow_Read(EE_ARGS)
 		{
-			SyncFaultState(ctx, op);
+			SyncFaultState(op, ctx, blk, br, rem);
 			const u32 addr = gpr[op->rs].UL[0] + op->imm;
 			const T val = vtlb_memRead<T>(addr);
 			if constexpr (WriteDest)
@@ -234,65 +257,38 @@ namespace NoJITImprovements
 					}
 				}
 			}
-			if (op->meta < ctx->curBlock->instruction_count)
-			{
-				if (!g_deferred.block) [[unlikely]]
-					EE_STOP();
-				if (ConsumeActiveBlockInvalidated()) [[unlikely]]
-				{
-					IntMaterializeIssue();
-					EE_STOP();
-				}
-			}
+			if (!ResumeAfterCall(op, ctx, blk, br, rem)) [[unlikely]]
+				EE_STOP();
 			EE_NEXT();
 		}
 
 		template <bool WriteDest>
-		EE_TAPE_COLD static EE_RET_TYPE Slow_LQ(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		EE_TAPE_COLD static EE_RET_TYPE Slow_LQ(EE_ARGS)
 		{
-			SyncFaultState(ctx, op);
+			SyncFaultState(op, ctx, blk, br, rem);
 			const u32 addr = (gpr[op->rs].UL[0] + op->imm) & ~0xFu;
 			const r128 val = vtlb_memRead128(addr);
 			if constexpr (WriteDest)
 				r128_store(&gpr[op->rd].UQ, val);
-			if (op->meta < ctx->curBlock->instruction_count)
-			{
-				if (!g_deferred.block) [[unlikely]]
-					EE_STOP();
-				if (ConsumeActiveBlockInvalidated()) [[unlikely]]
-				{
-					IntMaterializeIssue();
-					EE_STOP();
-				}
-			}
+			if (!ResumeAfterCall(op, ctx, blk, br, rem)) [[unlikely]]
+				EE_STOP();
 			EE_NEXT();
 		}
 
-		EE_TAPE_COLD static EE_RET_TYPE Slow_LWC1(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		EE_TAPE_COLD static EE_RET_TYPE Slow_LWC1(EE_ARGS)
 		{
-			SyncFaultState(ctx, op);
+			SyncFaultState(op, ctx, blk, br, rem);
 			const u32 addr = gpr[op->rs].UL[0] + op->imm;
 			fpuRegs.fpr[op->rd].SetWord(vtlb_memRead<u32>(addr));
-			if (op->meta < ctx->curBlock->instruction_count)
-			{
-				if (!g_deferred.block) [[unlikely]]
-					EE_STOP();
-				if (ConsumeActiveBlockInvalidated()) [[unlikely]]
-				{
-					IntMaterializeIssue();
-					EE_STOP();
-				}
-			}
+			if (!ResumeAfterCall(op, ctx, blk, br, rem)) [[unlikely]]
+				EE_STOP();
 			EE_NEXT();
 		}
 
 		template <typename T>
-		EE_TAPE_COLD static EE_RET_TYPE Slow_Write(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		EE_TAPE_COLD static EE_RET_TYPE Slow_Write(EE_ARGS)
 		{
-			SyncFaultState(ctx, op);
+			SyncFaultState(op, ctx, blk, br, rem);
 			const u32 addr = gpr[op->rs].UL[0] + op->imm;
 			if constexpr (sizeof(T) == 1)
 				vtlb_memWrite<u8>(addr, gpr[op->rt].UC[0]);
@@ -302,67 +298,41 @@ namespace NoJITImprovements
 				vtlb_memWrite<u32>(addr, gpr[op->rt].UL[0]);
 			else
 				vtlb_memWrite<u64>(addr, gpr[op->rt].UD[0]);
-			if (op->meta < ctx->curBlock->instruction_count)
-			{
-				if (!g_deferred.block) [[unlikely]]
-					EE_STOP();
-				if (ConsumeActiveBlockInvalidated()) [[unlikely]]
-				{
-					IntMaterializeIssue();
-					EE_STOP();
-				}
-			}
+			if (!ResumeAfterCall(op, ctx, blk, br, rem)) [[unlikely]]
+				EE_STOP();
 			EE_NEXT();
 		}
 
-		EE_TAPE_COLD static EE_RET_TYPE Slow_SQ(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		EE_TAPE_COLD static EE_RET_TYPE Slow_SQ(EE_ARGS)
 		{
-			SyncFaultState(ctx, op);
+			SyncFaultState(op, ctx, blk, br, rem);
 			const u32 addr = (gpr[op->rs].UL[0] + op->imm) & ~0xFu;
 			vtlb_memWrite128(addr, r128_load(&gpr[op->rt].UQ));
-			if (op->meta < ctx->curBlock->instruction_count)
-			{
-				if (!g_deferred.block) [[unlikely]]
-					EE_STOP();
-				if (ConsumeActiveBlockInvalidated()) [[unlikely]]
-				{
-					IntMaterializeIssue();
-					EE_STOP();
-				}
-			}
+			if (!ResumeAfterCall(op, ctx, blk, br, rem)) [[unlikely]]
+				EE_STOP();
 			EE_NEXT();
 		}
 
-		EE_TAPE_COLD static EE_RET_TYPE Slow_SWC1(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		EE_TAPE_COLD static EE_RET_TYPE Slow_SWC1(EE_ARGS)
 		{
-			SyncFaultState(ctx, op);
+			SyncFaultState(op, ctx, blk, br, rem);
 			const u32 addr = gpr[op->rs].UL[0] + op->imm;
 			vtlb_memWrite<u32>(addr, fpuRegs.fpr[op->rt].Word());
-			if (op->meta < ctx->curBlock->instruction_count)
-			{
-				if (!g_deferred.block) [[unlikely]]
-					EE_STOP();
-				if (ConsumeActiveBlockInvalidated()) [[unlikely]]
-				{
-					IntMaterializeIssue();
-					EE_STOP();
-				}
-			}
+			if (!ResumeAfterCall(op, ctx, blk, br, rem)) [[unlikely]]
+				EE_STOP();
 			EE_NEXT();
 		}
 
-		EE_TAPE_COLD static EE_RET_TYPE Slow_SmcWrite(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		EE_TAPE_COLD static EE_RET_TYPE Slow_SmcWrite(EE_ARGS)
 		{
 			const u32 addr = gpr[op->rs].UL[0] + op->imm;
 			const uptr p = vmap[addr >> 12].assumePtr(addr);
 			const u32 page = static_cast<u32>((p - ctx->eeMemBase) >> 12);
+			BeginActiveBlock(blk->phys_page);
 			OnCodePageWritten(page);
-			if (op->meta < ctx->curBlock->instruction_count && ConsumeActiveBlockInvalidated()) [[unlikely]]
+			if (op->meta < blk->instruction_count && ConsumeActiveBlockInvalidated()) [[unlikely]]
 			{
-				SyncFaultState(ctx, op);
+				SyncFaultState(op, ctx, blk, br, rem);
 				IntMaterializeIssue();
 				EE_STOP();
 			}
@@ -371,10 +341,9 @@ namespace NoJITImprovements
 
 		// Steps a pair's two instructions, or a run's op->rd, through the pool.
 		template <bool Run = false>
-		EE_TAPE_COLD static EE_RET_TYPE Slow_PairFallback(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		EE_TAPE_COLD static EE_RET_TYPE Slow_PairFallback(EE_ARGS)
 		{
-			const EEBlockHeader* const blk = ctx->curBlock;
+			PublishBlock(ctx, blk, rem);
 			const u32 base_idx = op->meta;
 			const u32 steps = Run ? op->rd : 2u;
 			for (u32 step = 0; step < steps; ++step)
@@ -387,13 +356,8 @@ namespace NoJITImprovements
 				g_deferred.delay_ran = false;
 				g_ee_pool_fn[blk->pool_offset + idx]();
 
-				if (!g_deferred.block) [[unlikely]]
+				if (!ResumeAfterCall(op, ctx, blk, br, rem)) [[unlikely]]
 					EE_STOP();
-				if (ConsumeActiveBlockInvalidated()) [[unlikely]]
-				{
-					IntMaterializeIssue();
-					EE_STOP();
-				}
 				if (cpuRegs.pc != next_pc) [[unlikely]]
 				{
 					IntMaterializeIssue();
@@ -403,45 +367,56 @@ namespace NoJITImprovements
 			EE_NEXT();
 		}
 
-		EE_TAPE_COLD static EE_RET_TYPE Slow_BeqBneNotTaken(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		EE_TAPE_COLD static EE_RET_TYPE Slow_BeqBneNotTaken(EE_ARGS)
 		{
-			SyncFaultState(ctx, op);
+			SyncFaultState(op, ctx, blk, br, rem);
 			intEventTest();
-			if (!g_deferred.block) [[unlikely]]
+			if (!ResumeAfterCall(op, ctx, blk, br, rem)) [[unlikely]]
 				EE_STOP();
-			if (ConsumeActiveBlockInvalidated()) [[unlikely]]
-			{
-				IntMaterializeIssue();
-				EE_STOP();
-			}
-			ctx->branchTaken = 0;
+			br = 0;
 			EE_NEXT();
 		}
 
-		EE_TAPE_COLD static EE_RET_TYPE Slow_LikelyNotTakenEvent(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		// No link leads to the next block yet, or its block changed: look it up, or leave the tape.
+		template <bool Taken>
+		EE_TAPE_COLD static EE_RET_TYPE Slow_Chain(EE_ARGS)
 		{
-			cpuRegs.pc = ctx->curBlock->fallthrough_pc;
+			const u32 pc = Taken ? static_cast<u32>(br) : blk->fallthrough_pc;
+			EEBlockHeader* const next = FindBlock(pc);
+			if (next && IsChainable(next, pc, ctx))
+			{
+				(Taken ? blk->taken_link : blk->fallthrough_link) = next;
+				EE_CHAIN_TO(next);
+			}
+			cpuRegs.pc = pc;
 			g_deferred.block = nullptr;
+			*ctx->cpuBlockCycles = rem;
+			EE_STOP();
+		}
+
+		EE_TAPE_COLD static EE_RET_TYPE Slow_LikelyNotTakenEvent(EE_ARGS)
+		{
+			cpuRegs.pc = blk->fallthrough_pc;
+			g_deferred.block = nullptr;
+			*ctx->cpuBlockCycles = rem;
 			*ctx->lastBranchToPtr = ctx->lastBranchTo;
 			intEventTest();
 			EE_STOP();
 		}
 
-		EE_TAPE_COLD static EE_RET_TYPE Slow_TakenBranchExit(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		EE_TAPE_COLD static EE_RET_TYPE Slow_TakenBranchExit(EE_ARGS)
 		{
-			const EEBlockHeader* const blk = ctx->curBlock;
-			const u32 tar = ctx->branchTarget;
-			if (g_deferred.block) [[likely]]
+			const u32 tar = static_cast<u32>(br);
+			if (br & kSlotSlow)
 			{
-				*ctx->cpuBlockCycles += static_cast<u32>(blk->taken_total) * ctx->eighths;
-				g_deferred.block = nullptr;
+				if (cpuRegs.branch == 0)
+					EE_STOP();
+				IntIssueEndPathForTarget(tar);
 			}
 			else
 			{
-				IntIssueEndPathForTarget(tar);
+				*ctx->cpuBlockCycles = rem + static_cast<u32>(blk->taken_total) * ctx->eighths;
+				g_deferred.block = nullptr;
 			}
 			cpuRegs.pc = blk->fallthrough_pc;
 			*ctx->lastBranchToPtr = ctx->lastBranchTo;
@@ -450,181 +425,167 @@ namespace NoJITImprovements
 			EE_STOP();
 		}
 
-		EE_TAPE_COLD static EE_RET_TYPE Slow_TakenEventExit(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		EE_TAPE_COLD static EE_RET_TYPE Slow_TakenEventExit(EE_ARGS)
 		{
-			cpuRegs.pc = ctx->branchTarget;
+			cpuRegs.pc = static_cast<u32>(br);
 			g_deferred.block = nullptr;
+			*ctx->cpuBlockCycles = rem;
 			*ctx->lastBranchToPtr = ctx->lastBranchTo;
 			intEventTest();
 			EE_STOP();
 		}
 
-		static EE_RET_TYPE Op_LikelyNotTaken(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		// The taken exit at another EE cycle rate: the interpreter scales the charge. The spin skip is not for these.
+		EE_TAPE_COLD static EE_RET_TYPE Slow_ScaledExit(EE_ARGS)
 		{
-			EEBlockHeader* const blk = ctx->curBlock;
-			*ctx->cpuBlockCycles += static_cast<u32>(blk->not_taken_total) * ctx->eighths;
-			if (static_cast<s64>(cpuRegs.cycle - cpuRegs.nextEventCycle) >= 0) [[unlikely]]
-				EE_TAIL(Slow_LikelyNotTakenEvent);
-			const u32 ft_pc = blk->fallthrough_pc;
-			if (IsChainable(blk->fallthrough_link, ft_pc, ctx)) [[likely]]
-				EE_CHAIN_TO(blk->fallthrough_link);
-			EEBlockHeader* const cand = &ctx->blockTable[GetCacheIndex(ft_pc)];
-			if (IsChainable(cand, ft_pc, ctx)) [[likely]]
-			{
-				blk->fallthrough_link = cand;
-				EE_CHAIN_TO(cand);
-			}
-			cpuRegs.pc = ft_pc;
+			const u32 tar = static_cast<u32>(br);
+			ctx->lastBranchTo = tar;
+			cpuRegs.branch = 0;
 			g_deferred.block = nullptr;
-			EE_STOP();
+			*ctx->cpuBlockCycles = rem + static_cast<u32>(blk->taken_total) * ctx->eighths;
+			intUpdateCPUCycles();
+			rem = *ctx->cpuBlockCycles;
+			if (static_cast<s64>(cpuRegs.cycle - cpuRegs.nextEventCycle) >= 0) [[unlikely]]
+				EE_TAIL(Slow_TakenEventExit);
+			if (IsChainable(blk->taken_link, tar, ctx)) [[likely]]
+				EE_CHAIN_TO(blk->taken_link);
+			EE_TAIL(Slow_Chain<true>);
+		}
+
+		template <bool TestEvents = true>
+		static EE_RET_TYPE Op_LikelyNotTaken(EE_ARGS)
+		{
+			rem += static_cast<u32>(blk->not_taken_total) * ctx->eighths;
+			if (TestEvents && static_cast<s64>(cpuRegs.cycle - cpuRegs.nextEventCycle) >= 0) [[unlikely]]
+				EE_TAIL(Slow_LikelyNotTakenEvent);
+			if (IsChainable(blk->fallthrough_link, blk->fallthrough_pc, ctx)) [[likely]]
+				EE_CHAIN_TO(blk->fallthrough_link);
+			EE_TAIL(Slow_Chain<false>);
 		}
 
 		// Hot ALU / immediate handlers.
-		static EE_RET_TYPE Op_NOP(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_NOP(EE_ARGS)
 		{
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_ADDIU(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_ADDIU(EE_ARGS)
 		{
 			gpr[op->rd].SD[0] = static_cast<s32>(gpr[op->rs].UL[0] + op->imm);
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_DADDIU(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_DADDIU(EE_ARGS)
 		{
 			gpr[op->rd].UD[0] = gpr[op->rs].UD[0] + static_cast<u64>(static_cast<s64>(static_cast<s32>(op->imm)));
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_ANDI(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_ANDI(EE_ARGS)
 		{
 			gpr[op->rd].UD[0] = gpr[op->rs].UD[0] & static_cast<u64>(op->imm);
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_ORI(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_ORI(EE_ARGS)
 		{
 			gpr[op->rd].UD[0] = gpr[op->rs].UD[0] | static_cast<u64>(op->imm);
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_XORI(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_XORI(EE_ARGS)
 		{
 			gpr[op->rd].UD[0] = gpr[op->rs].UD[0] ^ static_cast<u64>(op->imm);
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_LUI(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_LUI(EE_ARGS)
 		{
 			gpr[op->rd].SD[0] = static_cast<s32>(op->imm);
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_SLTI(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_SLTI(EE_ARGS)
 		{
 			gpr[op->rd].UD[0] = (gpr[op->rs].SD[0] < static_cast<s64>(static_cast<s32>(op->imm))) ? 1u : 0u;
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_SLTIU(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_SLTIU(EE_ARGS)
 		{
 			gpr[op->rd].UD[0] =
 				(gpr[op->rs].UD[0] < static_cast<u64>(static_cast<s64>(static_cast<s32>(op->imm)))) ? 1u : 0u;
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_ADDU(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_ADDU(EE_ARGS)
 		{
 			gpr[op->rd].SD[0] = static_cast<s32>(gpr[op->rs].UL[0] + gpr[op->rt].UL[0]);
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_SUBU(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_SUBU(EE_ARGS)
 		{
 			gpr[op->rd].SD[0] = static_cast<s32>(gpr[op->rs].UL[0] - gpr[op->rt].UL[0]);
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_DADDU(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_DADDU(EE_ARGS)
 		{
 			gpr[op->rd].UD[0] = gpr[op->rs].UD[0] + gpr[op->rt].UD[0];
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_DSUBU(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_DSUBU(EE_ARGS)
 		{
 			gpr[op->rd].UD[0] = gpr[op->rs].UD[0] - gpr[op->rt].UD[0];
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_AND(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_AND(EE_ARGS)
 		{
 			gpr[op->rd].UD[0] = gpr[op->rs].UD[0] & gpr[op->rt].UD[0];
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_OR(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_OR(EE_ARGS)
 		{
 			gpr[op->rd].UD[0] = gpr[op->rs].UD[0] | gpr[op->rt].UD[0];
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_XOR(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_XOR(EE_ARGS)
 		{
 			gpr[op->rd].UD[0] = gpr[op->rs].UD[0] ^ gpr[op->rt].UD[0];
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_NOR(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_NOR(EE_ARGS)
 		{
 			gpr[op->rd].UD[0] = ~(gpr[op->rs].UD[0] | gpr[op->rt].UD[0]);
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_SLT(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_SLT(EE_ARGS)
 		{
 			gpr[op->rd].UD[0] = (gpr[op->rs].SD[0] < gpr[op->rt].SD[0]) ? 1u : 0u;
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_SLTU(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_SLTU(EE_ARGS)
 		{
 			gpr[op->rd].UD[0] = (gpr[op->rs].UD[0] < gpr[op->rt].UD[0]) ? 1u : 0u;
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_MOVZ(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_MOVZ(EE_ARGS)
 		{
 			if (gpr[op->rt].UD[0] == 0)
 				gpr[op->rd].UD[0] = gpr[op->rs].UD[0];
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_MOVN(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_MOVN(EE_ARGS)
 		{
 			if (gpr[op->rt].UD[0] != 0)
 				gpr[op->rd].UD[0] = gpr[op->rs].UD[0];
@@ -632,43 +593,38 @@ namespace NoJITImprovements
 		}
 
 		// Hot COP0 / COP1 register transfers.
-		static EE_RET_TYPE Op_MTC1(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_MTC1(EE_ARGS)
 		{
 			fpuRegs.fpr[op->rd].SetWord(gpr[op->rt].UL[0]);
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_MFC1(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_MFC1(EE_ARGS)
 		{
 			gpr[op->rd].SD[0] = static_cast<s32>(fpuRegs.fpr[op->rs].Word());
 			EE_NEXT();
 		}
 
 		/*	COP1 .S ops: fd in rd, fs in rs, ft in rt. The adder and multiplier
-			run EeFpuModel::Chop under a chop FPCR; anything it declines goes to
+			run EeFpuModel::Chop in any host round mode; anything it declines goes to
 			the interpreter's own op, which runs the full model. */
 		static constexpr u32 kFcrOU = 0x00008000u | 0x00004000u;
 		static constexpr u32 kFcrC = 0x00800000u;
 
-		EE_TAPE_COLD static EE_RET_TYPE Slow_Cop1(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		EE_TAPE_COLD static EE_RET_TYPE Slow_Cop1(EE_ARGS)
 		{
-			const u32 slot = ctx->curBlock->pool_offset + op->meta;
+			const u32 slot = blk->pool_offset + op->meta;
 			cpuRegs.code = g_ee_pool_code[slot];
 			g_ee_pool_fn[slot]();
 			EE_NEXT();
 		}
 
 		template <bool IsSub, bool ToAcc>
-		static EE_RET_TYPE Op_AddSubS(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_AddSubS(EE_ARGS)
 		{
 			const u32 fs = fpuRegs.fpr[op->rs].Word();
 			const u32 ft = fpuRegs.fpr[op->rt].Word();
-			if (!EeFpuModel::IsHostChopZero() || !EeFpuModel::Chop::AddSubOperand(fs) ||
-				!EeFpuModel::Chop::AddSubOperand(ft)) [[unlikely]]
+			if (!EeFpuModel::Chop::AddSubOperand(fs) || !EeFpuModel::Chop::AddSubOperand(ft)) [[unlikely]]
 				EE_TAIL(Slow_Cop1);
 			const u32 r = EeFpuModel::Chop::AddSub(fs, ft, IsSub);
 			if constexpr (ToAcc)
@@ -680,12 +636,10 @@ namespace NoJITImprovements
 		}
 
 		template <bool ToAcc>
-		static EE_RET_TYPE Op_MulS(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_MulS(EE_ARGS)
 		{
 			u32 r;
-			if (!EeFpuModel::IsHostChopZero() ||
-				!EeFpuModel::Chop::Mul(fpuRegs.fpr[op->rs].Word(), fpuRegs.fpr[op->rt].Word(), r)) [[unlikely]]
+			if (!EeFpuModel::Chop::Mul(fpuRegs.fpr[op->rs].Word(), fpuRegs.fpr[op->rt].Word(), r)) [[unlikely]]
 				EE_TAIL(Slow_Cop1);
 			if constexpr (ToAcc)
 				fpuRegs.ACC.SetWord(r);
@@ -696,12 +650,10 @@ namespace NoJITImprovements
 		}
 
 		template <bool IsSub, bool ToAcc>
-		static EE_RET_TYPE Op_MaddSubS(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_MaddSubS(EE_ARGS)
 		{
 			u32 r;
-			if (!EeFpuModel::IsHostChopZero() ||
-				!EeFpuModel::Chop::MulAdd(fpuRegs.ACC.Word(), fpuRegs.fpr[op->rs].Word(),
+			if (!EeFpuModel::Chop::MulAdd(fpuRegs.ACC.Word(), fpuRegs.fpr[op->rs].Word(),
 					fpuRegs.fpr[op->rt].Word(), IsSub, r)) [[unlikely]]
 				EE_TAIL(Slow_Cop1);
 			if constexpr (ToAcc)
@@ -712,32 +664,28 @@ namespace NoJITImprovements
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_ABS_S(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_ABS_S(EE_ARGS)
 		{
 			fpuRegs.fpr[op->rd].SetWord(fpuRegs.fpr[op->rs].Word() & 0x7FFFFFFFu);
 			fpuRegs.fprc[31] &= ~kFcrOU;
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_NEG_S(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_NEG_S(EE_ARGS)
 		{
 			fpuRegs.fpr[op->rd].SetWord(fpuRegs.fpr[op->rs].Word() ^ 0x80000000u);
 			fpuRegs.fprc[31] &= ~kFcrOU;
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_MOV_S(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_MOV_S(EE_ARGS)
 		{
 			fpuRegs.fpr[op->rd].SetWord(fpuRegs.fpr[op->rs].Word());
 			EE_NEXT();
 		}
 
 		template <bool IsMax>
-		static EE_RET_TYPE Op_MaxMinS(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_MaxMinS(EE_ARGS)
 		{
 			const s32 a = static_cast<s32>(fpuRegs.fpr[op->rs].Word());
 			const s32 b = static_cast<s32>(fpuRegs.fpr[op->rt].Word());
@@ -748,8 +696,7 @@ namespace NoJITImprovements
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_CVT_W_S(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_CVT_W_S(EE_ARGS)
 		{
 			const u32 fs = fpuRegs.fpr[op->rs].Word();
 			u32 r;
@@ -761,8 +708,7 @@ namespace NoJITImprovements
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_CVT_S_W(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_CVT_S_W(EE_ARGS)
 		{
 			const s32 w = static_cast<s32>(fpuRegs.fpr[op->rs].Word());
 			fpuRegs.fpr[op->rd].SetWord(std::bit_cast<u32>(static_cast<float>(w)));
@@ -778,8 +724,7 @@ namespace NoJITImprovements
 		}
 
 		template <u32 Cond> // 0 F, 1 EQ, 2 LT, 3 LE
-		static EE_RET_TYPE Op_CmpS(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_CmpS(EE_ARGS)
 		{
 			bool c = false;
 			if constexpr (Cond != 0)
@@ -792,100 +737,86 @@ namespace NoJITImprovements
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_MFC0_Status(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_MFC0_Status(EE_ARGS)
 		{
 			gpr[op->rd].SD[0] = static_cast<s32>(cpuRegs.CP0.r[12] & 0xF0C79C1Fu);
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_MFC0_Simple(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_MFC0_Simple(EE_ARGS)
 		{
 			gpr[op->rd].SD[0] = static_cast<s32>(cpuRegs.CP0.r[op->rs]);
 			EE_NEXT();
 		}
 
 		// Hot shift handlers (const shifts hold value reg in op->rs, amount in op->rt).
-		static EE_RET_TYPE Op_SLL(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_SLL(EE_ARGS)
 		{
 			gpr[op->rd].SD[0] = static_cast<s32>(gpr[op->rs].UL[0] << op->rt);
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_SRL(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_SRL(EE_ARGS)
 		{
 			gpr[op->rd].SD[0] = static_cast<s32>(gpr[op->rs].UL[0] >> op->rt);
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_SRA(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_SRA(EE_ARGS)
 		{
 			gpr[op->rd].SD[0] = static_cast<s32>(gpr[op->rs].SL[0] >> op->rt);
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_DSLL(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_DSLL(EE_ARGS)
 		{
 			gpr[op->rd].UD[0] = gpr[op->rs].UD[0] << op->rt;
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_DSRL(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_DSRL(EE_ARGS)
 		{
 			gpr[op->rd].UD[0] = gpr[op->rs].UD[0] >> op->rt;
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_DSRA(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_DSRA(EE_ARGS)
 		{
 			gpr[op->rd].SD[0] = gpr[op->rs].SD[0] >> op->rt;
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_SLLV(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_SLLV(EE_ARGS)
 		{
 			gpr[op->rd].SD[0] = static_cast<s32>(gpr[op->rt].UL[0] << (gpr[op->rs].UL[0] & 0x1Fu));
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_SRLV(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_SRLV(EE_ARGS)
 		{
 			gpr[op->rd].SD[0] = static_cast<s32>(gpr[op->rt].UL[0] >> (gpr[op->rs].UL[0] & 0x1Fu));
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_SRAV(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_SRAV(EE_ARGS)
 		{
 			gpr[op->rd].SD[0] = static_cast<s32>(gpr[op->rt].SL[0] >> (gpr[op->rs].UL[0] & 0x1Fu));
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_DSLLV(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_DSLLV(EE_ARGS)
 		{
 			gpr[op->rd].UD[0] = gpr[op->rt].UD[0] << (gpr[op->rs].UL[0] & 0x3Fu);
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_DSRLV(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_DSRLV(EE_ARGS)
 		{
 			gpr[op->rd].UD[0] = gpr[op->rt].UD[0] >> (gpr[op->rs].UL[0] & 0x3Fu);
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_DSRAV(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_DSRAV(EE_ARGS)
 		{
 			gpr[op->rd].SD[0] = gpr[op->rt].SD[0] >> (gpr[op->rs].UL[0] & 0x3Fu);
 			EE_NEXT();
@@ -893,8 +824,7 @@ namespace NoJITImprovements
 
 		// Hot load / store handlers (inline VTLB direct-RAM fastpath).
 		template <typename T, bool Signed, u32 AlignMask, bool WriteDest, bool TimerSync>
-		static EE_RET_TYPE Op_Load(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_Load(EE_ARGS)
 		{
 			const u32 addr = gpr[op->rs].UL[0] + op->imm;
 			if constexpr (AlignMask != 0)
@@ -916,8 +846,7 @@ namespace NoJITImprovements
 		}
 
 		template <bool WriteDest>
-		static EE_RET_TYPE Op_LQ(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_LQ(EE_ARGS)
 		{
 			const u32 addr = (gpr[op->rs].UL[0] + op->imm) & ~0xFu;
 			const uptr p = vmap[addr >> 12].raw() + addr;
@@ -928,8 +857,7 @@ namespace NoJITImprovements
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_LWC1(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_LWC1(EE_ARGS)
 		{
 			const u32 addr = gpr[op->rs].UL[0] + op->imm;
 			if (addr & 3u) [[unlikely]]
@@ -942,8 +870,7 @@ namespace NoJITImprovements
 		}
 
 		template <typename T, u32 AlignMask>
-		static EE_RET_TYPE Op_Store(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_Store(EE_ARGS)
 		{
 			const u32 addr = gpr[op->rs].UL[0] + op->imm;
 			if constexpr (AlignMask != 0)
@@ -972,8 +899,7 @@ namespace NoJITImprovements
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_SQ(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_SQ(EE_ARGS)
 		{
 			const u32 addr = (gpr[op->rs].UL[0] + op->imm) & ~0xFu;
 			const uptr p = vmap[addr >> 12].raw() + addr;
@@ -990,8 +916,7 @@ namespace NoJITImprovements
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_SWC1(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_SWC1(EE_ARGS)
 		{
 			const u32 addr = gpr[op->rs].UL[0] + op->imm;
 			if (addr & 3u) [[unlikely]]
@@ -1011,8 +936,7 @@ namespace NoJITImprovements
 		}
 
 		// Fused contiguous load/store pair handlers (1 VTLB lookup, pre-store SMC guard).
-		static EE_RET_TYPE Op_SQ2(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_SQ2(EE_ARGS)
 		{
 			const u32 addr = (gpr[op->rs].UL[0] + op->imm) & ~0xFu;
 			if ((addr & 0xFFFu) > 0xFE0u) [[unlikely]]
@@ -1032,8 +956,7 @@ namespace NoJITImprovements
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_LQ2(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_LQ2(EE_ARGS)
 		{
 			const u32 addr = (gpr[op->rs].UL[0] + op->imm) & ~0xFu;
 			if ((addr & 0xFFFu) > 0xFE0u) [[unlikely]]
@@ -1046,8 +969,7 @@ namespace NoJITImprovements
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_SD2(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_SD2(EE_ARGS)
 		{
 			const u32 addr = gpr[op->rs].UL[0] + op->imm;
 			if ((addr & 7u) != 0 || (addr & 0xFFFu) > 0xFF0u) [[unlikely]]
@@ -1067,8 +989,7 @@ namespace NoJITImprovements
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_LD2(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_LD2(EE_ARGS)
 		{
 			const u32 addr = gpr[op->rs].UL[0] + op->imm;
 			if ((addr & 7u) != 0 || (addr & 0xFFFu) > 0xFF0u) [[unlikely]]
@@ -1081,8 +1002,7 @@ namespace NoJITImprovements
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_SWC1_2(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_SWC1_2(EE_ARGS)
 		{
 			const u32 addr = gpr[op->rs].UL[0] + op->imm;
 			if ((addr & 3u) != 0 || (addr & 0xFFFu) > 0xFF8u) [[unlikely]]
@@ -1102,8 +1022,7 @@ namespace NoJITImprovements
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_LWC1_2(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_LWC1_2(EE_ARGS)
 		{
 			const u32 addr = gpr[op->rs].UL[0] + op->imm;
 			if ((addr & 3u) != 0 || (addr & 0xFFFu) > 0xFF8u) [[unlikely]]
@@ -1119,8 +1038,7 @@ namespace NoJITImprovements
 		// A run of one load or store op on one base with consecutive offsets: one lookup
 		// and one code page check for the whole run, each register read from its code word.
 		template <u32 Size, bool Store>
-		static EE_RET_TYPE Op_TransferRun(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_TransferRun(EE_ARGS)
 		{
 			u32 addr = gpr[op->rs].UL[0] + op->imm;
 			if constexpr (Size == 16)
@@ -1142,7 +1060,7 @@ namespace NoJITImprovements
 						EE_TAIL(Slow_PairFallback<true>);
 				}
 			}
-			const u32* const code = &g_ee_pool_code[ctx->curBlock->pool_offset + op->meta];
+			const u32* const code = &g_ee_pool_code[blk->pool_offset + op->meta];
 			const u32 n = op->rd;
 			for (u32 i = 0; i < n; ++i)
 			{
@@ -1167,8 +1085,7 @@ namespace NoJITImprovements
 		// Hot 128-bit packed MMI handlers (ARM64 NEON, frameless direct-threaded).
 #if defined(__aarch64__) || defined(_M_ARM64)
 #define EE_MMI_BIN(Name, LoadFn, Field, StoreFn, Expr) \
-		static EE_RET_TYPE Op_##Name( \
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx) \
+		static EE_RET_TYPE Op_##Name(EE_ARGS) \
 		{ \
 			const auto rs = LoadFn(gpr[op->rs].Field); \
 			const auto rt = LoadFn(gpr[op->rt].Field); \
@@ -1229,77 +1146,67 @@ namespace NoJITImprovements
 		EE_MMI_BIN(PINTEH, vld1q_u16, US, vst1q_u16, vtrn1q_u16(rt, rs))
 #undef EE_MMI_BIN
 
-		static EE_RET_TYPE Op_PABSW(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_PABSW(EE_ARGS)
 		{
 			vst1q_s32(gpr[op->rd].SL, vqabsq_s32(vld1q_s32(gpr[op->rt].SL)));
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_PABSH(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_PABSH(EE_ARGS)
 		{
 			vst1q_s16(gpr[op->rd].SS, vqabsq_s16(vld1q_s16(gpr[op->rt].SS)));
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_PREVH(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_PREVH(EE_ARGS)
 		{
 			vst1q_u16(gpr[op->rd].US, vrev64q_u16(vld1q_u16(gpr[op->rt].US)));
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_PCPYH(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_PCPYH(EE_ARGS)
 		{
 			static constexpr u8 kIdx[16] = {0, 1, 0, 1, 0, 1, 0, 1, 8, 9, 8, 9, 8, 9, 8, 9};
 			vst1q_u8(gpr[op->rd].UC, vqtbl1q_u8(vld1q_u8(gpr[op->rt].UC), vld1q_u8(kIdx)));
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_PEXCH(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_PEXCH(EE_ARGS)
 		{
 			static constexpr u8 kIdx[16] = {0, 1, 4, 5, 2, 3, 6, 7, 8, 9, 12, 13, 10, 11, 14, 15};
 			vst1q_u8(gpr[op->rd].UC, vqtbl1q_u8(vld1q_u8(gpr[op->rt].UC), vld1q_u8(kIdx)));
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_PEXEH(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_PEXEH(EE_ARGS)
 		{
 			static constexpr u8 kIdx[16] = {4, 5, 2, 3, 0, 1, 6, 7, 12, 13, 10, 11, 8, 9, 14, 15};
 			vst1q_u8(gpr[op->rd].UC, vqtbl1q_u8(vld1q_u8(gpr[op->rt].UC), vld1q_u8(kIdx)));
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_PEXCW(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_PEXCW(EE_ARGS)
 		{
 			static constexpr u8 kIdx[16] = {0, 1, 2, 3, 8, 9, 10, 11, 4, 5, 6, 7, 12, 13, 14, 15};
 			vst1q_u8(gpr[op->rd].UC, vqtbl1q_u8(vld1q_u8(gpr[op->rt].UC), vld1q_u8(kIdx)));
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_PEXEW(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_PEXEW(EE_ARGS)
 		{
 			static constexpr u8 kIdx[16] = {8, 9, 10, 11, 4, 5, 6, 7, 0, 1, 2, 3, 12, 13, 14, 15};
 			vst1q_u8(gpr[op->rd].UC, vqtbl1q_u8(vld1q_u8(gpr[op->rt].UC), vld1q_u8(kIdx)));
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_PROT3W(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_PROT3W(EE_ARGS)
 		{
 			static constexpr u8 kIdx[16] = {4, 5, 6, 7, 8, 9, 10, 11, 0, 1, 2, 3, 12, 13, 14, 15};
 			vst1q_u8(gpr[op->rd].UC, vqtbl1q_u8(vld1q_u8(gpr[op->rt].UC), vld1q_u8(kIdx)));
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_PEXT5(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_PEXT5(EE_ARGS)
 		{
 			const uint32x4_t v = vld1q_u32(gpr[op->rt].UL);
 			const uint32x4_t r = vshlq_n_u32(vandq_u32(v, vdupq_n_u32(0x0000001Fu)), 3);
@@ -1310,8 +1217,7 @@ namespace NoJITImprovements
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_PPAC5(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_PPAC5(EE_ARGS)
 		{
 			const uint32x4_t v = vld1q_u32(gpr[op->rt].UL);
 			const uint32x4_t r = vandq_u32(vshrq_n_u32(v, 3), vdupq_n_u32(0x0000001Fu));
@@ -1322,103 +1228,89 @@ namespace NoJITImprovements
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_PSLLH(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_PSLLH(EE_ARGS)
 		{
 			vst1q_u16(gpr[op->rd].US, vshlq_u16(vld1q_u16(gpr[op->rs].US), vdupq_n_s16(static_cast<s16>(op->rt))));
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_PSRLH(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_PSRLH(EE_ARGS)
 		{
 			vst1q_u16(gpr[op->rd].US, vshlq_u16(vld1q_u16(gpr[op->rs].US), vdupq_n_s16(-static_cast<s16>(op->rt))));
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_PSRAH(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_PSRAH(EE_ARGS)
 		{
 			vst1q_s16(gpr[op->rd].SS, vshlq_s16(vld1q_s16(gpr[op->rs].SS), vdupq_n_s16(-static_cast<s16>(op->rt))));
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_PSLLW(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_PSLLW(EE_ARGS)
 		{
 			vst1q_u32(gpr[op->rd].UL, vshlq_u32(vld1q_u32(gpr[op->rs].UL), vdupq_n_s32(static_cast<s32>(op->rt))));
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_PSRLW(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_PSRLW(EE_ARGS)
 		{
 			vst1q_u32(gpr[op->rd].UL, vshlq_u32(vld1q_u32(gpr[op->rs].UL), vdupq_n_s32(-static_cast<s32>(op->rt))));
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_PSRAW(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_PSRAW(EE_ARGS)
 		{
 			vst1q_s32(gpr[op->rd].SL, vshlq_s32(vld1q_s32(gpr[op->rs].SL), vdupq_n_s32(-static_cast<s32>(op->rt))));
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_PSLLVW(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_PSLLVW(EE_ARGS)
 		{
 			gpr[op->rd].SD[0] = static_cast<s64>(static_cast<s32>(gpr[op->rt].UL[0] << (gpr[op->rs].UL[0] & 0x1Fu)));
 			gpr[op->rd].SD[1] = static_cast<s64>(static_cast<s32>(gpr[op->rt].UL[2] << (gpr[op->rs].UL[2] & 0x1Fu)));
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_PSRLVW(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_PSRLVW(EE_ARGS)
 		{
 			gpr[op->rd].SD[0] = static_cast<s64>(static_cast<s32>(gpr[op->rt].UL[0] >> (gpr[op->rs].UL[0] & 0x1Fu)));
 			gpr[op->rd].SD[1] = static_cast<s64>(static_cast<s32>(gpr[op->rt].UL[2] >> (gpr[op->rs].UL[2] & 0x1Fu)));
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_PSRAVW(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_PSRAVW(EE_ARGS)
 		{
 			gpr[op->rd].SD[0] = static_cast<s64>(gpr[op->rt].SL[0] >> (gpr[op->rs].UL[0] & 0x1Fu));
 			gpr[op->rd].SD[1] = static_cast<s64>(gpr[op->rt].SL[2] >> (gpr[op->rs].UL[2] & 0x1Fu));
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_PMFHI(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_PMFHI(EE_ARGS)
 		{
 			vst1q_u64(gpr[op->rd].UD, vld1q_u64(cpuRegs.HI.UD));
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_PMFLO(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_PMFLO(EE_ARGS)
 		{
 			vst1q_u64(gpr[op->rd].UD, vld1q_u64(cpuRegs.LO.UD));
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_PMTHI(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_PMTHI(EE_ARGS)
 		{
 			vst1q_u64(cpuRegs.HI.UD, vld1q_u64(gpr[op->rs].UD));
 			EE_NEXT();
 		}
 
-		static EE_RET_TYPE Op_PMTLO(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_PMTLO(EE_ARGS)
 		{
 			vst1q_u64(cpuRegs.LO.UD, vld1q_u64(gpr[op->rs].UD));
 			EE_NEXT();
 		}
 
 		template <bool WriteRd>
-		static EE_RET_TYPE Op_PMULTH(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_PMULTH(EE_ARGS)
 		{
 			const int16x8_t rs = vld1q_s16(gpr[op->rs].SS);
 			const int16x8_t rt = vld1q_s16(gpr[op->rt].SS);
@@ -1434,8 +1326,7 @@ namespace NoJITImprovements
 		}
 
 		template <bool WriteRd, bool Sub>
-		static EE_RET_TYPE Op_PMADDH_Sub(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_PMADDH_Sub(EE_ARGS)
 		{
 			const int16x8_t rs = vld1q_s16(gpr[op->rs].SS);
 			const int16x8_t rt = vld1q_s16(gpr[op->rt].SS);
@@ -1453,8 +1344,7 @@ namespace NoJITImprovements
 		}
 
 		template <bool WriteRd, bool Sub>
-		static EE_RET_TYPE Op_PHMADH_Sub(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_PHMADH_Sub(EE_ARGS)
 		{
 			const int16x8_t rs = vld1q_s16(gpr[op->rs].SS);
 			const int16x8_t rt = vld1q_s16(gpr[op->rt].SS);
@@ -1476,313 +1366,332 @@ namespace NoJITImprovements
 		}
 #endif
 
+		// How a branch goes on. OnTape: the delay slot and an Op_Term_BranchExit follow it. The others leave the block:
+		// Spin offers each back edge of a pure block to SkipSpinLaps, WaitLoop may be a loop intCheckWaitLoop skips.
+		enum class Exit : u8
+		{
+			OnTape,
+			Plain,
+			WaitLoop,
+			Spin,
+		};
+
+		EE_TAPE_COLD static EE_RET_TYPE Slow_SpinBackEdge(EE_ARGS);
+
+		template <Exit kExit>
+		[[gnu::always_inline]] static EE_RET_TYPE BranchExit(EE_ARGS)
+		{
+			if (br & kTaken)
+			{
+				const u32 tar = static_cast<u32>(br);
+				if (br & kSlotSlow) [[unlikely]]
+					EE_TAIL(Slow_TakenBranchExit);
+				if constexpr (kExit == Exit::WaitLoop)
+				{
+					if (tar == ctx->lastBranchTo && ctx->waitLoopEnabled) [[unlikely]]
+						EE_TAIL(Slow_TakenBranchExit);
+				}
+
+				const u32 eighths = ctx->exitEighths;
+				if (eighths == 0) [[unlikely]]
+					EE_TAIL(Slow_ScaledExit);
+
+				ctx->lastBranchTo = tar;
+				// Taking the branch costs at least a cycle, even when a sync in the block already charged its words.
+				const u32 bc = rem + static_cast<u32>(blk->taken_total) * eighths;
+				const u64 cycle = cpuRegs.cycle + (bc >> 3);
+				cpuRegs.cycle = cycle;
+				rem = bc & 7u;
+
+				if (static_cast<s64>(cycle - cpuRegs.nextEventCycle) >= 0) [[unlikely]]
+					EE_TAIL(Slow_TakenEventExit);
+
+				if constexpr (kExit == Exit::Spin)
+					EE_TAIL(Slow_SpinBackEdge);
+
+				if (IsChainable(blk->taken_link, tar, ctx)) [[likely]]
+					EE_CHAIN_TO(blk->taken_link);
+				EE_TAIL(Slow_Chain<true>);
+			}
+
+			if (br & kSlotSlow) [[unlikely]]
+				EE_STOP();
+			rem += static_cast<u32>(blk->not_taken_total) * ctx->eighths;
+			if (IsChainable(blk->fallthrough_link, blk->fallthrough_pc, ctx)) [[likely]]
+				EE_CHAIN_TO(blk->fallthrough_link);
+			EE_TAIL(Slow_Chain<false>);
+		}
+
+#define EE_BRANCH_NEXT() \
+	do \
+	{ \
+		if constexpr (kNext == Exit::OnTape) \
+			EE_NEXT(); \
+		else \
+			EE_TAIL(BranchExit<kNext>); \
+	} while (0)
+
 		// Hot branch / jump handlers (used when BLOCK_FLAG_HAS_CACHED_DELAY is set).
-		static EE_RET_TYPE Op_BEQ(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		template <Exit kNext>
+		static EE_RET_TYPE Op_BEQ(EE_ARGS)
 		{
 			if (gpr[op->rs].SD[0] == gpr[op->rt].SD[0])
 			{
-				cpuRegs.branch = 1;
-				ctx->branchTaken = 1;
-				ctx->branchTarget = op->imm;
-				EE_NEXT();
+				br = kTaken | op->imm;
+				EE_BRANCH_NEXT();
 			}
 			if (static_cast<s64>(cpuRegs.cycle - cpuRegs.nextEventCycle) >= 0) [[unlikely]]
 				EE_TAIL(Slow_BeqBneNotTaken);
-			ctx->branchTaken = 0;
-			EE_NEXT();
+			br = 0;
+			EE_BRANCH_NEXT();
 		}
 
-		static EE_RET_TYPE Op_BNE(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		template <Exit kNext>
+		static EE_RET_TYPE Op_BNE(EE_ARGS)
 		{
 			if (gpr[op->rs].SD[0] != gpr[op->rt].SD[0])
 			{
-				cpuRegs.branch = 1;
-				ctx->branchTaken = 1;
-				ctx->branchTarget = op->imm;
-				EE_NEXT();
+				br = kTaken | op->imm;
+				EE_BRANCH_NEXT();
 			}
 			if (static_cast<s64>(cpuRegs.cycle - cpuRegs.nextEventCycle) >= 0) [[unlikely]]
 				EE_TAIL(Slow_BeqBneNotTaken);
-			ctx->branchTaken = 0;
-			EE_NEXT();
+			br = 0;
+			EE_BRANCH_NEXT();
 		}
 
-		static EE_RET_TYPE Op_BLEZ(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		template <Exit kNext>
+		static EE_RET_TYPE Op_BLEZ(EE_ARGS)
 		{
 			if (gpr[op->rs].SD[0] <= 0)
 			{
-				cpuRegs.branch = 1;
-				ctx->branchTaken = 1;
-				ctx->branchTarget = op->imm;
+				br = kTaken | op->imm;
 			}
 			else
 			{
-				ctx->branchTaken = 0;
+				br = 0;
 			}
-			EE_NEXT();
+			EE_BRANCH_NEXT();
 		}
 
-		static EE_RET_TYPE Op_BGTZ(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		template <Exit kNext>
+		static EE_RET_TYPE Op_BGTZ(EE_ARGS)
 		{
 			if (gpr[op->rs].SD[0] > 0)
 			{
-				cpuRegs.branch = 1;
-				ctx->branchTaken = 1;
-				ctx->branchTarget = op->imm;
+				br = kTaken | op->imm;
 			}
 			else
 			{
-				ctx->branchTaken = 0;
+				br = 0;
 			}
-			EE_NEXT();
+			EE_BRANCH_NEXT();
 		}
 
-		static EE_RET_TYPE Op_BLTZ(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		template <Exit kNext>
+		static EE_RET_TYPE Op_BLTZ(EE_ARGS)
 		{
 			if (gpr[op->rs].SD[0] < 0)
 			{
-				cpuRegs.branch = 1;
-				ctx->branchTaken = 1;
-				ctx->branchTarget = op->imm;
+				br = kTaken | op->imm;
 			}
 			else
 			{
-				ctx->branchTaken = 0;
+				br = 0;
 			}
-			EE_NEXT();
+			EE_BRANCH_NEXT();
 		}
 
-		static EE_RET_TYPE Op_BGEZ(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		template <Exit kNext>
+		static EE_RET_TYPE Op_BGEZ(EE_ARGS)
 		{
 			if (gpr[op->rs].SD[0] >= 0)
 			{
-				cpuRegs.branch = 1;
-				ctx->branchTaken = 1;
-				ctx->branchTarget = op->imm;
+				br = kTaken | op->imm;
 			}
 			else
 			{
-				ctx->branchTaken = 0;
+				br = 0;
 			}
-			EE_NEXT();
+			EE_BRANCH_NEXT();
 		}
 
-		static EE_RET_TYPE Op_BLTZAL(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		template <Exit kNext>
+		static EE_RET_TYPE Op_BLTZAL(EE_ARGS)
 		{
-			gpr[31].UD[0] = static_cast<u64>(static_cast<u32>(ctx->curBlock->start_pc + ((op->meta + 2u) << 2)));
+			gpr[31].UD[0] = static_cast<u64>(static_cast<u32>(blk->start_pc + ((op->meta + 2u) << 2)));
 			if (gpr[op->rs].SD[0] < 0)
 			{
-				cpuRegs.branch = 1;
-				ctx->branchTaken = 1;
-				ctx->branchTarget = op->imm;
+				br = kTaken | op->imm;
 			}
 			else
 			{
-				ctx->branchTaken = 0;
+				br = 0;
 			}
-			EE_NEXT();
+			EE_BRANCH_NEXT();
 		}
 
-		static EE_RET_TYPE Op_BGEZAL(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		template <Exit kNext>
+		static EE_RET_TYPE Op_BGEZAL(EE_ARGS)
 		{
-			gpr[31].UD[0] = static_cast<u64>(static_cast<u32>(ctx->curBlock->start_pc + ((op->meta + 2u) << 2)));
+			gpr[31].UD[0] = static_cast<u64>(static_cast<u32>(blk->start_pc + ((op->meta + 2u) << 2)));
 			if (gpr[op->rs].SD[0] >= 0)
 			{
-				cpuRegs.branch = 1;
-				ctx->branchTaken = 1;
-				ctx->branchTarget = op->imm;
+				br = kTaken | op->imm;
 			}
 			else
 			{
-				ctx->branchTaken = 0;
+				br = 0;
 			}
-			EE_NEXT();
+			EE_BRANCH_NEXT();
 		}
 
-		static EE_RET_TYPE Op_BEQL(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		template <Exit kNext>
+		static EE_RET_TYPE Op_BEQL(EE_ARGS)
 		{
 			if (gpr[op->rs].SD[0] == gpr[op->rt].SD[0])
 			{
-				cpuRegs.branch = 1;
-				ctx->branchTaken = 1;
-				ctx->branchTarget = op->imm;
-				EE_NEXT();
+				br = kTaken | op->imm;
+				EE_BRANCH_NEXT();
 			}
-			EE_TAIL(Op_LikelyNotTaken);
+			EE_TAIL(Op_LikelyNotTaken<>);
 		}
 
-		static EE_RET_TYPE Op_BNEL(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		template <Exit kNext>
+		static EE_RET_TYPE Op_BNEL(EE_ARGS)
 		{
 			if (gpr[op->rs].SD[0] != gpr[op->rt].SD[0])
 			{
-				cpuRegs.branch = 1;
-				ctx->branchTaken = 1;
-				ctx->branchTarget = op->imm;
-				EE_NEXT();
+				br = kTaken | op->imm;
+				EE_BRANCH_NEXT();
 			}
-			EE_TAIL(Op_LikelyNotTaken);
+			EE_TAIL(Op_LikelyNotTaken<>);
 		}
 
-		static EE_RET_TYPE Op_BLEZL(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		template <Exit kNext>
+		static EE_RET_TYPE Op_BLEZL(EE_ARGS)
 		{
 			if (gpr[op->rs].SD[0] <= 0)
 			{
-				cpuRegs.branch = 1;
-				ctx->branchTaken = 1;
-				ctx->branchTarget = op->imm;
-				EE_NEXT();
+				br = kTaken | op->imm;
+				EE_BRANCH_NEXT();
 			}
-			EE_TAIL(Op_LikelyNotTaken);
+			EE_TAIL(Op_LikelyNotTaken<>);
 		}
 
-		static EE_RET_TYPE Op_BGTZL(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		template <Exit kNext>
+		static EE_RET_TYPE Op_BGTZL(EE_ARGS)
 		{
 			if (gpr[op->rs].SD[0] > 0)
 			{
-				cpuRegs.branch = 1;
-				ctx->branchTaken = 1;
-				ctx->branchTarget = op->imm;
-				EE_NEXT();
+				br = kTaken | op->imm;
+				EE_BRANCH_NEXT();
 			}
-			EE_TAIL(Op_LikelyNotTaken);
+			EE_TAIL(Op_LikelyNotTaken<>);
 		}
 
-		static EE_RET_TYPE Op_BLTZL(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		template <Exit kNext>
+		static EE_RET_TYPE Op_BLTZL(EE_ARGS)
 		{
 			if (gpr[op->rs].SD[0] < 0)
 			{
-				cpuRegs.branch = 1;
-				ctx->branchTaken = 1;
-				ctx->branchTarget = op->imm;
-				EE_NEXT();
+				br = kTaken | op->imm;
+				EE_BRANCH_NEXT();
 			}
-			EE_TAIL(Op_LikelyNotTaken);
+			EE_TAIL(Op_LikelyNotTaken<>);
 		}
 
-		static EE_RET_TYPE Op_BGEZL(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		template <Exit kNext>
+		static EE_RET_TYPE Op_BGEZL(EE_ARGS)
 		{
 			if (gpr[op->rs].SD[0] >= 0)
 			{
-				cpuRegs.branch = 1;
-				ctx->branchTaken = 1;
-				ctx->branchTarget = op->imm;
-				EE_NEXT();
+				br = kTaken | op->imm;
+				EE_BRANCH_NEXT();
 			}
-			EE_TAIL(Op_LikelyNotTaken);
+			EE_TAIL(Op_LikelyNotTaken<>);
 		}
 
-		static EE_RET_TYPE Op_J(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		// BC1F, BC1T, BC1FL and BC1TL. Unlike BEQ, BNE and the likely branches above, they test for events only when taken.
+		template <bool IfSet, bool Likely, Exit kNext>
+		static EE_RET_TYPE Op_BC1(EE_ARGS)
 		{
-			cpuRegs.branch = 1;
-			ctx->branchTaken = 1;
-			ctx->branchTarget = op->imm;
-			EE_NEXT();
+			if (((fpuRegs.fprc[31] & kFcrC) != 0) == IfSet)
+			{
+				br = kTaken | op->imm;
+				EE_BRANCH_NEXT();
+			}
+			if constexpr (Likely)
+				EE_TAIL(Op_LikelyNotTaken<false>);
+			br = 0;
+			EE_BRANCH_NEXT();
 		}
 
-		static EE_RET_TYPE Op_JAL(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		template <Exit kNext>
+		static EE_RET_TYPE Op_J(EE_ARGS)
 		{
-			gpr[31].UD[0] = static_cast<u64>(static_cast<u32>(ctx->curBlock->start_pc + ((op->meta + 2u) << 2)));
-			cpuRegs.branch = 1;
-			ctx->branchTaken = 1;
-			ctx->branchTarget = op->imm;
-			EE_NEXT();
+			br = kTaken | op->imm;
+			EE_BRANCH_NEXT();
 		}
 
-		static EE_RET_TYPE Op_JR(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		template <Exit kNext>
+		static EE_RET_TYPE Op_JAL(EE_ARGS)
 		{
-			cpuRegs.branch = 1;
-			ctx->branchTaken = 1;
-			ctx->branchTarget = gpr[op->rs].UL[0];
-			EE_NEXT();
+			gpr[31].UD[0] = static_cast<u64>(static_cast<u32>(blk->start_pc + ((op->meta + 2u) << 2)));
+			br = kTaken | op->imm;
+			EE_BRANCH_NEXT();
 		}
 
-		template <bool WriteLink>
-		static EE_RET_TYPE Op_JALR(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		template <Exit kNext>
+		static EE_RET_TYPE Op_JR(EE_ARGS)
+		{
+			br = kTaken | gpr[op->rs].UL[0];
+			EE_BRANCH_NEXT();
+		}
+
+		template <bool WriteLink, Exit kNext>
+		static EE_RET_TYPE Op_JALR(EE_ARGS)
 		{
 			const u32 tar = gpr[op->rs].UL[0];
 			if constexpr (WriteLink)
 				gpr[op->rd].UD[0] =
-					static_cast<u64>(static_cast<u32>(ctx->curBlock->start_pc + ((op->meta + 2u) << 2)));
-			cpuRegs.branch = 1;
-			ctx->branchTaken = 1;
-			ctx->branchTarget = tar;
-			EE_NEXT();
+					static_cast<u64>(static_cast<u32>(blk->start_pc + ((op->meta + 2u) << 2)));
+			br = kTaken | tar;
+			EE_BRANCH_NEXT();
 		}
 
 		// Cold fallbacks and hot chaining block terminators.
-		EE_TAPE_COLD static EE_RET_TYPE Op_Generic(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		EE_TAPE_COLD static EE_RET_TYPE Op_Generic(EE_ARGS)
 		{
-			const EEBlockHeader* const blk = ctx->curBlock;
+			SyncFaultState(op, ctx, blk, br, rem);
 			const u32 idx = op->meta;
-			const u32 next_pc = blk->start_pc + ((idx + 1u) << 2);
-			cpuRegs.pc = next_pc;
-			cpuRegs.code = g_ee_pool_code[blk->pool_offset + idx];
-			const bool is_delay = (idx == blk->instruction_count);
-			if (!is_delay)
-			{
-				g_deferred.count = idx + 1u;
-				g_deferred.delay_ran = false;
-			}
-			else
-			{
-				g_deferred.count = blk->instruction_count;
-				g_deferred.delay_ran = true;
-			}
-
+			const u32 next_pc = cpuRegs.pc;
 			g_ee_pool_fn[blk->pool_offset + idx]();
 
-			if (!is_delay)
+			if (!ResumeAfterCall(op, ctx, blk, br, rem)) [[unlikely]]
+				EE_STOP();
+			if (cpuRegs.pc != next_pc && idx < blk->instruction_count) [[unlikely]]
 			{
-				if (!g_deferred.block) [[unlikely]]
-					EE_STOP();
-				if (ConsumeActiveBlockInvalidated()) [[unlikely]]
+				const u32 body_end =
+					(blk->flags & BLOCK_FLAG_ENDS_WITH_BRANCH) ? (blk->instruction_count - 1u) :
+																 blk->instruction_count;
+				if ((idx + 1u) < body_end)
 				{
 					IntMaterializeIssue();
-					EE_STOP();
 				}
-				if (cpuRegs.pc != next_pc) [[unlikely]]
+				else if ((blk->flags & BLOCK_FLAG_ENDS_WITH_BRANCH) == 0)
 				{
-					const u32 body_end =
-						(blk->flags & BLOCK_FLAG_ENDS_WITH_BRANCH) ? (blk->instruction_count - 1u) :
-																	 blk->instruction_count;
-					if ((idx + 1u) < body_end)
-					{
-						IntMaterializeIssue();
-					}
-					else if ((blk->flags & BLOCK_FLAG_ENDS_WITH_BRANCH) == 0)
-					{
-						*ctx->cpuBlockCycles += static_cast<u32>(blk->end_none_total) * ctx->eighths;
-						g_deferred.block = nullptr;
-					}
-					EE_STOP();
+					*ctx->cpuBlockCycles += static_cast<u32>(blk->not_taken_total) * ctx->eighths;
+					g_deferred.block = nullptr;
 				}
+				EE_STOP();
 			}
 			EE_NEXT();
 		}
 
 		// With VU0 idle, COP2_SPECIAL's _vu0FinishMicro returns at once, so the
 		// op is its table entry alone. rs picks SPECIAL2 over SPECIAL1, rd the slot.
-		static EE_RET_TYPE Op_Cop2Macro(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_Cop2Macro(EE_ARGS)
 		{
 			if (VU0.VI[REG_VPU_STAT].UL & 1) [[unlikely]]
 				EE_TAIL(Op_Generic);
@@ -1791,27 +1700,221 @@ namespace NoJITImprovements
 			EE_NEXT();
 		}
 
-		EE_TAPE_COLD static EE_RET_TYPE Op_BranchGeneric(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+#if VU_NEON_INTERP
+		// Sticky lanes of the FMACs since the last one that wrote the flags. Zero wherever the tape can stop.
+		static uint32x4_t s_fmac_sticky{};
+
+		// The op's own function, for a lane the kernel leaves undecided or another host rounding mode.
+		EE_TAPE_COLD static EE_RET_TYPE Slow_Cop2Fmac(EE_ARGS)
 		{
-			SyncFaultState(ctx, op);
-			*ctx->lastBranchToPtr = ctx->lastBranchTo;
-			g_branch_handled = false;
-			g_ee_pool_fn[ctx->curBlock->pool_offset + op->meta]();
-			ctx->lastBranchTo = *ctx->lastBranchToPtr;
-			if (g_branch_handled || !g_deferred.block)
-				EE_STOP();
-			ctx->branchTaken = 0;
+			VU0.statusflag |= VuNeonInterp::StatusFromLanes(s_fmac_sticky) << 6;
+			s_fmac_sticky = vdupq_n_u32(0);
+			cpuRegs.code = op->imm;
+			Int_COP2SPECIAL1PrintTable[op->imm & 0x3Fu]();
 			EE_NEXT();
 		}
 
-		EE_TAPE_COLD static EE_RET_TYPE Op_BranchUncached(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		enum class Fmac : u8
 		{
-			SyncFaultState(ctx, op);
-			*ctx->lastBranchToPtr = ctx->lastBranchTo;
+			Add,
+			Sub,
+			Mul,
+			Madd,
+			Msub,
+		};
+
+		// rd, rs and rt are fd, fs and ft. Lane is the broadcast lane of ft, 4 for all of ft. Without WriteFlags a later
+		// FMAC writes the flags, and this one only leaves it its sticky lanes.
+		template <bool WriteFlags, Fmac Kind, bool ToAcc, u32 Lane>
+		static EE_RET_TYPE Op_Cop2Fmac(EE_ARGS)
+		{
+			using namespace VuNeonInterp;
+			using namespace VuNeonInterp::detail;
+			if (VU0.VI[REG_VPU_STAT].UL & 1) [[unlikely]]
+				EE_TAIL(Op_Generic);
+			if (!IsFpcrChopZero()) [[unlikely]]
+				EE_TAIL(Slow_Cop2Fmac);
+			const u32 xyzw = (op->imm >> 21) & 0xFu;
+			const uint32x4_t fs = vld1q_u32(VU0.VF[op->rs].UL);
+			const u32* const ft = VU0.VF[op->rt].UL;
+			uint32x4_t undecided, res, product;
+			if constexpr (Kind == Fmac::Add || Kind == Fmac::Sub)
+			{
+				res = AddSubLanes(fs, Lane == 4 ? vld1q_u32(ft) : vld1q_dup_u32(ft + Lane), Kind == Fmac::Sub, undecided);
+				product = res;
+			}
+			else
+			{
+				if constexpr (Lane == 4)
+					product = MulLanes(fs, vld1q_u32(ft), undecided);
+				else
+					product = MulLanes(fs, ft[Lane], undecided);
+				res = Kind == Fmac::Mul ? product : AccumulateLanes(vld1q_u32(VU0.ACC.UL), product, Kind == Fmac::Msub, undecided);
+			}
+			if (AnyLane(undecided, xyzw)) [[unlikely]]
+				EE_TAIL(Slow_Cop2Fmac);
+
+			StoreMasked(ToAcc ? VU0.ACC.UL : VU0.VF[op->rd].UL, res, xyzw);
+			const FlagLanes mac = FastLanes(res, xyzw);
+			FlagLanes sticky = OrLanes(s_fmac_sticky, mac);
+			if constexpr (Kind == Fmac::Madd || Kind == Fmac::Msub)
+				sticky = OrLanes(sticky, FastLanes(product, xyzw));
+			s_fmac_sticky = WriteFlags ? vdupq_n_u32(0) : sticky;
+			if constexpr (WriteFlags)
+			{
+				CommitMac(&VU0, {mac, sticky});
+				VU0.code = op->imm;
+				VU0.VI[REG_STATUS_FLAG].UL = (VU0.VI[REG_STATUS_FLAG].UL & 0xFF0) | (VU0.statusflag & 0xFCF);
+				VU0.VI[REG_MAC_FLAG].UL = VU0.macflag;
+			}
+			EE_NEXT();
+		}
+
+		template <bool WriteFlags, Fmac Kind>
+		static EeTapeFn Cop2FmacOf(bool to_acc, u32 lane)
+		{
+			static constexpr EeTapeFn fns[2][5] = {
+				{Op_Cop2Fmac<WriteFlags, Kind, false, 0>, Op_Cop2Fmac<WriteFlags, Kind, false, 1>, Op_Cop2Fmac<WriteFlags, Kind, false, 2>,
+					Op_Cop2Fmac<WriteFlags, Kind, false, 3>, Op_Cop2Fmac<WriteFlags, Kind, false, 4>},
+				{Op_Cop2Fmac<WriteFlags, Kind, true, 0>, Op_Cop2Fmac<WriteFlags, Kind, true, 1>, Op_Cop2Fmac<WriteFlags, Kind, true, 2>,
+					Op_Cop2Fmac<WriteFlags, Kind, true, 3>, Op_Cop2Fmac<WriteFlags, Kind, true, 4>}};
+			return fns[to_acc][lane];
+		}
+
+		static __fi u32 Cop2Special2Slot(u32 code)
+		{
+			return (code & 3u) | ((code >> 4) & 0x7Cu);
+		}
+
+		// Null for any other op, and for a write to vf0.
+		template <bool WriteFlags>
+		static EeTapeFn Cop2FmacFor(u32 code)
+		{
+			const bool to_acc = (code & 0x3Fu) >= 0x3Cu;
+			if ((code >> 25) != 0x25u || (!to_acc && ((code >> 6) & 0x1Fu) == 0))
+				return nullptr;
+			const u32 slot = to_acc ? Cop2Special2Slot(code) : (code & 0x3Fu);
+			switch (slot)
+			{
+				case 0x28: return Cop2FmacOf<WriteFlags, Fmac::Add>(to_acc, 4);
+				case 0x29: return Cop2FmacOf<WriteFlags, Fmac::Madd>(to_acc, 4);
+				case 0x2A: return Cop2FmacOf<WriteFlags, Fmac::Mul>(to_acc, 4);
+				case 0x2C: return Cop2FmacOf<WriteFlags, Fmac::Sub>(to_acc, 4);
+				case 0x2D: return Cop2FmacOf<WriteFlags, Fmac::Msub>(to_acc, 4);
+				default: break;
+			}
+			switch (slot >> 2)
+			{
+				case 0: return Cop2FmacOf<WriteFlags, Fmac::Add>(to_acc, slot & 3u);
+				case 1: return Cop2FmacOf<WriteFlags, Fmac::Sub>(to_acc, slot & 3u);
+				case 2: return Cop2FmacOf<WriteFlags, Fmac::Madd>(to_acc, slot & 3u);
+				case 3: return Cop2FmacOf<WriteFlags, Fmac::Msub>(to_acc, slot & 3u);
+				case 6: return Cop2FmacOf<WriteFlags, Fmac::Mul>(to_acc, slot & 3u);
+				default: return nullptr;
+			}
+		}
+#endif
+
+		// The COP2 transfers below: with VU0 idle, vu0Sync returns at once, so each is its move alone. A read
+		// with the harness's read hook set goes to the interpreter, which calls it.
+		static __fi bool Cop2ReadNeedsInterpreter()
+		{
+#ifdef PCSX2_RECOMPILER_TESTS
+			if (g_cop2ReadHook) [[unlikely]]
+				return true;
+#endif
+			return (VU0.VI[REG_VPU_STAT].UL & 1) != 0;
+		}
+
+		static EE_RET_TYPE Op_QMFC2(EE_ARGS)
+		{
+			if (Cop2ReadNeedsInterpreter()) [[unlikely]]
+				EE_TAIL(Op_Generic);
+			if (op->rt)
+				r128_store(&gpr[op->rt].UQ, r128_load(&VU0.VF[op->rd].UQ));
+			EE_NEXT();
+		}
+
+		static EE_RET_TYPE Op_CFC2(EE_ARGS)
+		{
+			if (Cop2ReadNeedsInterpreter()) [[unlikely]]
+				EE_TAIL(Op_Generic);
+			if (op->rt)
+			{
+				if (op->rd == REG_R)
+					gpr[op->rt].UL[0] = VU0.VI[REG_R].UL & 0x7FFFFFu;
+				else
+					gpr[op->rt].SD[0] = static_cast<s32>(VU0.VI[op->rd].UL);
+			}
+			EE_NEXT();
+		}
+
+		static EE_RET_TYPE Op_QMTC2(EE_ARGS)
+		{
+			if (VU0.VI[REG_VPU_STAT].UL & 1) [[unlikely]]
+				EE_TAIL(Op_Generic);
+			if (op->rd)
+				r128_store(&VU0.VF[op->rd].UQ, r128_load(&gpr[op->rt].UQ));
+			EE_NEXT();
+		}
+
+		// VI0 to VI15 only: the control registers have side effects.
+		static EE_RET_TYPE Op_CTC2Vi(EE_ARGS)
+		{
+			if (VU0.VI[REG_VPU_STAT].UL & 1) [[unlikely]]
+				EE_TAIL(Op_Generic);
+			if (op->rd)
+				VU0.VI[op->rd].US[0] = gpr[op->rt].US[0];
+			EE_NEXT();
+		}
+
+		// Like the interpreter, LQC2 and SQC2 keep the address's low four bits.
+		static EE_RET_TYPE Op_LQC2(EE_ARGS)
+		{
+			const u32 addr = gpr[op->rs].UL[0] + op->imm;
+			const uptr p = vmap[addr >> 12].raw() + addr;
+			if ((VU0.VI[REG_VPU_STAT].UL & 1) || static_cast<sptr>(p) < 0) [[unlikely]]
+				EE_TAIL(Op_Generic);
+			if (op->rt)
+				r128_store(&VU0.VF[op->rt].UQ, r128_load(reinterpret_cast<const void*>(p)));
+			EE_NEXT();
+		}
+
+		static EE_RET_TYPE Op_SQC2(EE_ARGS)
+		{
+			const u32 addr = gpr[op->rs].UL[0] + op->imm;
+			const uptr p = vmap[addr >> 12].raw() + addr;
+			if ((VU0.VI[REG_VPU_STAT].UL & 1) || static_cast<sptr>(p) < 0) [[unlikely]]
+				EE_TAIL(Op_Generic);
+			r128_store_unaligned(reinterpret_cast<void*>(p), r128_load(&VU0.VF[op->rt].UQ));
+			const uptr off = p - ctx->eeMemBase;
+			if (off < kTrackedRamBytes) [[likely]]
+			{
+				const u32 page = static_cast<u32>(off >> 12);
+				if ((ctx->codePageBits[page >> 6] & (1ULL << (page & 63))) != 0) [[unlikely]]
+					EE_TAIL(Slow_SmcWrite);
+			}
+			EE_NEXT();
+		}
+
+		EE_TAPE_COLD static EE_RET_TYPE Op_BranchGeneric(EE_ARGS)
+		{
+			SyncFaultState(op, ctx, blk, br, rem);
 			g_branch_handled = false;
-			g_ee_pool_fn[ctx->curBlock->pool_offset + op->meta]();
+			g_ee_pool_fn[blk->pool_offset + op->meta]();
+			ctx->lastBranchTo = *ctx->lastBranchToPtr;
+			if (g_branch_handled || !g_deferred.block)
+				EE_STOP();
+			rem = *ctx->cpuBlockCycles;
+			br = 0;
+			EE_NEXT();
+		}
+
+		EE_TAPE_COLD static EE_RET_TYPE Op_BranchUncached(EE_ARGS)
+		{
+			SyncFaultState(op, ctx, blk, br, rem);
+			g_branch_handled = false;
+			g_ee_pool_fn[blk->pool_offset + op->meta]();
 			ctx->lastBranchTo = *ctx->lastBranchToPtr;
 			if (g_branch_handled || !g_deferred.block)
 				EE_STOP();
@@ -1819,23 +1922,12 @@ namespace NoJITImprovements
 			EE_STOP();
 		}
 
-		static EE_RET_TYPE Op_Term_EndNone(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		static EE_RET_TYPE Op_Term_EndNone(EE_ARGS)
 		{
-			EEBlockHeader* const blk = ctx->curBlock;
-			*ctx->cpuBlockCycles += static_cast<u32>(blk->end_none_total) * ctx->eighths;
-			const u32 ft_pc = blk->fallthrough_pc;
-			if (IsChainable(blk->fallthrough_link, ft_pc, ctx)) [[likely]]
+			rem += static_cast<u32>(blk->not_taken_total) * ctx->eighths;
+			if (IsChainable(blk->fallthrough_link, blk->fallthrough_pc, ctx)) [[likely]]
 				EE_CHAIN_TO(blk->fallthrough_link);
-			EEBlockHeader* const cand = &ctx->blockTable[GetCacheIndex(ft_pc)];
-			if (IsChainable(cand, ft_pc, ctx)) [[likely]]
-			{
-				blk->fallthrough_link = cand;
-				EE_CHAIN_TO(cand);
-			}
-			cpuRegs.pc = ft_pc;
-			g_deferred.block = nullptr;
-			EE_STOP();
+			EE_TAIL(Slow_Chain<false>);
 		}
 
 		// GTA SA waits for its frame in a lap of pure blocks that reads two RAM words. A lap run from the state at its
@@ -1946,16 +2038,19 @@ namespace NoJITImprovements
 		{
 			if (IsChainable(link, pc, ctx))
 				return link;
-			EEBlockHeader* const cand = &ctx->blockTable[GetCacheIndex(pc)];
-			return IsChainable(cand, pc, ctx) ? cand : nullptr;
+			EEBlockHeader* const next = FindBlock(pc);
+			return (next && IsChainable(next, pc, ctx)) ? next : nullptr;
 		}
 
 		constexpr u32 kSpinMaxBlocks = 4;
 		constexpr u8 kSpinMissLimit = 4;
 
-		template <bool kSpin>
-		static EE_RET_TYPE Op_Term_BranchExit(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx);
+		// A taken or fallen-through branch with its delay slot on the tape.
+		template <Exit kExit>
+		static EE_RET_TYPE Op_Term_BranchExit(EE_ARGS)
+		{
+			EE_TAIL(BranchExit<kExit>);
+		}
 
 		// After kSpinMissLimit failed checks in a row the block gets the plain exit back until it is rebuilt.
 		static void MissSpin(EEBlockHeader* blk)
@@ -1963,9 +2058,9 @@ namespace NoJITImprovements
 			if (++blk->spin_misses < kSpinMissLimit)
 				return;
 			EeTapeOp* op = &g_ee_pool_tape[blk->pool_offset];
-			while (op->fn != Op_Term_BranchExit<true>)
+			while (op->fn != Op_Term_BranchExit<Exit::Spin>)
 				++op;
-			op->fn = Op_Term_BranchExit<false>;
+			op->fn = Op_Term_BranchExit<Exit::Plain>;
 		}
 
 		// Runs one lap from tar on the registers as they are, with the block words and charges the tape would use,
@@ -2015,7 +2110,7 @@ namespace NoJITImprovements
 				}
 				else
 				{
-					lap_rem += static_cast<u32>(ends_branch ? b->not_taken_total : b->end_none_total) * ctx->eighths;
+					lap_rem += static_cast<u32>(b->not_taken_total) * ctx->eighths;
 					pc = b->fallthrough_pc;
 					link = b->fallthrough_link;
 				}
@@ -2028,83 +2123,50 @@ namespace NoJITImprovements
 			return fixed ? lap_cycles : 0;
 		}
 
+		// Every lap of a countdown costs the same whole number of cycles and takes one off the counter. Returns how
+		// many more laps branch back, and takes `most` of them at most.
+		static u64 TakeCountdownLaps(const EEBlockHeader* blk, GPR_reg* gpr, u64 most)
+		{
+			const u32 slot = blk->pool_offset + blk->instruction_count;
+			GPR_reg& counter = gpr[(g_ee_pool_code[slot - 1u] >> 21) & 0x1Fu];
+			// The branch reads the counter after a step in the body, before a step in the delay slot.
+			const u64 left = counter.UL[0] - (g_ee_pool_code[slot] == 0 ? 1u : 0u);
+			const u64 laps = std::min(left, most);
+			counter.SD[0] = static_cast<s32>(counter.UL[0] - static_cast<u32>(laps));
+			return laps;
+		}
+
 		[[gnu::cold, gnu::noinline]] static void SkipSpinLaps(
 			EeExecCtx* ctx, EEBlockHeader* blk, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, u32 tar)
 		{
+			const bool countdown = (blk->flags & BLOCK_FLAG_COUNTDOWN) != 0;
 			// Another IOP thread mode lets the IOP write EE memory while the lap runs.
-			const u64 lap_cycles =
-				(IopThread::GetMode() == IopThreadMode::Off) ? SpinLapCycles(ctx, blk, gpr, vmap, tar) : 0;
+			const u64 lap_cycles = (IopThread::GetMode() != IopThreadMode::Off) ? 0 :
+								   countdown ? (static_cast<u32>(blk->taken_total) * ctx->eighths) >> 3 :
+											   SpinLapCycles(ctx, blk, gpr, vmap, tar);
 			if (lap_cycles == 0)
 			{
 				MissSpin(blk);
 				return;
 			}
 			blk->spin_misses = 0;
-			const u64 laps = (cpuRegs.nextEventCycle - cpuRegs.cycle - 1u) / lap_cycles;
+			u64 laps = (cpuRegs.nextEventCycle - cpuRegs.cycle - 1u) / lap_cycles;
+			if (countdown)
+				laps = TakeCountdownLaps(blk, gpr, laps);
 			cpuRegs.cycle += laps * lap_cycles;
 #ifdef PCSX2_RECOMPILER_TESTS
 			s_spin_skips += (laps != 0) ? 1u : 0u;
 #endif
 		}
 
-		EE_TAPE_COLD static EE_RET_TYPE Slow_SpinBackEdge(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		EE_TAPE_COLD static EE_RET_TYPE Slow_SpinBackEdge(EE_ARGS)
 		{
-			EEBlockHeader* const blk = ctx->curBlock;
-			const u32 tar = ctx->branchTarget;
+			const u32 tar = static_cast<u32>(br);
+			*ctx->cpuBlockCycles = rem;
 			SkipSpinLaps(ctx, blk, gpr, vmap, tar);
-			EE_CHAIN_TAKEN(blk, tar);
-		}
-
-		// A pure block whose taken target is at or before its start gets the instance that offers each back edge to
-		// SkipSpinLaps.
-		template <bool kSpin>
-		static EE_RET_TYPE Op_Term_BranchExit(
-			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
-		{
-			EEBlockHeader* const blk = ctx->curBlock;
-			if (ctx->branchTaken)
-			{
-				if (cpuRegs.branch == 0) [[unlikely]]
-					EE_STOP();
-				const u32 tar = ctx->branchTarget;
-				if (!g_deferred.block || !ctx->fastCycleScale) [[unlikely]]
-					EE_TAIL(Slow_TakenBranchExit);
-				if ((blk->flags & BLOCK_FLAG_MAY_WAITLOOP) != 0 && ctx->waitLoopEnabled &&
-					tar == ctx->lastBranchTo) [[unlikely]]
-					EE_TAIL(Slow_TakenBranchExit);
-
-				ctx->lastBranchTo = tar;
-				cpuRegs.branch = 0;
-				const u32 bc = *ctx->cpuBlockCycles + static_cast<u32>(blk->taken_total) * ctx->eighths;
-				const u32 sc = bc >> 3;
-				cpuRegs.cycle += (sc < 1u) ? 1u : sc;
-				*ctx->cpuBlockCycles = bc & 7u;
-
-				if (static_cast<s64>(cpuRegs.cycle - cpuRegs.nextEventCycle) >= 0) [[unlikely]]
-					EE_TAIL(Slow_TakenEventExit);
-
-				if constexpr (kSpin)
-					EE_TAIL(Slow_SpinBackEdge);
-
-				EE_CHAIN_TAKEN(blk, tar);
-			}
-
-			if (!g_deferred.block) [[unlikely]]
-				EE_STOP();
-			*ctx->cpuBlockCycles += static_cast<u32>(blk->not_taken_total) * ctx->eighths;
-			const u32 ft_pc = blk->fallthrough_pc;
-			if (IsChainable(blk->fallthrough_link, ft_pc, ctx)) [[likely]]
-				EE_CHAIN_TO(blk->fallthrough_link);
-			EEBlockHeader* const cand = &ctx->blockTable[GetCacheIndex(ft_pc)];
-			if (IsChainable(cand, ft_pc, ctx)) [[likely]]
-			{
-				blk->fallthrough_link = cand;
-				EE_CHAIN_TO(cand);
-			}
-			cpuRegs.pc = ft_pc;
-			g_deferred.block = nullptr;
-			EE_STOP();
+			if (IsChainable(blk->taken_link, tar, ctx)) [[likely]]
+				EE_CHAIN_TO(blk->taken_link);
+			EE_TAIL(Slow_Chain<true>);
 		}
 
 		// Pre-decode one non-branch body or cached delay-slot instruction.
@@ -2249,16 +2311,48 @@ namespace NoJITImprovements
 				case 0x12: // COP2 macro ops; VCALLMS and VCALLMSR start VU0, so they stay generic
 				{
 					const u32 funct = code & 0x3Fu;
-					if (rs < 0x10 || funct == 0x38u || funct == 0x39u)
+					if (rs < 0x10)
+					{
+						// A transfer with the .I bit waits for VU0.
+						if (code & 1u)
+							break;
+						if (rs == 0x01u)
+							out.fn = Op_QMFC2;
+						else if (rs == 0x02u)
+							out.fn = Op_CFC2;
+						else if (rs == 0x05u)
+							out.fn = Op_QMTC2;
+						else if (rs == 0x06u && rd < REG_STATUS_FLAG)
+							out.fn = Op_CTC2Vi;
+						else
+							break;
+						out.rd = rd;
+						out.rt = rt;
+#ifdef PCSX2_RECOMPILER_TESTS
+						++s_tape_cop2_transfer_ops;
+#endif
+						return true;
+					}
+					if (funct == 0x38u || funct == 0x39u)
 						break;
-					const bool special2 = funct >= 0x3Cu;
-					out.fn = Op_Cop2Macro;
-					out.rs = special2;
-					out.rd = static_cast<u8>(special2 ? ((code & 3u) | ((code >> 4) & 0x7Cu)) : funct);
 					out.imm = code;
 #ifdef PCSX2_RECOMPILER_TESTS
 					++s_tape_cop2_ops;
 #endif
+#if VU_NEON_INTERP
+					if (const EeTapeFn fmac = Cop2FmacFor<true>(code))
+					{
+						out.fn = fmac;
+						out.rd = sa;
+						out.rs = rd;
+						out.rt = rt;
+						return true;
+					}
+#endif
+					const bool special2 = funct >= 0x3Cu;
+					out.fn = Op_Cop2Macro;
+					out.rs = special2;
+					out.rd = static_cast<u8>(special2 ? ((code & 3u) | ((code >> 4) & 0x7Cu)) : funct);
 					return true;
 				}
 				case 0x19: out.fn = rt ? Op_DADDIU : Op_NOP; out.rd = rt; out.rs = rs; out.imm = sext16; return true;
@@ -2401,6 +2495,16 @@ namespace NoJITImprovements
 				case 0x2B: out.fn = Op_Store<u32, 3>; out.rs = rs; out.rt = rt; out.imm = sext16; return true;
 				case 0x31: out.fn = Op_LWC1; out.rd = rt; out.rs = rs; out.imm = sext16; return true;
 				case 0x33: out.fn = Op_NOP; return true; // PREF
+				case 0x36:
+				case 0x3E:
+					out.fn = opcode == 0x36 ? Op_LQC2 : Op_SQC2;
+					out.rt = rt;
+					out.rs = rs;
+					out.imm = sext16;
+#ifdef PCSX2_RECOMPILER_TESTS
+					++s_tape_cop2_transfer_ops;
+#endif
+					return true;
 				case 0x37: out.fn = rt ? Op_Load<u64, false, 7, true, false> : Op_Load<u64, false, 7, false, false>; out.rd = rt; out.rs = rs; out.imm = sext16; return true;
 				case 0x39: out.fn = Op_SWC1; out.rs = rs; out.rt = rt; out.imm = sext16; return true;
 				case 0x3F: out.fn = Op_Store<u64, 7>; out.rs = rs; out.rt = rt; out.imm = sext16; return true;
@@ -2529,6 +2633,7 @@ namespace NoJITImprovements
 		}
 
 		// Pre-decode a branch with a cached delay slot; returns true if specialized.
+		template <Exit kNext>
 		static bool DecodeBranchOp(EeTapeOp& out, u32 code, u32 branch_pc, u8 meta, u32& out_static_target)
 		{
 			out = {};
@@ -2549,13 +2654,13 @@ namespace NoJITImprovements
 					const u32 funct = code & 0x3Fu;
 					if (funct == 0x08 && !EmuConfig.Gamefixes.GoemonTlbHack)
 					{
-						out.fn = Op_JR;
+						out.fn = Op_JR<kNext>;
 						out.rs = rs;
 						return true;
 					}
 					if (funct == 0x09)
 					{
-						out.fn = rd ? Op_JALR<true> : Op_JALR<false>;
+						out.fn = rd ? Op_JALR<true, kNext> : Op_JALR<false, kNext>;
 						out.rd = rd;
 						out.rs = rs;
 						return true;
@@ -2568,34 +2673,45 @@ namespace NoJITImprovements
 					out.imm = rel_target;
 					switch (rt)
 					{
-						case 0x00: out.fn = Op_BLTZ; out_static_target = rel_target; return true;
-						case 0x01: out.fn = Op_BGEZ; out_static_target = rel_target; return true;
-						case 0x02: out.fn = Op_BLTZL; out_static_target = rel_target; return true;
-						case 0x03: out.fn = Op_BGEZL; out_static_target = rel_target; return true;
-						case 0x10: out.fn = Op_BLTZAL; out_static_target = rel_target; return true;
-						case 0x11: out.fn = Op_BGEZAL; out_static_target = rel_target; return true;
+						case 0x00: out.fn = Op_BLTZ<kNext>; out_static_target = rel_target; return true;
+						case 0x01: out.fn = Op_BGEZ<kNext>; out_static_target = rel_target; return true;
+						case 0x02: out.fn = Op_BLTZL<kNext>; out_static_target = rel_target; return true;
+						case 0x03: out.fn = Op_BGEZL<kNext>; out_static_target = rel_target; return true;
+						case 0x10: out.fn = Op_BLTZAL<kNext>; out_static_target = rel_target; return true;
+						case 0x11: out.fn = Op_BGEZAL<kNext>; out_static_target = rel_target; return true;
 						default: break;
 					}
 					break;
 				}
-				case 0x02: out.fn = Op_J; out.imm = jump_target; out_static_target = jump_target; return true;
+				case 0x02: out.fn = Op_J<kNext>; out.imm = jump_target; out_static_target = jump_target; return true;
 				case 0x03:
 					if (!EmuConfig.Gamefixes.GoemonTlbHack || jump_target != 0x3563b8u)
 					{
-						out.fn = Op_JAL;
+						out.fn = Op_JAL<kNext>;
 						out.imm = jump_target;
 						out_static_target = jump_target;
 						return true;
 					}
 					break;
-				case 0x04: out.fn = Op_BEQ; out.rs = rs; out.rt = rt; out.imm = rel_target; out_static_target = rel_target; return true;
-				case 0x05: out.fn = Op_BNE; out.rs = rs; out.rt = rt; out.imm = rel_target; out_static_target = rel_target; return true;
-				case 0x06: out.fn = Op_BLEZ; out.rs = rs; out.imm = rel_target; out_static_target = rel_target; return true;
-				case 0x07: out.fn = Op_BGTZ; out.rs = rs; out.imm = rel_target; out_static_target = rel_target; return true;
-				case 0x14: out.fn = Op_BEQL; out.rs = rs; out.rt = rt; out.imm = rel_target; out_static_target = rel_target; return true;
-				case 0x15: out.fn = Op_BNEL; out.rs = rs; out.rt = rt; out.imm = rel_target; out_static_target = rel_target; return true;
-				case 0x16: out.fn = Op_BLEZL; out.rs = rs; out.imm = rel_target; out_static_target = rel_target; return true;
-				case 0x17: out.fn = Op_BGTZL; out.rs = rs; out.imm = rel_target; out_static_target = rel_target; return true;
+				case 0x04: out.fn = Op_BEQ<kNext>; out.rs = rs; out.rt = rt; out.imm = rel_target; out_static_target = rel_target; return true;
+				case 0x05: out.fn = Op_BNE<kNext>; out.rs = rs; out.rt = rt; out.imm = rel_target; out_static_target = rel_target; return true;
+				case 0x06: out.fn = Op_BLEZ<kNext>; out.rs = rs; out.imm = rel_target; out_static_target = rel_target; return true;
+				case 0x07: out.fn = Op_BGTZ<kNext>; out.rs = rs; out.imm = rel_target; out_static_target = rel_target; return true;
+				case 0x11:
+				{
+					static constexpr EeTapeFn fns[4] = {Op_BC1<false, false, kNext>, Op_BC1<true, false, kNext>,
+						Op_BC1<false, true, kNext>, Op_BC1<true, true, kNext>};
+					if (rs != 0x08 || rt > 0x03)
+						break;
+					out.fn = fns[rt];
+					out.imm = rel_target;
+					out_static_target = rel_target;
+					return true;
+				}
+				case 0x14: out.fn = Op_BEQL<kNext>; out.rs = rs; out.rt = rt; out.imm = rel_target; out_static_target = rel_target; return true;
+				case 0x15: out.fn = Op_BNEL<kNext>; out.rs = rs; out.rt = rt; out.imm = rel_target; out_static_target = rel_target; return true;
+				case 0x16: out.fn = Op_BLEZL<kNext>; out.rs = rs; out.imm = rel_target; out_static_target = rel_target; return true;
+				case 0x17: out.fn = Op_BGTZL<kNext>; out.rs = rs; out.imm = rel_target; out_static_target = rel_target; return true;
 				default: break;
 			}
 
@@ -2606,6 +2722,56 @@ namespace NoJITImprovements
 		static __fi bool IsMtc0Config(u32 code)
 		{
 			return (code >> 26) == 0x10u && ((code >> 21) & 0x1Fu) == 0x04u && ((code >> 11) & 0x1Fu) == 16u;
+		}
+
+		static bool IsCountdown(const u32* words, u32 branch)
+		{
+			const u32 r = (words[branch] >> 21) & 0x1Fu;
+			if ((words[branch] & 0xFC1F0000u) != 0x14000000u || r == 0)
+				return false;
+			const u32 step = 0x2400FFFFu | (r << 21) | (r << 16);
+			u32 steps = 0;
+			for (u32 w = 0; w <= branch + 1u; ++w)
+			{
+				if (words[w] == step)
+					++steps;
+				else if (words[w] != 0 && w != branch)
+					return false;
+			}
+			return steps == 1;
+		}
+
+#if VU_NEON_INTERP
+		// Whether another FMAC writes the flags of words[i] over before anything can read them or stop the tape.
+		static bool Cop2FmacFlagsDead(const u32* words, u32 i, u32 body_end)
+		{
+			while (++i < body_end)
+			{
+				const u32 w = words[i];
+				const u32 opcode = w >> 26;
+				if ((w >> 25) == 0x25u)
+				{
+					if (Cop2FmacFor<true>(w))
+						return true;
+					// MAX, MINI, ITOF, FTOI, ABS, MOVE and MR32 leave the flags alone.
+					const u32 funct = w & 0x3Fu;
+					const u32 slot = Cop2Special2Slot(w);
+					if (funct >= 0x3Cu ? ((slot < 0x10u || slot > 0x17u) && slot != 0x1Du && slot != 0x30u && slot != 0x31u) :
+										 ((funct < 0x10u || funct > 0x17u) && funct != 0x2Bu && funct != 0x2Fu))
+						return false;
+					continue;
+				}
+				u32 writes = 0;
+				if ((opcode != 0 && (opcode < 0x09u || opcode > 0x0Fu) && opcode != 0x19u) || !IsSpinPureOp(w, writes))
+					return false;
+			}
+			return false;
+		}
+#endif
+
+		static u32 ChainPc(u32 pc, u8 flags)
+		{
+			return (flags & (BLOCK_FLAG_ENDS_ISSUE_PATH | BLOCK_FLAG_NO_CHAIN_IN)) == BLOCK_FLAG_ENDS_ISSUE_PATH ? pc : ~0u;
 		}
 
 		static bool BuildBlock(EEBlockHeader& hdr, u32 pc)
@@ -2634,9 +2800,6 @@ namespace NoJITImprovements
 					hdr.cache_gen = 0;
 				return false;
 			}
-
-			if (s_pool_cursor + kMaxBlockPoolSlots > POOL_CAPACITY) [[unlikely]]
-				ResetEEBlockCache();
 
 			const u32 pool_offset = s_pool_cursor;
 			u32* const dst_code = &g_ee_pool_code[pool_offset];
@@ -2702,6 +2865,10 @@ namespace NoJITImprovements
 					continue;
 				}
 				const bool specialized = DecodeBodyOp(op, dst_code[i], static_cast<u8>(i));
+#if VU_NEON_INTERP
+				if (Cop2FmacFor<true>(dst_code[i]) && Cop2FmacFlagsDead(dst_code, i, body_end))
+					op.fn = Cop2FmacFor<false>(dst_code[i]);
+#endif
 				if (op.fn == Op_NOP)
 				{
 #ifdef PCSX2_RECOMPILER_TESTS
@@ -2755,7 +2922,7 @@ namespace NoJITImprovements
 						flags |= BLOCK_FLAG_HAS_CACHED_DELAY;
 						has_cached_delay = 1u;
 
-						const bool br_spec = DecodeBranchOp(
+						const bool br_spec = DecodeBranchOp<Exit::OnTape>(
 							dst_tape[tape_len++], dst_code[count - 1u], branch_pc,
 							static_cast<u8>(count - 1u), taken_pc);
 						EeTapeOp delay_op{};
@@ -2783,7 +2950,7 @@ namespace NoJITImprovements
 #else
 						(void)br_spec;
 #endif
-						dst_tape[tape_len++] = EeTapeOp{Op_Term_BranchExit<false>};
+						dst_tape[tape_len++] = EeTapeOp{Op_Term_BranchExit<Exit::Plain>};
 
 						const u32 with_delay =
 							total_cycles + R5900::Issue::Step(sim, delay_pc, delay_code);
@@ -2805,6 +2972,7 @@ namespace NoJITImprovements
 			else
 			{
 				dst_tape[tape_len++] = EeTapeOp{Op_Term_EndNone};
+				not_taken_total = static_cast<u16>(total_cycles + R5900::Issue::EndCost(sim, R5900::Issue::Exit::None));
 				if (last_ends_path || (hit_page_edge && !last_is_mtc0_config))
 					flags |= BLOCK_FLAG_ENDS_ISSUE_PATH;
 			}
@@ -2828,25 +2996,36 @@ namespace NoJITImprovements
 				pure = IsSpinPureOp(dst_code[w], gpr_writes);
 			if (pure)
 				flags |= BLOCK_FLAG_PURE;
-			for (u32 t = 0; pure && taken_pc <= pc && t < tape_len; ++t)
+			if (pure && has_cached_delay != 0 && taken_pc == pc && IsCountdown(dst_code, count - 1u))
+				flags |= BLOCK_FLAG_COUNTDOWN;
+			if (has_cached_delay != 0)
 			{
-				if (dst_tape[t].fn == Op_Term_BranchExit<false>)
-					dst_tape[t].fn = Op_Term_BranchExit<true>;
+				const bool spin = pure && taken_pc <= pc;
+				const bool wait = (flags & BLOCK_FLAG_MAY_WAITLOOP) != 0;
+				dst_tape[tape_len - 1u].fn = spin ? Op_Term_BranchExit<Exit::Spin> :
+											 wait ? Op_Term_BranchExit<Exit::WaitLoop> :
+													Op_Term_BranchExit<Exit::Plain>;
+				// With its delay slot elided the branch leaves the block itself. MissSpin needs a spin's exit on the tape.
+				EeTapeOp& last = dst_tape[tape_len - 2u];
+				if (!spin && last.meta == count - 1u)
+				{
+					(wait ? DecodeBranchOp<Exit::WaitLoop> : DecodeBranchOp<Exit::Plain>)(
+						last, dst_code[count - 1u], fallthrough_pc - 8u, last.meta, taken_pc);
+				}
 			}
 
 			hdr.start_pc = pc;
+			hdr.chain_pc = ChainPc(pc, flags);
 			hdr.phys_page = phys_page;
 			hdr.pool_offset = pool_offset;
-			hdr.body_cycles = static_cast<u16>(total_cycles);
-			hdr.end_none_total =
-				static_cast<u16>(total_cycles + R5900::Issue::EndCost(sim, R5900::Issue::Exit::None));
 			hdr.taken_total = taken_total;
 			hdr.not_taken_total = not_taken_total;
 			hdr.instruction_count = static_cast<u8>(count);
 			hdr.flags = flags;
 			hdr.spin_misses = 0;
-			hdr.taken_link = nullptr;
-			hdr.fallthrough_link = nullptr;
+			// A link is never null: one not made yet leads back here, which is right for a block that loops on itself.
+			hdr.taken_link = &hdr;
+			hdr.fallthrough_link = &hdr;
 			hdr.taken_pc = taken_pc;
 			hdr.fallthrough_pc = fallthrough_pc;
 			hdr.gpr_writes = gpr_writes & ~1u;
@@ -2921,24 +3100,37 @@ namespace NoJITImprovements
 		if (!IsCacheEnabled())
 			return nullptr;
 
-		EEBlockHeader& hdr = s_ee_blocks[GetCacheIndex(pc)];
-		if (hdr.cache_gen == s_cache_gen && hdr.start_pc == pc &&
-			(hdr.phys_page == kRomPageSentinel || hdr.page_gen == s_page_gen[hdr.phys_page] || RevalidateBlock(hdr, pc))) [[likely]]
+		EEBlockHeader* hdr = FindBlock(pc);
+		if (hdr && hdr->cache_gen == s_cache_gen &&
+			(hdr->phys_page == kRomPageSentinel || hdr->page_gen == s_page_gen[hdr->phys_page] || RevalidateBlock(*hdr, pc))) [[likely]]
 		{
-			return &hdr;
+			return hdr;
+		}
+
+		if (s_pool_cursor + kMaxBlockPoolSlots > POOL_CAPACITY || s_header_cursor == BLOCK_CACHE_SIZE) [[unlikely]]
+		{
+			ResetEEBlockCache();
+			hdr = nullptr;
+		}
+		if (!hdr)
+		{
+			u32& first = s_block_index[GetCacheIndex(pc)];
+			hdr = &s_ee_blocks[s_header_cursor];
+			*hdr = {.start_pc = pc, .hash_next = first};
+			first = s_header_cursor++;
 		}
 
 #ifdef PCSX2_RECOMPILER_TESTS
 		const u64 classifies = R5900::Issue::ClassifyCountForTest();
 #endif
-		if (!BuildBlock(hdr, pc))
+		if (!BuildBlock(*hdr, pc))
 			return nullptr;
 #ifdef PCSX2_RECOMPILER_TESTS
 		s_build_classifies += R5900::Issue::ClassifyCountForTest() - classifies;
-		s_built_words += hdr.instruction_count + ((hdr.flags & BLOCK_FLAG_HAS_CACHED_DELAY) ? 1u : 0u);
+		s_built_words += hdr->instruction_count + ((hdr->flags & BLOCK_FLAG_HAS_CACHED_DELAY) ? 1u : 0u);
 #endif
 
-		return &hdr;
+		return hdr;
 	}
 
 	u32 ExecuteEEBlockTape(
@@ -2949,23 +3141,22 @@ namespace NoJITImprovements
 	)
 	{
 		EeExecCtx ctx{};
-		ctx.curBlock = &block;
 		ctx.eeMemBase = reinterpret_cast<uptr>(eeMem);
 		ctx.codePageBits = g_ee_code_page_bits;
 		ctx.cpuBlockCycles = cpu_block_cycles;
-		ctx.blockTable = s_ee_blocks.data();
 		ctx.pageGen = s_page_gen.data();
 		ctx.lastBranchToPtr = last_branch_to;
 		// Built blocks have generation 1 or more and unbuilt ones never chain, so 0 turns chaining off.
 		ctx.cacheGen = chain ? s_cache_gen : 0u;
 		ctx.eighths = eighths;
 		ctx.lastBranchTo = *last_branch_to;
-		ctx.fastCycleScale =
-			(EECycleRate::GetEffective() == 0
+		// An address error in a taken branch's delay slot leaves cpuRegs.branch set. Only the slow exit clears it.
+		ctx.exitEighths =
+			(EECycleRate::GetEffective() == 0 && cpuRegs.branch == 0
 #ifdef PCSX2_RECOMPILER_TESTS
 			 && R5900::Issue::g_testExtraPer1024 == 0
 #endif
-			 ) ? 1u : 0u;
+			 ) ? eighths : 0u;
 		ctx.waitLoopEnabled = (Cpu == &intCpu && EmuConfig.Speedhacks.WaitLoop) ? 1u : 0u;
 #ifdef PCSX2_RECOMPILER_TESTS
 		ctx.parkPc = park_pc;
@@ -2977,10 +3168,13 @@ namespace NoJITImprovements
 		GPR_reg* const gpr = cpuRegs.GPR.r;
 		const vtlb_private::VTLBVirtual* const vmap = vtlb_private::vtlbdata.vmap;
 #if EE_TAPE_DIRECT_THREADED
-		op->fn(op, gpr, vmap, &ctx);
+		op->fn(op, gpr, vmap, &ctx, &block, 0, *cpu_block_cycles);
 #else
+		EEBlockHeader* blk = &block;
+		u64 br = 0;
+		u32 rem = *cpu_block_cycles;
 		while (op)
-			op = op->fn(op, gpr, vmap, &ctx);
+			op = op->fn(op, gpr, vmap, &ctx, blk, br, rem);
 #endif
 		*last_branch_to = ctx.lastBranchTo;
 #ifdef PCSX2_RECOMPILER_TESTS
@@ -2998,6 +3192,8 @@ namespace NoJITImprovements
 			s_cache_gen = 1;
 		}
 		s_pool_cursor = 0;
+		s_header_cursor = 1;
+		s_block_index.fill(0);
 		std::memset(g_ee_code_page_bits, 0, sizeof(g_ee_code_page_bits));
 		g_active_block_invalidated = true;
 #ifdef PCSX2_RECOMPILER_TESTS
@@ -3006,6 +3202,7 @@ namespace NoJITImprovements
 		s_tape_fused_ops = 0;
 		s_tape_mmi_ops = 0;
 		s_tape_cop2_ops = 0;
+		s_tape_cop2_transfer_ops = 0;
 		s_tape_run_ops = 0;
 		s_tape_fpu_ops = 0;
 #endif
@@ -3015,16 +3212,20 @@ namespace NoJITImprovements
 	{
 		for (const u32 pc : s_chain_barriers)
 		{
-			EEBlockHeader& hdr = s_ee_blocks[GetCacheIndex(pc)];
-			if (hdr.start_pc == pc)
-				hdr.flags &= ~BLOCK_FLAG_NO_CHAIN_IN;
+			if (EEBlockHeader* const hdr = FindBlock(pc))
+			{
+				hdr->flags &= ~BLOCK_FLAG_NO_CHAIN_IN;
+				hdr->chain_pc = ChainPc(pc, hdr->flags);
+			}
 		}
 		s_chain_barriers = pcs;
 		for (const u32 pc : pcs)
 		{
-			EEBlockHeader& hdr = s_ee_blocks[GetCacheIndex(pc)];
-			if (hdr.start_pc == pc)
-				hdr.flags |= BLOCK_FLAG_NO_CHAIN_IN;
+			if (EEBlockHeader* const hdr = FindBlock(pc))
+			{
+				hdr->flags |= BLOCK_FLAG_NO_CHAIN_IN;
+				hdr->chain_pc = ChainPc(pc, hdr->flags);
+			}
 		}
 	}
 
@@ -3093,10 +3294,11 @@ namespace NoJITImprovements
 		for (u64 candidate_pc = candidate_start & ~static_cast<u64>(3);
 			 candidate_pc < clear_end; candidate_pc += sizeof(u32))
 		{
-			EEBlockHeader& hdr = s_ee_blocks[GetCacheIndex(static_cast<u32>(candidate_pc))];
-			if (hdr.cache_gen != s_cache_gen)
+			EEBlockHeader* const found = FindBlock(static_cast<u32>(candidate_pc));
+			if (!found || found->cache_gen != s_cache_gen)
 				continue;
 
+			EEBlockHeader& hdr = *found;
 			const u64 word_count =
 				static_cast<u64>(hdr.instruction_count) +
 				((hdr.flags & BLOCK_FLAG_HAS_CACHED_DELAY) ? 1u : 0u);
@@ -3145,6 +3347,11 @@ namespace NoJITImprovements
 	u64 GetTapeCop2MacroOpCountForTest()
 	{
 		return s_tape_cop2_ops;
+	}
+
+	u64 GetTapeCop2TransferOpCountForTest()
+	{
+		return s_tape_cop2_transfer_ops;
 	}
 
 	u64 GetTapeRunOpCountForTest()

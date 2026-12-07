@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #pragma once
-#include "common/FPControl.h"
 #include "common/Pcsx2Types.h"
 
 #include <atomic>
@@ -151,18 +150,11 @@ namespace EeFpuModel
 
 	EEFPU_MODEL_CALL bool MulOneUlpLow(u32 fs, u32 ft);
 
-	inline bool IsHostChopZero()
-	{
-		return FPControlRegister::GetCurrent().GetRoundMode() == FPRoundMode::ChopZero;
-	}
-
-	// The host's own singles under IsHostChopZero, inside the VU FMAC's bounds
-	// (VuNeonInterp.h). Nothing here raises O or U; callers clear both, and run
-	// the full model wherever AddSubOperand or Mul says no.
+	// The host's own singles, in whatever mode it rounds, inside the VU FMAC's bounds (VuNeonInterp.h). Nothing here
+	// raises O or U; callers clear both, and run the full model wherever AddSubOperand or Mul says no.
 	namespace Chop
 	{
-		// Zero or a field in [25, 253]: a sum stays below 2^128 and a nonzero one
-		// above 2^-125, so the host adder on masked operands is eeRoundToSingle().
+		// Zero or a field in [25, 253]: a nonzero sum stays in 2^-125 to 2^128, where the masked host add is eeRoundToSingle().
 		inline bool AddSubOperand(u32 w)
 		{
 			const u32 mag = w & 0x7FFFFFFFu;

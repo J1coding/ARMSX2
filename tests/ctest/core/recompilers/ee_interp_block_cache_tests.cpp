@@ -34,6 +34,7 @@
 #include <cstring>
 #include <functional>
 #include <memory>
+#include <random>
 #include <sstream>
 #include <vector>
 
@@ -75,6 +76,11 @@ s16 Off(u32 from, u32 to)
 constexpr u32 BC1FL(s16 off)
 {
 	return (0x11u << 26) | (0x08u << 21) | (0x02u << 16) | static_cast<u16>(off);
+}
+
+constexpr u32 BC1TL(s16 off)
+{
+	return (0x11u << 26) | (0x08u << 21) | (0x03u << 16) | static_cast<u16>(off);
 }
 
 constexpr u32 PREF(u32 hint, s16 off, u32 base)
@@ -193,9 +199,15 @@ void ResetAndSeedBase(u32 entry_pc)
 	eeFprSyncSlotFormat();
 }
 
+// At rate 0, because rates 2 and 3 keep up to 24 of the counter back and would hand it to the next pass.
 void DrainBlockCycles()
 {
+	const s8 rate = EmuConfig.Speedhacks.EECycleRate;
+	EmuConfig.Speedhacks.EECycleRate = 0;
+	EECycleRate::SyncToConfigured();
 	intUpdateCPUCycles();
+	EmuConfig.Speedhacks.EECycleRate = rate;
+	EECycleRate::SyncToConfigured();
 }
 
 void AssertSnapshotsEqual(const char* label, const EeSnapshot& got, const EeSnapshot& want)
@@ -1550,7 +1562,7 @@ TEST(EeInterpBlockCache, TapeAllBranchVariantsLinkAndDelaySlotExact)
 	const u64 words_before = NoJITImprovements::GetBuiltWordCountForTest();
 	const u64 classifies_before = NoJITImprovements::GetBuildClassifyCountForTest();
 
-	// Part A: All 12 conditional branches (taken + not-taken, 64-bit SD[0]) + generic BC1T/BC1FL.
+	// Part A: All 12 conditional branches (taken + not-taken, 64-bit SD[0]) + BC1T/BC1FL.
 	{
 		std::vector<u32> prog;
 		auto push_taken = [&](u32 br, u32 delay = ADDIU(reg::t6, reg::t6, 1)) {
@@ -1602,7 +1614,7 @@ TEST(EeInterpBlockCache, TapeAllBranchVariantsLinkAndDelaySlotExact)
 		push_taken(BGEZL(reg::s3, 2));
 		push_likely_nt(BGEZL(reg::s2, 2));
 
-		// Generic FPU branches (BC1T + BC1FL) with cached delay slots.
+		// FPU branches with cached delay slots.
 		push_nt(BC1T(2));
 		push_taken(BC1FL(2));
 		prog.push_back(C_EQ_S(0, 0));
@@ -2666,11 +2678,11 @@ TEST(EeInterpBlockCache, TapeLi32NopElisionAndMtc1Mfc0Exact)
 	EXPECT_GT(NoJITImprovements::GetTapeFusedOpCountForTest(), 0u);
 }
 
-TEST(EeInterpBlockCache, TapeDirectMappedCollisionAndWaitLoopExact)
+TEST(EeInterpBlockCache, TapeSharedHashLinksAndWaitLoopExact)
 {
 	const ScopedInterpCacheEnv env;
 
-	// Part A: Direct-mapped taken_link collision (0x10100 vs 0x110110 share GetCacheIndex).
+	// Part A: taken_link between blocks whose pcs share GetCacheIndex (0x10100 and 0x110110).
 	{
 		constexpr u32 kBlockB = 0x10100u;
 		constexpr u32 kBlockC = kBlockB ^ 0x100010u; // identical ((pc >> 2) ^ (pc >> 18)) & 0xFFFF
@@ -2697,7 +2709,7 @@ TEST(EeInterpBlockCache, TapeDirectMappedCollisionAndWaitLoopExact)
 			NOP,                                   // 6: 0x10118
 		};
 		const std::vector<u32> block_c = {
-			ADDIU(reg::s1, reg::s1, 10),           // 0: 0x20100 (evicts 0x10100 in s_ee_blocks)
+			ADDIU(reg::s1, reg::s1, 10),           // 0: 0x20100 (shares its hash with 0x10100)
 			J(kProgPc + 4u * 4u),                  // 1: 0x20104
 			NOP,                                   // 2: 0x20108
 		};
@@ -2714,7 +2726,7 @@ TEST(EeInterpBlockCache, TapeDirectMappedCollisionAndWaitLoopExact)
 		EXPECT_EQ(res.cached_warm.regs.GPR.n.s1.UL[0], 10u);
 	}
 
-	// Part B: Direct-mapped fallthrough_link collision across normal not-taken,
+	// Part B: the same for fallthrough_link, across normal not-taken,
 	// likely not-taken, and page-edge Op_Term_EndNone (pc ^ 0x100010 shares GetCacheIndex).
 	{
 		constexpr u32 kEntry = 0x10FD0u;
@@ -2804,6 +2816,52 @@ TEST(EeInterpBlockCache, TapeDirectMappedCollisionAndWaitLoopExact)
 		EXPECT_EQ(res.cached_cold.regs.GPR.n.s0.UL[0], 51u);
 		EXPECT_GE(NoJITImprovements::GetTapeChainCountForTest(), 15u);
 	}
+}
+
+// Two blocks whose pcs hash alike each keep their header, and a run that meets the end of the headers starts over.
+TEST(EeInterpBlockCache, BlockHeadersNeverEvictEachOtherAndRunOutCleanly)
+{
+	const ScopedInterpCacheEnv env;
+	constexpr u32 kBlockB = 0x10100u;
+	constexpr u32 kBlockC = kBlockB ^ 0x100010u;
+	const std::vector<u32> prog = {
+		ADDIU(reg::t0, reg::zero, 100),      // 0
+		J(kBlockB),                          // 1: lap head
+		NOP,                                 // 2
+		ADDIU(reg::t0, reg::t0, -1),         // 3: back from C
+		BNE(reg::t0, reg::zero, Off(4, 1)),  // 4
+		NOP,                                 // 5
+		MFC0(reg::t7, kCp0Count),            // 6
+		JR(reg::ra),                         // 7
+		NOP,                                 // 8
+	};
+	const auto load = [&]() {
+		LoadWords(kBlockB, {ADDIU(reg::s0, reg::s0, 1), J(kBlockC), NOP});
+		LoadWords(kBlockC, {ADDIU(reg::s1, reg::s1, 1), J(kProgPc + 4u * 3u), NOP});
+	};
+	u64 builds = NoJITImprovements::GetBlockBuildCountForTest();
+	RunAndCompare(kProgPc, prog, {}, load);
+	EXPECT_LT(NoJITImprovements::GetBlockBuildCountForTest() - builds, 20u) << "B and C rebuild each other";
+
+	// Small blocks take all headers but a few, so the program's own do not fit any more.
+	constexpr u32 kSmall = 0x00400000u;
+	constexpr u32 kSmallBlocks = NoJITImprovements::BLOCK_CACHE_SIZE - 4u;
+	u8* const ram = &eeMem->Main[kSmall];
+	const std::vector<u8> saved(ram, ram + 8u * kSmallBlocks);
+	for (u32 i = 0; i < kSmallBlocks; ++i)
+		memWrite32(kSmall + 8u * i, JR(reg::ra));
+	for (u32 i = 0; i < kSmallBlocks; ++i)
+		memWrite32(kSmall + 8u * i + 4u, NOP);
+	builds = NoJITImprovements::GetBlockBuildCountForTest();
+	const RunResult res = RunAndCompare(kProgPc, prog, {}, [&]() {
+		load();
+		for (u32 i = 0; i < kSmallBlocks; ++i)
+			ASSERT_NE(NoJITImprovements::LookupOrBuildEEBlock(kSmall + 8u * i), nullptr);
+	});
+	EXPECT_GT(NoJITImprovements::GetBlockBuildCountForTest() - builds, 3u * kSmallBlocks);
+	EXPECT_EQ(res.cached_warm.regs.GPR.n.s1.UL[0], 100u);
+	std::memcpy(ram, saved.data(), saved.size());
+	intCpu.Reset();
 }
 
 TEST(EeInterpBlockCache, TapeMmiNeonPackedAndEdgeCasesExact)
@@ -3157,6 +3215,59 @@ TEST(EeInterpBlockCache, TapeMmiNeonPackedAndEdgeCasesExact)
 	EXPECT_GT(NoJITImprovements::GetTapeMmiOpCountForTest(), 0u);
 }
 
+// The fast ADD, SUB, MUL, MADD and MSUB round in whatever mode the host is in, as the full model does.
+TEST(EeInterpBlockCache, TapeCop1ArithmeticExactInEveryRoundMode)
+{
+	const ScopedInterpCacheEnv env;
+	std::mt19937 rng(0x6E0A11CE);
+	const auto operand = [&rng]() -> u32 {
+		static constexpr u32 edges[] = {0x00000000u, 0x00000001u, 0x00800000u, 0x00800003u, 0x0C7FFFFFu, 0x0C800000u, 0x0C800001u,
+			0x33800000u, 0x33800001u, 0x3F800000u, 0x3F800001u, 0x3F8002AAu, 0x3FC00555u, 0x73800000u, 0x7EFFFFFFu, 0x7F7FFFFFu,
+			0x7FFFFFFFu};
+		const u32 sign = rng() & 0x80000000u;
+		switch (rng() % 4u)
+		{
+			case 0: return sign | edges[rng() % std::size(edges)];
+			case 1: return sign | rng() >> 1;
+			// Few set bits give exact and nearly exact products.
+			case 2: return sign | (0x3F000000u + ((rng() & 3u) << 23)) | (1u << (rng() % 23u)) | (rng() % 8u);
+			default: return sign | (0x3C000000u + (rng() & 0x07FFFFFFu));
+		}
+	};
+	for (const FPRoundMode mode :
+		{FPRoundMode::Nearest, FPRoundMode::NegativeInfinity, FPRoundMode::PositiveInfinity, FPRoundMode::ChopZero})
+	{
+		FPControlRegister fpcr = EmuConfig.Cpu.FPUFPCR;
+		fpcr.SetRoundMode(mode);
+		const FPControlRegisterBackup fpcr_guard(fpcr);
+		for (u32 round = 0; round < 300 && !::testing::Test::HasFailure(); ++round)
+		{
+			SCOPED_TRACE("mode " + std::to_string(static_cast<int>(mode)) + ", round " + std::to_string(round));
+			std::vector<u32> prog = {LUI(reg::a0, kScratch >> 16)};
+			s16 slot = 0;
+			for (u32 n = 0; n < 40; ++n)
+			{
+				const u32 fs = rng() % 24u;
+				const u32 ft = rng() % 24u;
+				const u32 ops[] = {ADD_S(24, fs, ft), SUB_S(24, fs, ft), MUL_S(24, fs, ft), MADD_S(24, fs, ft), MSUB_S(24, fs, ft),
+					ADDA_S(fs, ft), SUBA_S(fs, ft), MULA_S(fs, ft), MADDA_S(fs, ft), MSUBA_S(fs, ft)};
+				prog.insert(prog.end(), {ops[rng() % std::size(ops)], CFC1(reg::v0, 31), SW(reg::v0, slot, reg::a0),
+					SWC1(24, static_cast<s16>(slot + 4), reg::a0)});
+				slot += 8;
+			}
+			prog.insert(prog.end(), {MADD_S(24, 24, 24), SWC1(24, slot, reg::a0), JR(reg::ra), NOP});
+			RunAndCompare(
+				kProgPc, prog,
+				[&]() {
+					for (u32 f = 0; f < 25; ++f)
+						fpuRegs.fpr[f].SetWord(operand());
+					fpuRegs.ACC.SetWord(operand());
+				},
+				{}, {{kScratch, std::vector<u8>(static_cast<size_t>(slot) + 4)}});
+		}
+	}
+}
+
 // Macro ops leave through SQC2 and CFC2, so the EE diff sees every lane and
 // flag. The second program leaves VU0 running, so its VADD has to drain it.
 TEST(EeInterpBlockCache, TapeCop2MacroOpsExact)
@@ -3175,6 +3286,7 @@ TEST(EeInterpBlockCache, TapeCop2MacroOpsExact)
 	set_vf(2, 4.0f, 0.25f, -8.0f, 2.0f);
 	set_vf(3, -1.0f, 3.0f, 0.5f, -6.0f);
 	vuRegs[0].VI[REG_R].UL = 0x3F812345u;
+	vuRegs[0].VI[REG_I].UL = 0xBF800000u;
 	vuRegs[0].VI[REG_VPU_STAT].UL = 0;
 	const auto vu0_pre = std::make_unique<VURegs>(vuRegs[0]);
 	auto restore_vu0 = [&vu0_pre]() { vuRegs[0] = *vu0_pre; };
@@ -3215,12 +3327,27 @@ TEST(EeInterpBlockCache, TapeCop2MacroOpsExact)
 		CFC2(reg::t3, 2),
 		CFC2(reg::t4, REG_Q),
 		CFC2(reg::t5, REG_R),
+		LQC2(14, reg::a0, 0x10),
+		LQC2(15, reg::a0, 0x24), // LQC2 keeps the low address bits
+		LQC2(0, reg::a0, 0x30),
+		QMFC2(reg::s0, 14),
+		QMFC2(reg::s1, 15),
+		QMFC2(reg::zero, 1),
+		QMTC2(reg::s0, 16),
+		QMTC2(reg::t0, 0),
+		CTC2(reg::s1, 3), // a VI register takes the low half only
+		CTC2(reg::t5, 0),
+		CFC2(reg::s2, 3),
+		CFC2(reg::s3, REG_I), // negative, so it sign-extends
+		SQC2(15, reg::a0, 0xA4),
+		SQC2(16, reg::a0, 0xB0),
 		MFC0(reg::t9, kCp0Count),
 		JR(reg::ra),
 		NOP,
 	};
 	const RunResult res = RunAndCompare(kProgPc, prog, {}, restore_vu0, mem_win);
 	EXPECT_EQ(res.oracle.regs.GPR.n.t3.UL[0], 10u);
+	EXPECT_GE(NoJITImprovements::GetTapeCop2TransferOpCountForTest(), 30u) << "COP2 transfers left the tape";
 
 	// A 200-pass loop: the VU0 interpreter runs whole blocks, so it must branch
 	// to still be running when the EE reaches the VADD. The NOPs keep the
@@ -3245,23 +3372,136 @@ TEST(EeInterpBlockCache, TapeCop2MacroOpsExact)
 	}
 	CpuIntVU0.Clear(0, static_cast<u32>(micro.size() * 8));
 
-	const std::vector<u32> kick_prog = {
+	std::vector<u32> kick_prog = {
 		LUI(reg::a0, kScratch >> 16),            // 0
 		VCALLMS(0),                              // 1
 		CFC2(reg::t6, REG_VPU_STAT),             // 2
-		BEQ(reg::zero, reg::zero, Off(3, 6)),    // 3: the VADD starts a new issue path, so it runs on the tape
+		BEQ(reg::zero, reg::zero, Off(3, 6)),    // 3: the target starts a new issue path, so it runs on the tape
 		NOP,                                     // 4
 		ADDIU(reg::s7, reg::zero, 0x77),         // 5: skipped
-		VADD_C2(0xF, 14, 9, 9),                  // 6
-		SQC2(14, reg::a0, 0xA0),                 // 7
-		JR(reg::ra),                             // 8
-		NOP,                                     // 9
 	};
+	// The adds take the EE well past VU0, so the CFC2 of the loop count reads it only after a sync.
+	kick_prog.insert(kick_prog.end(), 24, ADDIU(reg::t8, reg::t8, 1));
+	kick_prog.insert(kick_prog.end(), {
+		CFC2(reg::t7, 1),
+		VADD_C2(0xF, 14, 9, 9),
+		SQC2(14, reg::a0, 0xA0),
+		JR(reg::ra),
+		NOP,
+	});
 	const RunResult kick = RunAndCompare(kProgPc, kick_prog, {}, restore_vu0, mem_win);
 	EXPECT_EQ(kick.oracle.regs.GPR.n.t6.UL[0] & 1u, 1u) << "VU0 finished before the macro op";
 
 	vuRegs[0] = *vu0_saved;
 	EXPECT_GT(NoJITImprovements::GetTapeCop2MacroOpCountForTest(), 0u);
+}
+
+// Random runs of COP2 multiplies, adds and multiply-adds with other ops, flag reads, flag writes and a
+// store into the code between them: all of VU0 must end as the step interpreter leaves it, and so must every flag read.
+TEST(EeInterpBlockCache, TapeCop2FmacChainsKeepEveryFlag)
+{
+	const ScopedInterpCacheEnv env;
+	const auto vu0_saved = std::make_unique<VURegs>(vuRegs[0]);
+	std::mt19937 rng(0x6C0F2AC5);
+	const auto below = [&rng](u32 n) { return static_cast<u32>(rng() % n); };
+	const auto operand = [&]() -> u32 {
+		static constexpr u32 edges[] = {0x00000000u, 0x00000001u, 0x007FFFFFu, 0x00800000u, 0x00800001u, 0x0C000000u, 0x1F800000u,
+			0x3F800000u, 0x3F7FFFFFu, 0x3F8002AAu, 0x5F800000u, 0x7EFFFFFFu, 0x7F000000u, 0x7F7FFFFFu, 0x7F800000u, 0x7FFFFFFFu};
+		const u32 sign = below(2) << 31;
+		switch (below(4))
+		{
+			case 0: return sign | edges[below(std::size(edges))];
+			case 1: return sign | rng() >> 1;
+			default: return sign | (0x3C000000u + (rng() & 0x07FFFFFFu)); // near enough to each other to cancel
+		}
+	};
+	// ADD, SUB, MADD, MSUB and MUL with a lane of ft or all of it. MAXx, MINIx, MAX and MINI leave the flags alone.
+	static constexpr u32 fmacs[] = {0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F,
+		0x18, 0x19, 0x1A, 0x1B, 0x28, 0x29, 0x2A, 0x2C, 0x2D};
+	static constexpr u32 quiet[] = {0x10, 0x15, 0x2B, 0x2F};
+	const auto vf = [&below]() { return below(8); };
+	const auto mask = [&below]() { return below(2) ? 0xFu : below(16); };
+
+	const auto seeded = std::make_unique<VURegs>();
+	std::unique_ptr<VURegs> start[4];
+	for (const bool chop : {true, false})
+	{
+		const FPControlRegisterBackup fpcr(chop ? EmuConfig.Cpu.FPUFPCR : FPControlRegister::GetDefault());
+		for (u32 round = 0; round < 400; ++round)
+		{
+			std::vector<u32> prog = {LUI(reg::a0, kScratch >> 16), LUI(reg::a3, kProgPc >> 16), ORI(reg::a3, reg::a3, kProgPc & 0xFFFFu)};
+			s16 slot = 0;
+			for (u32 n = 0; n < 60; ++n)
+			{
+				switch (below(16))
+				{
+					case 0:
+					case 1:
+						prog.push_back(CFC2(reg::t0, REG_STATUS_FLAG + below(3)));
+						prog.push_back(SW(reg::t0, slot, reg::a0));
+						slot += 4;
+						break;
+					case 2: prog.push_back(CTC2(reg::zero, REG_STATUS_FLAG)); break;
+					case 3: prog.push_back(VCLIP_C2(vf(), vf())); break;
+					case 4: prog.push_back(VDIV_C2(below(4), below(4), vf(), vf())); break;
+					case 5: prog.push_back(COP2_FMAC(mask(), 1 + below(7), vf(), vf(), quiet[below(std::size(quiet))])); break;
+					case 6: prog.push_back(VFTOI4_C2(mask(), 1 + below(7), vf())); break;
+					case 7: prog.push_back(ADDU(reg::t1, reg::t1, reg::a0)); break;
+					case 8: prog.push_back(SQC2(vf(), reg::a0, 0x200)); break;
+					case 9:
+						prog.push_back(SW(reg::zero, static_cast<s16>(4 * (prog.size() + 2 + below(2))), reg::a3));
+						prog.insert(prog.end(), {NOP, NOP, NOP});
+						break;
+					case 10: prog.insert(prog.end(), {BEQ(reg::zero, reg::zero, 2), NOP, NOP}); break;
+					default:
+					{
+						const u32 op = fmacs[below(std::size(fmacs))];
+						if (below(2))
+							prog.push_back(COP2_FMAC(mask(), op >> 2, vf(), vf(), 0x3Cu | (op & 3u)));
+						else
+							prog.push_back(COP2_FMAC(mask(), vf(), vf(), vf(), op));
+						break;
+					}
+				}
+			}
+			prog.insert(prog.end(), {JR(reg::ra), NOP});
+
+			*seeded = *vu0_saved;
+			seeded->VI[REG_VPU_STAT].UL = 0;
+			for (u32 r = 1; r < 8; ++r)
+			{
+				for (u32& lane : seeded->VF[r].UL)
+					lane = operand();
+			}
+			for (u32& lane : seeded->ACC.UL)
+				lane = operand();
+
+			u32 pass = 0;
+			RunAndCompare(
+				kProgPc, prog, {},
+				[&]() {
+					start[pass++] = std::make_unique<VURegs>(vuRegs[0]);
+					vuRegs[0] = *seeded;
+					LoadWords(kProgPc, prog);
+				},
+				{{kScratch, std::vector<u8>(0x210)}});
+			start[pass] = std::make_unique<VURegs>(vuRegs[0]);
+			// Each pass starts by keeping what the one before it left.
+			const VURegs& want = *start[1];
+			for (const VURegs* got : {start[2].get(), start[3].get()})
+			{
+				EXPECT_EQ(std::memcmp(got->VF, want.VF, sizeof(want.VF)), 0) << "VF, round " << round;
+				EXPECT_EQ(std::memcmp(&got->ACC, &want.ACC, sizeof(want.ACC)), 0) << "ACC, round " << round;
+				EXPECT_EQ(std::memcmp(got->VI, want.VI, sizeof(want.VI)), 0) << "VI, round " << round;
+				EXPECT_EQ(got->macflag, want.macflag) << "round " << round;
+				EXPECT_EQ(got->statusflag, want.statusflag) << "round " << round;
+				EXPECT_EQ(got->clipflag, want.clipflag) << "round " << round;
+			}
+			if (::testing::Test::HasFailure())
+				break;
+		}
+	}
+	vuRegs[0] = *vu0_saved;
 }
 
 TEST(EeInterpBlockCache, TapeCop1FpuFastpathAndBoundaryExact)
@@ -3619,7 +3859,7 @@ constexpr u32 kSpinData = kScratch;
 
 // An event test that logs the whole EE state, and at fire_at writes the word that ends the spin. Until then it
 // comes back every `period` cycles, the first `short_calls` calls after `short_period`; `rearm_now` makes every
-// third call due again at once.
+// third call due again at once. `on_fire` runs last in the call that fires.
 struct SpinEventHook
 {
 	static inline std::vector<EeSnapshot>* log = nullptr;
@@ -3630,6 +3870,7 @@ struct SpinEventHook
 	static inline u32 short_calls = 0;
 	static inline u64 short_period = 0;
 	static inline u32 calls = 0;
+	static inline void (*on_fire)() = nullptr;
 
 	CpuEventTestFn saved = g_intEventTestShared;
 	SpinEventHook() { g_intEventTestShared = &Run; }
@@ -3638,7 +3879,8 @@ struct SpinEventHook
 	static void Run()
 	{
 		log->push_back(EeSnapshot::Capture({}));
-		if (!fired && cpuRegs.cycle >= fire_at)
+		const bool fires = !fired && cpuRegs.cycle >= fire_at;
+		if (fires)
 		{
 			memWrite32(kSpinData + 4, 1);
 			fired = true;
@@ -3651,6 +3893,8 @@ struct SpinEventHook
 		if (rearm_now && (calls % 3) == 0)
 			next = cpuRegs.cycle;
 		cpuRegs.nextEventCycle = next;
+		if (fires && on_fire)
+			on_fire();
 	}
 };
 
@@ -3899,6 +4143,131 @@ TEST(EeInterpBlockCache, SpinLoopFastForwardRefusesWhatCanEndTheLap)
 	}
 }
 
+namespace
+{
+// A delay loop on t0: addiu -1 in the body or in the delay slot, NOPs around it.
+std::vector<u32> CountdownProgram(bool step_in_slot, u32 nops)
+{
+	std::vector<u32> prog = {ADDIU(reg::s0, reg::zero, 1)};
+	// A branch first, so the loop head starts a block of its own.
+	prog.insert(prog.end(), {BEQ(reg::zero, reg::zero, 2), NOP, NOP});
+	const u32 head = static_cast<u32>(prog.size());
+	prog.insert(prog.end(), nops, NOP);
+	if (!step_in_slot)
+		prog.push_back(ADDIU(reg::t0, reg::t0, -1));
+	const u32 branch = static_cast<u32>(prog.size());
+	prog.push_back(BNE(reg::t0, reg::zero, Off(branch, head)));
+	prog.push_back(step_in_slot ? ADDIU(reg::t0, reg::t0, -1) : NOP);
+	prog.insert(prog.end(), {MFC0(reg::t7, kCp0Count), JR(reg::ra), NOP});
+	return prog;
+}
+
+u64 s_countdown_start = 0;
+void SeedCountdown()
+{
+	cpuRegs.GPR.n.t0.UD[0] = s_countdown_start;
+}
+} // namespace
+
+// A countdown may skip laps, but every event test must see the counter and the cycle of the loop run lap by lap,
+// wherever in a lap the event falls due, and whether it changes the counter or takes an interrupt.
+TEST(EeInterpBlockCache, CountdownLoopMatchesTheStepInterpreterAtEveryEvent)
+{
+	const ScopedInterpCacheEnv env;
+	const ScopedVectorHandler irq_guard(0x80000200u, {ADDIU(reg::s1, reg::s1, 1), ADDIU(reg::t0, reg::zero, 2), ERET});
+	const auto end_loop = []() { cpuRegs.GPR.n.t0.UD[0] = 1; };
+	const auto interrupt = []() { cpuException(0x400, cpuRegs.branch); };
+
+	for (const bool slot : {false, true})
+	{
+		for (const u32 nops : {0u, 3u})
+		{
+			const std::vector<u32> prog = CountdownProgram(slot, nops);
+			for (const u64 start : {u64{0}, u64{1}, u64{2}, u64{3}, u64{40}, u64{0x7FFFFFFF}, u64{0xFFFFFFFF80000000},
+					 ~u64{0}, u64{0x100000000}})
+			{
+				s_countdown_start = start;
+				for (u64 distance = 20; distance <= 52; ++distance)
+				{
+					SpinEventHook::on_fire = (distance & 1) ? +interrupt : +end_loop;
+					RunSpin("countdown", prog, distance, (distance % 3) ? u64{1} << 30 : u64{7}, (distance & 2) != 0, SeedCountdown);
+				}
+			}
+			s_countdown_start = ~u64{0};
+			SpinEventHook::on_fire = end_loop;
+			EXPECT_GT(RunSpin("long countdown", prog, 20011, u64{1} << 30, true, SeedCountdown).skips, 0u)
+				<< "slot " << slot << " nops " << nops;
+		}
+	}
+	SpinEventHook::on_fire = nullptr;
+}
+
+TEST(EeInterpBlockCache, CountdownLoopSkipsNothingElse)
+{
+	const ScopedInterpCacheEnv env;
+	s_countdown_start = 4000;
+	const std::vector<u32> base = CountdownProgram(false, 1); // the step is word 5, the branch word 6, the slot word 7
+	const auto no_skip = [](const char* label, const std::vector<u32>& prog) { ExpectNoSkip(label, prog, SeedCountdown); };
+
+	std::vector<u32> by_two = base;
+	by_two[5] = ADDIU(reg::t0, reg::t0, -2);
+	no_skip("a step of two", by_two);
+	std::vector<u32> twice = base;
+	twice[4] = twice[5];
+	no_skip("two steps a lap", twice);
+	std::vector<u32> to_register = base;
+	to_register[6] = BNE(reg::t0, reg::t1, Off(6, 4));
+	no_skip("a limit in a register", to_register);
+	std::vector<u32> other = base;
+	other[7] = ADDIU(reg::t2, reg::t2, 1);
+	no_skip("a second counter", other);
+	std::vector<u32> likely = base;
+	likely[6] = BNEL(reg::t0, reg::zero, Off(6, 4));
+	no_skip("a likely branch", likely);
+
+	for (const s8 rate : {static_cast<s8>(-1), static_cast<s8>(1)})
+	{
+		EmuConfig.Speedhacks.EECycleRate = rate;
+		EECycleRate::SyncToConfigured();
+		no_skip("another EE cycle rate", base);
+	}
+	EmuConfig.Speedhacks.EECycleRate = 0;
+	EECycleRate::SyncToConfigured();
+
+	const IopThreadMode saved = IopThread::s_mode;
+	IopThread::s_mode = IopThreadMode::Threaded;
+	no_skip("IOP thread mode Threaded", base);
+	IopThread::s_mode = saved;
+}
+
+// A BC1 branch tests for events when it is taken and not otherwise, likely or not, and a taken one chains.
+TEST(EeInterpBlockCache, Bc1BranchesChainAndTestEventsLikeTheStepInterpreter)
+{
+	const ScopedInterpCacheEnv env;
+	std::vector<u32> prog = {ADDIU(reg::s0, reg::zero, 50)};
+	const auto all_four = [&prog]() {
+		for (const u32 branch : {BC1F(2), BC1T(2), BC1FL(2), BC1TL(2)})
+			prog.insert(prog.end(), {branch, ADDIU(reg::t2, reg::t2, 1), ADDIU(reg::t3, reg::t3, 1)});
+	};
+	prog.push_back(C_EQ_S(0, 0)); // lap head: the condition is set
+	all_four();
+	prog.push_back(C_EQ_S(0, 1)); // clear
+	all_four();
+	prog.push_back(ADDIU(reg::s0, reg::s0, -1));
+	prog.push_back(BNE(reg::s0, reg::zero, Off(static_cast<u32>(prog.size()), 1)));
+	prog.insert(prog.end(), {NOP, JR(reg::ra), NOP});
+	const auto seed = []() { fpuRegs.fpr[0].SetWord(0x3F800000u); };
+
+	// Every third event test leaves the next one due at once, so a test at a branch not taken would show.
+	SpinEventHook::rearm_now = true;
+	const SpinRun run = RunSpin("bc1 events", prog, u64{1} << 20, 1, true, seed);
+	SpinEventHook::rearm_now = false;
+	EXPECT_GT(run.events[0].size(), 200u);
+
+	// The counter starts over with the cold pass, so it holds two passes of 50 laps with nine exits each.
+	RunSpin("bc1 chains", prog, u64{1} << 20, u64{1} << 30, true, seed);
+	EXPECT_GT(NoJITImprovements::GetTapeChainCountForTest(), 800u) << "a BC1 branch left the tape";
+}
 
 // A sync inside a tape block (an EE counter read, or a COP2 move that runs VU0) charges the cycles of the
 // words run so far and keeps the block on the tape: no replay of its prefix through the issue model.
@@ -3972,6 +4341,162 @@ std::vector<u32> TwoChargesProgram()
 }
 
 } // namespace
+
+namespace
+{
+enum class WordAt
+{
+	First,
+	Body,
+	TakenSlot,
+	NotTakenSlot,
+	LikelySlot,
+	JumpSlot,
+};
+
+constexpr u32 kPatchedWord = 18;
+// Words 23 and up land on the next page, so the tape enters there after the overflow and chains to the block with the word.
+constexpr u32 kPlacedPad = 1024 - 23;
+constexpr u32 kPlacedPc = kProgPc + 4 * kPlacedPad;
+
+// Four laps of short blocks that chain into each other, with `word` at one place of the block that starts at word 15.
+// Every lap also overflows in a later body, after a branch not taken and a taken one.
+std::vector<u32> PlacedWordProgram(u32 word, WordAt at)
+{
+	constexpr u32 patch = ADDIU(reg::t6, reg::t6, 0);
+	const u32 branch = at == WordAt::NotTakenSlot ? BEQ(reg::s0, reg::zero, Off(20, 23)) :
+					   at == WordAt::LikelySlot   ? BNEL(reg::s0, reg::zero, Off(20, 23)) :
+					   at == WordAt::JumpSlot     ? JALR(reg::t8, reg::s5) :
+													BNE(reg::s0, reg::zero, Off(20, 23));
+	const bool in_slot = at != WordAt::First && at != WordAt::Body;
+	std::vector<u32> prog(kPlacedPad, NOP);
+	prog[0] = J(kPlacedPc);
+	prog.insert(prog.end(), {
+		ADDIU(reg::s0, reg::zero, 4),                                     // 0
+		LUI(reg::a1, kUnmapped >> 16),                                    // 1
+		LUI(reg::a2, kRcnt0 >> 16),                                       // 2
+		LUI(reg::a3, kPlacedPc >> 16),                                    // 3
+		ORI(reg::a3, reg::a3, kPlacedPc & 0xFFFFu),                       // 4
+		LUI(reg::t5, 0x7FFF),                                             // 5
+		ORI(reg::t5, reg::t5, 0xFFFF),                                    // 6
+		LUI(reg::t9, patch >> 16),                                        // 7
+		ORI(reg::t9, reg::t9, patch & 0xFFFFu),                           // 8
+		ADDIU(reg::s5, reg::a3, 4 * 23),                                  // 9
+		ADDIU(reg::t9, reg::t9, 1),                                       // 10: lap head; every lap stores another word
+		ADDU(reg::t2, reg::t2, reg::s0),                                  // 11
+		BEQ(reg::zero, reg::zero, Off(12, 15)),                           // 12
+		ADDIU(reg::s8, reg::s8, -0x1000),                                 // 13: a page down every lap, to kPlacedPc in the last
+		ADDIU(reg::s7, reg::s7, 1),                                       // 14: skipped
+		at == WordAt::First ? word : ADDIU(reg::t3, reg::t3, 1),          // 15
+		ADDU(reg::t3, reg::t3, reg::t2),                                  // 16
+		at == WordAt::Body ? word : XOR(reg::t4, reg::t4, reg::t3),       // 17
+		patch,                                                            // 18
+		SLL(reg::t4, reg::t4, 1),                                         // 19
+		branch,                                                           // 20
+		in_slot ? word : ADDU(reg::t1, reg::t1, reg::t3),                 // 21
+		ADDIU(reg::s6, reg::s6, 1),                                       // 22
+		BEQ(reg::s0, reg::zero, Off(23, 29)),                             // 23: not taken
+		ADDIU(reg::s6, reg::s6, 2),                                       // 24
+		ADDU(reg::t3, reg::t3, reg::s6),                                  // 25
+		BEQ(reg::zero, reg::zero, Off(26, 29)),                           // 26
+		NOP,                                                              // 27
+		ADDIU(reg::s7, reg::s7, 1),                                       // 28: skipped
+		ADDIU(reg::s0, reg::s0, -1),                                      // 29
+		ADD(reg::v0, reg::t5, reg::t5),                                   // 30: overflows, with EPC at the next word
+		ADDU(reg::t4, reg::t4, reg::t3),                                  // 31: so the handler skips this one
+		BNE(reg::s0, reg::zero, Off(32, 10)),                             // 32
+		ADDIU(reg::t2, reg::t2, 3),                                       // 33
+		MFC0(reg::t0, kCp0Count),                                         // 34
+		JR(reg::ra),                                                      // 35
+		NOP,                                                              // 36
+	});
+	return prog;
+}
+} // namespace
+
+// The tape may keep a block's cycles, branch and identity to itself while it runs, but a word that throws, rewrites
+// code, leaves the block or reads the clock must find them as the step interpreter has them, in every place a word
+// can have. The handler folds EPC, Cause (with BD) and Count of every exception into s2 to s4.
+TEST(EeInterpBlockCache, FaultsStoresAndClockReadsSeeExactStateInEveryPlace)
+{
+	const ScopedInterpCacheEnv env;
+	const std::vector<u32> handler = {
+		MFC0(reg::k0, kCp0Epc),                  // 0
+		MFC0(reg::k1, kCp0Cause),                // 1
+		DSLL(reg::s2, reg::s2, 1),               // 2
+		DADDU(reg::s2, reg::s2, reg::k0),        // 3
+		DSLL(reg::s3, reg::s3, 1),               // 4
+		DADDU(reg::s3, reg::s3, reg::k1),        // 5
+		BGEZ(reg::k1, Off(6, 9)),                // 6
+		ADDIU(reg::k0, reg::k0, 4),              // 7: over the word
+		ADDIU(reg::k0, reg::k0, 4),              // 8: and over the slot's branch
+		MFC0(reg::k1, kCp0Count),                // 9
+		DSLL(reg::s4, reg::s4, 1),               // 10
+		DADDU(reg::s4, reg::s4, reg::k1),        // 11
+		MTC0(reg::k0, kCp0Epc),                  // 12
+		ERET,                                    // 13
+	};
+	const ScopedVectorHandler tlb_guard(kTlbVector, handler);
+	const ScopedVectorHandler common_guard(kCommonVector, handler);
+
+	struct Placed
+	{
+		const char* name;
+		u32 word;
+	};
+	const Placed words[] = {
+		{"TLB miss on a load", LW(reg::v1, 0, reg::a1)},
+		{"TLB miss on a quad load", LQ(reg::v1, 0, reg::a1)},
+		{"TLB miss on a store", SW(reg::t9, 0, reg::a1)},
+		{"overflow", ADD(reg::v0, reg::t5, reg::t5)},
+		{"a store into the block", SW(reg::t9, 4 * kPatchedWord, reg::a3)},
+		{"a late store into the block", SW(reg::t9, 4 * kPatchedWord, reg::s8)},
+		{"a late generic store into the block", SWR(reg::t9, 4 * kPatchedWord, reg::s8)},
+		{"an address error", LW(reg::v1, 2, reg::a2)},
+		{"a timer read", LW(reg::v1, 0, reg::a2)},
+		{"a Count read", MFC0(reg::v1, kCp0Count)},
+		{"a generic op", MULT(reg::t3, reg::t2)},
+	};
+	for (const Placed& placed : words)
+	{
+		for (const WordAt at : {WordAt::First, WordAt::Body, WordAt::TakenSlot, WordAt::NotTakenSlot, WordAt::LikelySlot, WordAt::JumpSlot})
+		{
+			const std::vector<u32> prog = PlacedWordProgram(placed.word, at);
+			const std::string label = std::string(placed.name) + ", place " + std::to_string(static_cast<int>(at));
+			if (placed.word == ADD(reg::v0, reg::t5, reg::t5) &&
+				(at == WordAt::TakenSlot || at == WordAt::LikelySlot || at == WordAt::JumpSlot))
+			{
+				// The step interpreter syncs the clock once more here than the tape does, so only EPC and Cause are checked.
+				LoadWords(kProgPc, prog);
+				intCpu.Reset();
+				ResetAndSeedBase(kProgPc);
+				cpuRegs.nextEventCycle = 1u << 30;
+				EXPECT_LT(intEeExecuteCachedForTest(kParkingPc, 1u << 12), 1u << 12) << label;
+				u64 epcs = 0;
+				u64 causes = 0;
+				for (u32 lap = 0; lap < 4; ++lap)
+				{
+					epcs = (((epcs << 1) + kPlacedPc + 4 * 21) << 1) + kPlacedPc + 4 * 31;
+					causes = (((causes << 1) + 0xFFFFFFFF80000030u) << 1) + 0x30u;
+				}
+				EXPECT_EQ(cpuRegs.GPR.n.s2.UD[0], epcs) << label;
+				EXPECT_EQ(cpuRegs.GPR.n.s3.UD[0], causes) << label;
+				continue;
+			}
+			for (const bool die : {true, false})
+			{
+				for (const u64 period : {u64{1}, u64{9}, u64{1} << 30})
+				{
+					RunSpin(label.c_str(), prog, u64{1} << 20, period, die, [&prog]() {
+						LoadWords(kProgPc, prog);
+						ResetTimer0();
+						cpuRegs.GPR.n.s8.UD[0] = kPlacedPc + 0x4000u;
+					});
+				}
+			}
+		}
+	}
+}
 
 TEST(EeInterpBlockCache, CounterReadMidBlockStaysOnTheTape)
 {
@@ -4107,18 +4632,26 @@ TEST(EeInterpBlockCache, ChargeThenExceptionCycleExact)
 	EXPECT_EQ(res.cached_warm.regs.nextEventCycle, res.oracle.regs.nextEventCycle);
 }
 
-// Rates 2 and 3 already differ from the step interpreter here before any of this: their low-cycles rule makes the
-// charge depend on how a block's cycles are split between updates.
 TEST(EeInterpBlockCache, ChargeUnderCycleRateCycleExact)
 {
 	const ScopedInterpCacheEnv env;
-	for (const s8 rate : {static_cast<s8>(-1), static_cast<s8>(1)})
+	for (s8 rate = -3; rate <= 3; ++rate)
 	{
 		EmuConfig.Speedhacks.EECycleRate = rate;
 		EECycleRate::SyncToConfigured();
 		ASSERT_EQ(EECycleRate::GetEffective(), rate);
 		const std::string label = "EECycleRate " + std::to_string(rate);
 		EXPECT_EQ(RunCountingReplays(label.c_str(), kProgPc, TwoChargesProgram()), 0u) << label;
+
+		// The countdown, the spin and a loop of short blocks keep to the step interpreter's clock at every event test.
+		for (const u64 period : {u64{1}, u64{7}, u64{1} << 30})
+		{
+			RunSpin(label.c_str(), {ADDIU(reg::s0, reg::zero, 400), ADDIU(reg::s0, reg::s0, -1), BNE(reg::s0, reg::zero, -2), NOP,
+				JR(reg::ra), NOP}, u64{1} << 20, period, true);
+			RunSpin(label.c_str(), SpinProgram(), 3000, period, true);
+		}
+		if (rate != 0) // at 100% the spin skip takes most laps
+			EXPECT_GT(NoJITImprovements::GetTapeChainCountForTest(), 400u) << label << ": taken exits leave the tape";
 	}
 }
 

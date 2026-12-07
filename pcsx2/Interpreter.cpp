@@ -100,7 +100,7 @@ void intIssuePathBreak()
 			(blk->flags & NoJITImprovements::BLOCK_FLAG_ENDS_WITH_BRANCH) == 0 &&
 			NoJITImprovements::g_deferred.count == blk->instruction_count) [[likely]]
 		{
-			cpuBlockCycles += static_cast<u32>(blk->end_none_total) * NoJITImprovements::g_deferred.eighths;
+			cpuBlockCycles += static_cast<u32>(blk->not_taken_total) * NoJITImprovements::g_deferred.eighths;
 			NoJITImprovements::g_deferred.block = nullptr;
 			return;
 		}
