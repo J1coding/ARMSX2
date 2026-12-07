@@ -34,6 +34,7 @@
 #include <cstring>
 #include <functional>
 #include <memory>
+#include <random>
 #include <sstream>
 #include <vector>
 
@@ -3288,6 +3289,114 @@ TEST(EeInterpBlockCache, TapeCop2MacroOpsExact)
 
 	vuRegs[0] = *vu0_saved;
 	EXPECT_GT(NoJITImprovements::GetTapeCop2MacroOpCountForTest(), 0u);
+}
+
+// Random runs of COP2 multiplies, adds and multiply-adds with other ops, flag reads, flag writes and a
+// store into the code between them: all of VU0 must end as the step interpreter leaves it, and so must every flag read.
+TEST(EeInterpBlockCache, TapeCop2FmacChainsKeepEveryFlag)
+{
+	const ScopedInterpCacheEnv env;
+	const auto vu0_saved = std::make_unique<VURegs>(vuRegs[0]);
+	std::mt19937 rng(0x6C0F2AC5);
+	const auto below = [&rng](u32 n) { return static_cast<u32>(rng() % n); };
+	const auto operand = [&]() -> u32 {
+		static constexpr u32 edges[] = {0x00000000u, 0x00000001u, 0x007FFFFFu, 0x00800000u, 0x00800001u, 0x0C000000u, 0x1F800000u,
+			0x3F800000u, 0x3F7FFFFFu, 0x3F8002AAu, 0x5F800000u, 0x7EFFFFFFu, 0x7F000000u, 0x7F7FFFFFu, 0x7F800000u, 0x7FFFFFFFu};
+		const u32 sign = below(2) << 31;
+		switch (below(4))
+		{
+			case 0: return sign | edges[below(std::size(edges))];
+			case 1: return sign | rng() >> 1;
+			default: return sign | (0x3C000000u + (rng() & 0x07FFFFFFu)); // near enough to each other to cancel
+		}
+	};
+	// ADD, SUB, MADD, MSUB and MUL with a lane of ft or all of it. MAXx, MINIx, MAX and MINI leave the flags alone.
+	static constexpr u32 fmacs[] = {0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F,
+		0x18, 0x19, 0x1A, 0x1B, 0x28, 0x29, 0x2A, 0x2C, 0x2D};
+	static constexpr u32 quiet[] = {0x10, 0x15, 0x2B, 0x2F};
+	const auto vf = [&below]() { return below(8); };
+	const auto mask = [&below]() { return below(2) ? 0xFu : below(16); };
+
+	const auto seeded = std::make_unique<VURegs>();
+	std::unique_ptr<VURegs> start[4];
+	for (const bool chop : {true, false})
+	{
+		const FPControlRegisterBackup fpcr(chop ? EmuConfig.Cpu.FPUFPCR : FPControlRegister::GetDefault());
+		for (u32 round = 0; round < 400; ++round)
+		{
+			std::vector<u32> prog = {LUI(reg::a0, kScratch >> 16), LUI(reg::a3, kProgPc >> 16), ORI(reg::a3, reg::a3, kProgPc & 0xFFFFu)};
+			s16 slot = 0;
+			for (u32 n = 0; n < 60; ++n)
+			{
+				switch (below(16))
+				{
+					case 0:
+					case 1:
+						prog.push_back(CFC2(reg::t0, REG_STATUS_FLAG + below(3)));
+						prog.push_back(SW(reg::t0, slot, reg::a0));
+						slot += 4;
+						break;
+					case 2: prog.push_back(CTC2(reg::zero, REG_STATUS_FLAG)); break;
+					case 3: prog.push_back(VCLIP_C2(vf(), vf())); break;
+					case 4: prog.push_back(VDIV_C2(below(4), below(4), vf(), vf())); break;
+					case 5: prog.push_back(COP2_FMAC(mask(), 1 + below(7), vf(), vf(), quiet[below(std::size(quiet))])); break;
+					case 6: prog.push_back(VFTOI4_C2(mask(), 1 + below(7), vf())); break;
+					case 7: prog.push_back(ADDU(reg::t1, reg::t1, reg::a0)); break;
+					case 8: prog.push_back(SQC2(vf(), reg::a0, 0x200)); break;
+					case 9:
+						prog.push_back(SW(reg::zero, static_cast<s16>(4 * (prog.size() + 2 + below(2))), reg::a3));
+						prog.insert(prog.end(), {NOP, NOP, NOP});
+						break;
+					case 10: prog.insert(prog.end(), {BEQ(reg::zero, reg::zero, 2), NOP, NOP}); break;
+					default:
+					{
+						const u32 op = fmacs[below(std::size(fmacs))];
+						if (below(2))
+							prog.push_back(COP2_FMAC(mask(), op >> 2, vf(), vf(), 0x3Cu | (op & 3u)));
+						else
+							prog.push_back(COP2_FMAC(mask(), vf(), vf(), vf(), op));
+						break;
+					}
+				}
+			}
+			prog.insert(prog.end(), {JR(reg::ra), NOP});
+
+			*seeded = *vu0_saved;
+			seeded->VI[REG_VPU_STAT].UL = 0;
+			for (u32 r = 1; r < 8; ++r)
+			{
+				for (u32& lane : seeded->VF[r].UL)
+					lane = operand();
+			}
+			for (u32& lane : seeded->ACC.UL)
+				lane = operand();
+
+			u32 pass = 0;
+			RunAndCompare(
+				kProgPc, prog, {},
+				[&]() {
+					start[pass++] = std::make_unique<VURegs>(vuRegs[0]);
+					vuRegs[0] = *seeded;
+					LoadWords(kProgPc, prog);
+				},
+				{{kScratch, std::vector<u8>(0x210)}});
+			start[pass] = std::make_unique<VURegs>(vuRegs[0]);
+			// Each pass starts by keeping what the one before it left.
+			const VURegs& want = *start[1];
+			for (const VURegs* got : {start[2].get(), start[3].get()})
+			{
+				EXPECT_EQ(std::memcmp(got->VF, want.VF, sizeof(want.VF)), 0) << "VF, round " << round;
+				EXPECT_EQ(std::memcmp(&got->ACC, &want.ACC, sizeof(want.ACC)), 0) << "ACC, round " << round;
+				EXPECT_EQ(std::memcmp(got->VI, want.VI, sizeof(want.VI)), 0) << "VI, round " << round;
+				EXPECT_EQ(got->macflag, want.macflag) << "round " << round;
+				EXPECT_EQ(got->statusflag, want.statusflag) << "round " << round;
+				EXPECT_EQ(got->clipflag, want.clipflag) << "round " << round;
+			}
+			if (::testing::Test::HasFailure())
+				break;
+		}
+	}
+	vuRegs[0] = *vu0_saved;
 }
 
 TEST(EeInterpBlockCache, TapeCop1FpuFastpathAndBoundaryExact)

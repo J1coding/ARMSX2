@@ -12,6 +12,7 @@
 #include "R5900IssueModel.h"
 #include "R5900OpcodeTables.h"
 #include "VU.h"
+#include "VuNeonInterp.h"
 #include "ee_divtrace.h"
 #include "vtlb.h"
 
@@ -1677,6 +1678,121 @@ namespace NoJITImprovements
 			EE_NEXT();
 		}
 
+#if VU_NEON_INTERP
+		// Sticky lanes of the FMACs since the last one that wrote the flags. Zero wherever the tape can stop.
+		static uint32x4_t s_fmac_sticky{};
+
+		// The op's own function, for a lane the kernel leaves undecided or another host rounding mode.
+		EE_TAPE_COLD static EE_RET_TYPE Slow_Cop2Fmac(EE_ARGS)
+		{
+			VU0.statusflag |= VuNeonInterp::StatusFromLanes(s_fmac_sticky) << 6;
+			s_fmac_sticky = vdupq_n_u32(0);
+			cpuRegs.code = op->imm;
+			Int_COP2SPECIAL1PrintTable[op->imm & 0x3Fu]();
+			EE_NEXT();
+		}
+
+		enum class Fmac : u8
+		{
+			Add,
+			Sub,
+			Mul,
+			Madd,
+			Msub,
+		};
+
+		// rd, rs and rt are fd, fs and ft. Lane is the broadcast lane of ft, 4 for all of ft. Without WriteFlags a later
+		// FMAC writes the flags, and this one only leaves it its sticky lanes.
+		template <bool WriteFlags, Fmac Kind, bool ToAcc, u32 Lane>
+		static EE_RET_TYPE Op_Cop2Fmac(EE_ARGS)
+		{
+			using namespace VuNeonInterp;
+			using namespace VuNeonInterp::detail;
+			if (VU0.VI[REG_VPU_STAT].UL & 1) [[unlikely]]
+				EE_TAIL(Op_Generic);
+			if (!IsFpcrChopZero()) [[unlikely]]
+				EE_TAIL(Slow_Cop2Fmac);
+			const u32 xyzw = (op->imm >> 21) & 0xFu;
+			const uint32x4_t fs = vld1q_u32(VU0.VF[op->rs].UL);
+			const u32* const ft = VU0.VF[op->rt].UL;
+			uint32x4_t undecided, res, product;
+			if constexpr (Kind == Fmac::Add || Kind == Fmac::Sub)
+			{
+				res = AddSubLanes(fs, Lane == 4 ? vld1q_u32(ft) : vld1q_dup_u32(ft + Lane), Kind == Fmac::Sub, undecided);
+				product = res;
+			}
+			else
+			{
+				if constexpr (Lane == 4)
+					product = MulLanes(fs, vld1q_u32(ft), undecided);
+				else
+					product = MulLanes(fs, ft[Lane], undecided);
+				res = Kind == Fmac::Mul ? product : AccumulateLanes(vld1q_u32(VU0.ACC.UL), product, Kind == Fmac::Msub, undecided);
+			}
+			if (AnyLane(undecided, xyzw)) [[unlikely]]
+				EE_TAIL(Slow_Cop2Fmac);
+
+			StoreMasked(ToAcc ? VU0.ACC.UL : VU0.VF[op->rd].UL, res, xyzw);
+			const FlagLanes mac = FastLanes(res, xyzw);
+			FlagLanes sticky = OrLanes(s_fmac_sticky, mac);
+			if constexpr (Kind == Fmac::Madd || Kind == Fmac::Msub)
+				sticky = OrLanes(sticky, FastLanes(product, xyzw));
+			s_fmac_sticky = WriteFlags ? vdupq_n_u32(0) : sticky;
+			if constexpr (WriteFlags)
+			{
+				CommitMac(&VU0, {mac, sticky});
+				VU0.code = op->imm;
+				VU0.VI[REG_STATUS_FLAG].UL = (VU0.VI[REG_STATUS_FLAG].UL & 0xFF0) | (VU0.statusflag & 0xFCF);
+				VU0.VI[REG_MAC_FLAG].UL = VU0.macflag;
+			}
+			EE_NEXT();
+		}
+
+		template <bool WriteFlags, Fmac Kind>
+		static EeTapeFn Cop2FmacOf(bool to_acc, u32 lane)
+		{
+			static constexpr EeTapeFn fns[2][5] = {
+				{Op_Cop2Fmac<WriteFlags, Kind, false, 0>, Op_Cop2Fmac<WriteFlags, Kind, false, 1>, Op_Cop2Fmac<WriteFlags, Kind, false, 2>,
+					Op_Cop2Fmac<WriteFlags, Kind, false, 3>, Op_Cop2Fmac<WriteFlags, Kind, false, 4>},
+				{Op_Cop2Fmac<WriteFlags, Kind, true, 0>, Op_Cop2Fmac<WriteFlags, Kind, true, 1>, Op_Cop2Fmac<WriteFlags, Kind, true, 2>,
+					Op_Cop2Fmac<WriteFlags, Kind, true, 3>, Op_Cop2Fmac<WriteFlags, Kind, true, 4>}};
+			return fns[to_acc][lane];
+		}
+
+		static __fi u32 Cop2Special2Slot(u32 code)
+		{
+			return (code & 3u) | ((code >> 4) & 0x7Cu);
+		}
+
+		// Null for any other op, and for a write to vf0.
+		template <bool WriteFlags>
+		static EeTapeFn Cop2FmacFor(u32 code)
+		{
+			const bool to_acc = (code & 0x3Fu) >= 0x3Cu;
+			if ((code >> 25) != 0x25u || (!to_acc && ((code >> 6) & 0x1Fu) == 0))
+				return nullptr;
+			const u32 slot = to_acc ? Cop2Special2Slot(code) : (code & 0x3Fu);
+			switch (slot)
+			{
+				case 0x28: return Cop2FmacOf<WriteFlags, Fmac::Add>(to_acc, 4);
+				case 0x29: return Cop2FmacOf<WriteFlags, Fmac::Madd>(to_acc, 4);
+				case 0x2A: return Cop2FmacOf<WriteFlags, Fmac::Mul>(to_acc, 4);
+				case 0x2C: return Cop2FmacOf<WriteFlags, Fmac::Sub>(to_acc, 4);
+				case 0x2D: return Cop2FmacOf<WriteFlags, Fmac::Msub>(to_acc, 4);
+				default: break;
+			}
+			switch (slot >> 2)
+			{
+				case 0: return Cop2FmacOf<WriteFlags, Fmac::Add>(to_acc, slot & 3u);
+				case 1: return Cop2FmacOf<WriteFlags, Fmac::Sub>(to_acc, slot & 3u);
+				case 2: return Cop2FmacOf<WriteFlags, Fmac::Madd>(to_acc, slot & 3u);
+				case 3: return Cop2FmacOf<WriteFlags, Fmac::Msub>(to_acc, slot & 3u);
+				case 6: return Cop2FmacOf<WriteFlags, Fmac::Mul>(to_acc, slot & 3u);
+				default: return nullptr;
+			}
+		}
+#endif
+
 		// The COP2 transfers below: with VU0 idle, vu0Sync returns at once, so each is its move alone. A read
 		// with the harness's read hook set goes to the interpreter, which calls it.
 		static __fi bool Cop2ReadNeedsInterpreter()
@@ -2197,14 +2313,24 @@ namespace NoJITImprovements
 					}
 					if (funct == 0x38u || funct == 0x39u)
 						break;
-					const bool special2 = funct >= 0x3Cu;
-					out.fn = Op_Cop2Macro;
-					out.rs = special2;
-					out.rd = static_cast<u8>(special2 ? ((code & 3u) | ((code >> 4) & 0x7Cu)) : funct);
 					out.imm = code;
 #ifdef PCSX2_RECOMPILER_TESTS
 					++s_tape_cop2_ops;
 #endif
+#if VU_NEON_INTERP
+					if (const EeTapeFn fmac = Cop2FmacFor<true>(code))
+					{
+						out.fn = fmac;
+						out.rd = sa;
+						out.rs = rd;
+						out.rt = rt;
+						return true;
+					}
+#endif
+					const bool special2 = funct >= 0x3Cu;
+					out.fn = Op_Cop2Macro;
+					out.rs = special2;
+					out.rd = static_cast<u8>(special2 ? ((code & 3u) | ((code >> 4) & 0x7Cu)) : funct);
 					return true;
 				}
 				case 0x19: out.fn = rt ? Op_DADDIU : Op_NOP; out.rd = rt; out.rs = rs; out.imm = sext16; return true;
@@ -2593,6 +2719,34 @@ namespace NoJITImprovements
 			return steps == 1;
 		}
 
+#if VU_NEON_INTERP
+		// Whether another FMAC writes the flags of words[i] over before anything can read them or stop the tape.
+		static bool Cop2FmacFlagsDead(const u32* words, u32 i, u32 body_end)
+		{
+			while (++i < body_end)
+			{
+				const u32 w = words[i];
+				const u32 opcode = w >> 26;
+				if ((w >> 25) == 0x25u)
+				{
+					if (Cop2FmacFor<true>(w))
+						return true;
+					// MAX, MINI, ITOF, FTOI, ABS, MOVE and MR32 leave the flags alone.
+					const u32 funct = w & 0x3Fu;
+					const u32 slot = Cop2Special2Slot(w);
+					if (funct >= 0x3Cu ? ((slot < 0x10u || slot > 0x17u) && slot != 0x1Du && slot != 0x30u && slot != 0x31u) :
+										 ((funct < 0x10u || funct > 0x17u) && funct != 0x2Bu && funct != 0x2Fu))
+						return false;
+					continue;
+				}
+				u32 writes = 0;
+				if ((opcode != 0 && (opcode < 0x09u || opcode > 0x0Fu) && opcode != 0x19u) || !IsSpinPureOp(w, writes))
+					return false;
+			}
+			return false;
+		}
+#endif
+
 		static u32 ChainPc(u32 pc, u8 flags)
 		{
 			return (flags & (BLOCK_FLAG_ENDS_ISSUE_PATH | BLOCK_FLAG_NO_CHAIN_IN)) == BLOCK_FLAG_ENDS_ISSUE_PATH ? pc : ~0u;
@@ -2692,6 +2846,10 @@ namespace NoJITImprovements
 					continue;
 				}
 				const bool specialized = DecodeBodyOp(op, dst_code[i], static_cast<u8>(i));
+#if VU_NEON_INTERP
+				if (Cop2FmacFor<true>(dst_code[i]) && Cop2FmacFlagsDead(dst_code, i, body_end))
+					op.fn = Cop2FmacFor<false>(dst_code[i]);
+#endif
 				if (op.fn == Op_NOP)
 				{
 #ifdef PCSX2_RECOMPILER_TESTS
