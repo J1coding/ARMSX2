@@ -68,6 +68,9 @@ endif()
 project(ARMSX2iOS VERSION ${ARMSX2_VERSION} LANGUAGES C CXX)
 
 add_compile_definitions(ARMSX2_VERSION_STR="${ARMSX2_VERSION}")
+if(ARMSX2_APP_STORE)
+	add_compile_definitions(ARMSX2_APP_STORE=1)
+endif()
 
 if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
 	set(_M_ARM64 TRUE)
@@ -227,6 +230,10 @@ elseif(ARMSX2_REAL_DEVICE)
 	set(ARMSX2_CORE_PLATFORM device)
 else()
 	set(ARMSX2_CORE_PLATFORM sim)
+endif()
+# Its own directory, so switching flavour never rebuilds the other core.
+if(ARMSX2_APP_STORE)
+	string(APPEND ARMSX2_CORE_PLATFORM -appstore)
 endif()
 set(ARMSX2_CORE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/build/core-${ARMSX2_CORE_PLATFORM}")
 execute_process(
@@ -549,9 +556,6 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
 	)
 	if(ARMSX2_MAC_CATALYST)
 		target_compile_definitions(ARMSX2iOS PRIVATE ARMSX2_MAC_CATALYST_BUILD=1)
-	endif()
-	if(ARMSX2_APP_STORE)
-		target_compile_definitions(ARMSX2iOS PRIVATE ARMSX2_APP_STORE=1)
 	endif()
 
 	target_include_directories(ARMSX2iOS PRIVATE
