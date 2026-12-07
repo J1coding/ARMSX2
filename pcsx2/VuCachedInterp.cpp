@@ -39,6 +39,9 @@ enum : int
 	kFlagsNone,
 	kFlagsSticky,
 	kFlagsFull,
+	// The last two where sticky Z and S are set already: a fast FMAC raises no other sticky flag.
+	kFlagsStickySet,
+	kFlagsFullSet,
 };
 
 #if defined(__clang__) && (defined(__aarch64__) || defined(_M_ARM64))
@@ -180,6 +183,8 @@ struct VuTapeBlock
 	u8 qLane = 0;
 	u8 pLane = 0;
 	u8 remapMask = 0;
+	bool stickySet = false; // compiled for sticky Z and S set, in every status instance
+	bool endStickySet = false;
 	u8 oldFlags = 0; // rings (1 status, 2 MAC, 4 clip) whose entry slots 0 to 2 the block reads
 	u8 sOrder[4] = {0, 1, 2, 3};
 	u8 mOrder[4] = {0, 1, 2, 3};
@@ -397,7 +402,12 @@ template <bool IsAcc, int Flags, bool Full>
 static __fi void CommitFast(VuExecCtx* ctx, const VuTapeOp* op, VURegs* vu, VuVecs& vec, uint32x4_t lanes, uint32x4_t res,
 	uint32x4_t product, bool accumulate)
 {
-	if constexpr (Flags != kFlagsNone)
+	if constexpr (Flags == kFlagsFullSet)
+	{
+		const uint32x4_t mac = vandq_u32(SignZero(res), Full ? vec.signZero : vandq_u32(vec.signZero, lanes));
+		CommitFlags(ctx, vec, op, {mac, vdupq_n_u32(0u)});
+	}
+	else if constexpr (Flags != kFlagsNone && Flags != kFlagsStickySet)
 	{
 		const uint32x4_t raised = Full ? vec.signZero : vandq_u32(vec.signZero, lanes);
 		const uint32x4_t mac = SignZero(res);
@@ -521,6 +531,12 @@ static __noinline VU_RET_TYPE Op_FmacSlow(VU_ARGS)
 	VU_NEXT();
 }
 
+// The slow path can raise O and U, so it works with every sticky flag.
+constexpr int SlowFlags(int flags)
+{
+	return flags == kFlagsStickySet ? kFlagsSticky : flags == kFlagsFullSet ? kFlagsFull : flags;
+}
+
 // Full: all four lanes, and not into VF0.
 template <FmacKind Kind, FtSource Ft, bool IsAcc, int Flags, bool Full>
 static VU_RET_TYPE Op_Fmac(VU_ARGS)
@@ -531,11 +547,11 @@ static VU_RET_TYPE Op_Fmac(VU_ARGS)
 	const uint32x4_t res = FmacLanes<Kind, Ft>(ctx, op, vu, vec, parts, product, undecided);
 	const uint32x4_t lanes = Full ? vdupq_n_u32(~0u) : ActiveLanes(op);
 	if (vmaxvq_u32(Full ? undecided : vandq_u32(undecided, lanes)) != 0u) [[unlikely]]
-		VU_TAIL((Op_FmacSlow<Kind, Ft, IsAcc, Flags>));
+		VU_TAIL((Op_FmacSlow<Kind, Ft, IsAcc, SlowFlags(Flags)>));
 	CommitFast<IsAcc, Flags, Full>(ctx, op, vu, vec, lanes, res, product, Kind == FmacKind::Madd || Kind == FmacKind::Msub);
 	VU_NEXT();
 #else
-	VU_TAIL((Op_FmacSlow<Kind, Ft, IsAcc, Flags>));
+	VU_TAIL((Op_FmacSlow<Kind, Ft, IsAcc, SlowFlags(Flags)>));
 #endif
 }
 
@@ -550,7 +566,7 @@ static VU_RET_TYPE Op_AddZero(VU_ARGS)
 	CommitFast<IsAcc, Flags, Full>(ctx, op, vu, vec, lanes, res, res, false);
 	VU_NEXT();
 #else
-	VU_TAIL((Op_FmacSlow<FmacKind::Add, FtSource::Broadcast, IsAcc, Flags>));
+	VU_TAIL((Op_FmacSlow<FmacKind::Add, FtSource::Broadcast, IsAcc, SlowFlags(Flags)>));
 #endif
 }
 
@@ -1502,6 +1518,8 @@ struct FlagFmac
 	size_t at;
 	VuTapeFn sticky;
 	VuTapeFn none;
+	VuTapeFn stickySet;
+	VuTapeFn fullSet;
 	bool keep;
 };
 
@@ -1582,7 +1600,8 @@ static void EmitFmac(std::vector<VuTapeOp>& tape, std::vector<FlagFmac>& fmacs, 
 	if (needFlags)
 	{
 		fmacs.push_back({tape.size(), PickFmac<kFlagsSticky>(kind, ft, addsZero, isAcc, full),
-			(isAcc || u.fd) ? PickFmac<kFlagsNone>(kind, ft, addsZero, isAcc, full) : nullptr, false});
+			(isAcc || u.fd) ? PickFmac<kFlagsNone>(kind, ft, addsZero, isAcc, full) : nullptr,
+			PickFmac<kFlagsStickySet>(kind, ft, addsZero, isAcc, full), PickFmac<kFlagsFullSet>(kind, ft, addsZero, isAcc, full), false});
 	}
 	tape.push_back(op);
 	if (!isAcc)
@@ -2063,7 +2082,7 @@ static void EmitLower(std::vector<VuTapeOp>& tape, u32 vuIndex, const vuaot::Mvu
 
 // Takes the flag work off FMACs whose flags nothing reads; endStatus and endMac are the ring slots read after the block.
 // The last status writer and the last FMAC are always read: the next block's newest instance and ctx->lastMac.
-static u32 DropUnreadFlags(std::vector<VuTapeOp>& tape, std::vector<FlagFmac>& fmacs, u32 endStatus, u32 endMac)
+static u32 DropUnreadFlags(std::vector<VuTapeOp>& tape, std::vector<FlagFmac>& fmacs, u32 endStatus, u32 endMac, bool stickySet)
 {
 	if (fmacs.empty())
 		return 0;
@@ -2114,10 +2133,12 @@ static u32 DropUnreadFlags(std::vector<VuTapeOp>& tape, std::vector<FlagFmac>& f
 	{
 		VuTapeOp& op = tape[f.at];
 		if (f.keep)
-			continue;
-		if (op.flags & kFlagDoS)
 		{
-			op.fn = f.sticky;
+			op.fn = stickySet ? f.fullSet : op.fn;
+		}
+		else if (op.flags & kFlagDoS)
+		{
+			op.fn = stickySet ? f.stickySet : f.sticky;
 			sticky++;
 		}
 		else if (f.none)
@@ -2281,7 +2302,7 @@ public:
 		m_analyzer.reset();
 	}
 
-	VuTapeBlock* LookupOrCompile(u32 pc, const vuaot::PipeState& entry, const u8* micro)
+	VuTapeBlock* LookupOrCompile(u32 pc, const vuaot::PipeState& entry, bool stickySet, const u8* micro)
 	{
 		const bool curXgHack = EmuConfig.Gamefixes.XgKickHack;
 		if (m_lastXgKickHack != curXgHack)
@@ -2293,7 +2314,7 @@ public:
 		const u32 slot = (pc / 8u) & (m_numSlots - 1u);
 		for (VuTapeBlock* b = m_buckets[slot]; b; b = b->nextInBucket)
 		{
-			if (b->entry == entry)
+			if (b->entry == entry && b->stickySet == stickySet)
 			{
 				m_stats.cacheHits++;
 				return b;
@@ -2304,7 +2325,7 @@ public:
 		for (VuTapeBlock** pp = &m_retired[slot]; *pp; pp = &((*pp)->nextInBucket))
 		{
 			VuTapeBlock* b = *pp;
-			if (!(b->entry == entry) || !SourceMatches(b, micro))
+			if (!(b->entry == entry) || b->stickySet != stickySet || !SourceMatches(b, micro))
 				continue;
 			// Blocks it linked to may have been retired or replaced since.
 			*pp = b->nextInBucket;
@@ -2316,7 +2337,7 @@ public:
 			m_live.push_back(b);
 			return b;
 		}
-		return Compile(pc, entry, micro);
+		return Compile(pc, entry, stickySet, micro);
 	}
 
 	Stats& MutableStats() { return m_stats; }
@@ -2338,7 +2359,7 @@ private:
 		return true;
 	}
 
-	VuTapeBlock* Compile(u32 startPC, const vuaot::PipeState& entry, const u8* micro)
+	VuTapeBlock* Compile(u32 startPC, const vuaot::PipeState& entry, bool stickySet, const u8* micro)
 	{
 		if (!m_analyzer || m_analyzerMicro != micro)
 		{
@@ -2358,6 +2379,7 @@ private:
 
 		auto blk = std::make_unique<VuTapeBlock>();
 		blk->startPC = startPC;
+		blk->stickySet = stickySet;
 		blk->cycles = br.cycles;
 		blk->entry = br.entry;
 		blk->end = br.end;
@@ -2629,9 +2651,12 @@ private:
 					endClip |= (br.end.needExactMatch & 4u) ? (1u << blk->cOrder[k]) : 0u;
 				}
 				blk->oldFlags = FindOldFlagReads(m_scratchTape, m_scratchFmacs, endStatus, endMac, endClip);
+				// An FSSET that clears Z or S ends it, for the whole block.
+				blk->endStickySet = stickySet && std::none_of(m_scratchTape.begin(), m_scratchTape.end(),
+					[](const VuTapeOp& op) { return op.fn == Op_Fsset && (op.imm & 0xC0u) != 0xC0u; });
 				const VuTapeBlock* self = blk.get();
 				std::memcpy(&m_scratchTape.back().imm, &self, sizeof(self));
-				m_stats.stickyFmacs += DropUnreadFlags(m_scratchTape, m_scratchFmacs, endStatus, endMac);
+				m_stats.stickyFmacs += DropUnreadFlags(m_scratchTape, m_scratchFmacs, endStatus, endMac, blk->endStickySet);
 				if (m_opCursor + m_scratchTape.size() > m_arenaCapacity)
 				{
 					// Arena full: hard reset and re-insert this block cleanly.
@@ -3075,11 +3100,13 @@ void Execute(u32 vuIndex, u32 maxCycles, u64 startCycles, bool* mtvuRunning)
 	VuCache& cache = GetCache(vuIndex);
 	const u32 dtMask = vuIndex ? 0xC00u : 0xCu;
 	bool executedAny = false;
+	bool stickySet = std::all_of(std::begin(ctx.statusRing), std::end(ctx.statusRing),
+		[](const StatusInst& s) { return (StatusValue(s) & 0xC0u) == 0xC0u; });
 
 	for (;;)
 	{
 		const u32 prevGen = ctx.prevResetGen;
-		VuTapeBlock* blk = cache.LookupOrCompile(ctx.nextPC, curState, vu->Micro);
+		VuTapeBlock* blk = cache.LookupOrCompile(ctx.nextPC, curState, stickySet, vu->Micro);
 		if (ctx.prevBlock)
 		{
 			if (cache.ResetGen() == prevGen && ctx.stopReason == static_cast<u8>(StopReason::LinkMiss) &&
@@ -3129,6 +3156,7 @@ void Execute(u32 vuIndex, u32 maxCycles, u64 startCycles, bool* mtvuRunning)
 		}
 
 		curState = ctx.curBlock->end;
+		stickySet = ctx.curBlock->endStickySet;
 		if (ctx.blockStartCycle >= ctx.endCycle)
 			break;
 	}

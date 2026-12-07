@@ -1156,7 +1156,7 @@ TEST(VuCachedInterp, StickyOnlyFmacsKeepTheStatusExact)
 		std::array<u32, 64 * 4> quads;
 		for (u32& q : quads)
 			q = operand();
-		const u32 status = pick(0x1000);
+		const u32 status = pick(0x1000) | (pick(2) ? 0xC0u : 0u); // the tape has handlers for sticky Z and S set
 		for (int vuIdx : {1, 0})
 		{
 			const auto seed = [&] {
