@@ -277,6 +277,7 @@ struct SettingsRootView: View {
                 .gameCardTintMenuBackgroundListRow(backgroundActive)
             }
 
+#if !ARMSX2_APP_STORE
             if !ARMSX2Bridge.isAppStoreBuild() {
                 SettingsJITStatusSection(
                     jitAvailable: jitAvailable,
@@ -287,6 +288,7 @@ struct SettingsRootView: View {
                     refreshJITStatus: refreshJITStatus
                 )
             }
+#endif
 
             Section {
                 NavigationLink(value: SettingsPane.licenses) {

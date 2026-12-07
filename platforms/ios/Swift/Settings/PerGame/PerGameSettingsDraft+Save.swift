@@ -12,9 +12,13 @@ extension PerGameSettingsDraft {
             return settings.localized("Per-game overrides cleared.")
         }
         let serial = game.metadata[.serial] ?? game.name
+#if ARMSX2_APP_STORE
+        let suffix = settings.localized("Reset or relaunch the game to apply.")
+#else
         let suffix = savesToRunningGame
             ? settings.localized("Saved — changes apply now. Renderer and recompiler settings need a reset.")
             : settings.localized("Reset or relaunch the game to apply.")
+#endif
         return String(format: settings.localized("Saved for %1$@. %2$@"), serial, suffix)
     }
 

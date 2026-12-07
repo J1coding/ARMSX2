@@ -3,6 +3,7 @@
 
 import SwiftUI
 
+#if !ARMSX2_APP_STORE
 struct SettingsJITStatusSection: View {
     let jitAvailable: Bool
     let noJITFallbackActive: Bool
@@ -122,3 +123,4 @@ struct SettingsJITStatusSection: View {
         }
     }
 }
+#endif

@@ -60,6 +60,7 @@ enum JITScriptProtocol: String, CaseIterable, Identifiable {
         }
     }
 
+#if !ARMSX2_APP_STORE
     var subtitle: String {
         switch self {
         case .universal:
@@ -68,6 +69,7 @@ enum JITScriptProtocol: String, CaseIterable, Identifiable {
             return "Uses the iOS 17/18 scriptless/legacy JIT path."
         }
     }
+#endif
 
     static var defaultValue: JITScriptProtocol {
         ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26 ? .universal : .legacy
