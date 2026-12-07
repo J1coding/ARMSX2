@@ -435,6 +435,23 @@ namespace NoJITImprovements
 			EE_STOP();
 		}
 
+		// The taken exit at another EE cycle rate: the interpreter scales the charge. The spin skip is not for these.
+		EE_TAPE_COLD static EE_RET_TYPE Slow_ScaledExit(EE_ARGS)
+		{
+			const u32 tar = static_cast<u32>(br);
+			ctx->lastBranchTo = tar;
+			cpuRegs.branch = 0;
+			g_deferred.block = nullptr;
+			*ctx->cpuBlockCycles = rem + static_cast<u32>(blk->taken_total) * ctx->eighths;
+			intUpdateCPUCycles();
+			rem = *ctx->cpuBlockCycles;
+			if (static_cast<s64>(cpuRegs.cycle - cpuRegs.nextEventCycle) >= 0) [[unlikely]]
+				EE_TAIL(Slow_TakenEventExit);
+			if (IsChainable(blk->taken_link, tar, ctx)) [[likely]]
+				EE_CHAIN_TO(blk->taken_link);
+			EE_TAIL(Slow_Chain<true>);
+		}
+
 		template <bool TestEvents = true>
 		static EE_RET_TYPE Op_LikelyNotTaken(EE_ARGS)
 		{
@@ -1370,14 +1387,17 @@ namespace NoJITImprovements
 			if (br & kTaken)
 			{
 				const u32 tar = static_cast<u32>(br);
-				const u32 eighths = ctx->exitEighths;
-				if ((br & kSlotSlow) != 0 || eighths == 0) [[unlikely]]
+				if (br & kSlotSlow) [[unlikely]]
 					EE_TAIL(Slow_TakenBranchExit);
 				if constexpr (kExit == Exit::WaitLoop)
 				{
 					if (tar == ctx->lastBranchTo && ctx->waitLoopEnabled) [[unlikely]]
 						EE_TAIL(Slow_TakenBranchExit);
 				}
+
+				const u32 eighths = ctx->exitEighths;
+				if (eighths == 0) [[unlikely]]
+					EE_TAIL(Slow_ScaledExit);
 
 				ctx->lastBranchTo = tar;
 				// Taking the branch costs at least a cycle, even when a sync in the block already charged its words.

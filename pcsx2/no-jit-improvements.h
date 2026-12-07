@@ -107,7 +107,7 @@ namespace NoJITImprovements
 		u32* lastBranchToPtr = nullptr;
 		u32 cacheGen = 0;
 		u32 eighths = 0;
-		u32 exitEighths = 0; // eighths, or 0 to send every taken exit through the interpreter
+		u32 exitEighths = 0; // eighths, or 0 to send every taken exit through Slow_ScaledExit
 		u32 lastBranchTo = 0;
 		u8 waitLoopEnabled = 0;
 #ifdef PCSX2_RECOMPILER_TESTS

@@ -199,9 +199,15 @@ void ResetAndSeedBase(u32 entry_pc)
 	eeFprSyncSlotFormat();
 }
 
+// At rate 0, because rates 2 and 3 keep up to 24 of the counter back and would hand it to the next pass.
 void DrainBlockCycles()
 {
+	const s8 rate = EmuConfig.Speedhacks.EECycleRate;
+	EmuConfig.Speedhacks.EECycleRate = 0;
+	EECycleRate::SyncToConfigured();
 	intUpdateCPUCycles();
+	EmuConfig.Speedhacks.EECycleRate = rate;
+	EECycleRate::SyncToConfigured();
 }
 
 void AssertSnapshotsEqual(const char* label, const EeSnapshot& got, const EeSnapshot& want)
@@ -4573,18 +4579,26 @@ TEST(EeInterpBlockCache, ChargeThenExceptionCycleExact)
 	EXPECT_EQ(res.cached_warm.regs.nextEventCycle, res.oracle.regs.nextEventCycle);
 }
 
-// Rates 2 and 3 already differ from the step interpreter here before any of this: their low-cycles rule makes the
-// charge depend on how a block's cycles are split between updates.
 TEST(EeInterpBlockCache, ChargeUnderCycleRateCycleExact)
 {
 	const ScopedInterpCacheEnv env;
-	for (const s8 rate : {static_cast<s8>(-1), static_cast<s8>(1)})
+	for (s8 rate = -3; rate <= 3; ++rate)
 	{
 		EmuConfig.Speedhacks.EECycleRate = rate;
 		EECycleRate::SyncToConfigured();
 		ASSERT_EQ(EECycleRate::GetEffective(), rate);
 		const std::string label = "EECycleRate " + std::to_string(rate);
 		EXPECT_EQ(RunCountingReplays(label.c_str(), kProgPc, TwoChargesProgram()), 0u) << label;
+
+		// The countdown, the spin and a loop of short blocks keep to the step interpreter's clock at every event test.
+		for (const u64 period : {u64{1}, u64{7}, u64{1} << 30})
+		{
+			RunSpin(label.c_str(), {ADDIU(reg::s0, reg::zero, 400), ADDIU(reg::s0, reg::s0, -1), BNE(reg::s0, reg::zero, -2), NOP,
+				JR(reg::ra), NOP}, u64{1} << 20, period, true);
+			RunSpin(label.c_str(), SpinProgram(), 3000, period, true);
+		}
+		if (rate != 0) // at 100% the spin skip takes most laps
+			EXPECT_GT(NoJITImprovements::GetTapeChainCountForTest(), 400u) << label << ": taken exits leave the tape";
 	}
 }
 
