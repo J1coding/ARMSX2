@@ -213,6 +213,16 @@ namespace gif_test_hooks
 
 	// Sees the path-1 bytes on their way to the ring, on the thread that sends them.
 	extern void (*g_path1_tap)(const u8* data, u32 size);
+
+	// When non-null, every completed GS packet is recorded here (its path and
+	// size in bytes) instead of going to MTGS, so a test sees the order in
+	// which the GIF unit granted the paths without a GS thread.
+	struct GsPacket
+	{
+		u32 path;
+		u32 size;
+	};
+	extern std::vector<GsPacket>* g_gs_packet_sink;
 }
 #endif
 
@@ -627,6 +637,13 @@ struct Gif_Unit
 	// Adds a finished GS Packet to the MTGS ring buffer
 	__fi void AddCompletedGSPacket(GS_Packet& gsPack, GIF_PATH path)
 	{
+#ifdef PCSX2_RECOMPILER_TESTS
+		if (gif_test_hooks::g_gs_packet_sink)
+		{
+			gif_test_hooks::g_gs_packet_sink->push_back({static_cast<u32>(path), gsPack.size});
+			return;
+		}
+#endif
 		if (gsPack.size == ~0u)
 			Gif_AddGSPacketMTVU(gsPack, path);
 		else
