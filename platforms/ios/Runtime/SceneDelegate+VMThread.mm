@@ -128,7 +128,10 @@ static void ARMSX2StartJITKeepalive()
 // JIT availability check for real devices. The allocation path can use MAP_JIT,
 // dual-map, or legacy mprotect depending on what iOS/LiveContainer permits.
 - (void)checkJITAndStartVM {
-#if !TARGET_OS_SIMULATOR
+#ifdef ARMSX2_APP_STORE
+    DarwinMisc::iPSX2_FORCE_EE_INTERP = 1;
+    [self startVMThread];
+#elif !TARGET_OS_SIMULATOR
     // Do not change the process-wide backend request underneath an active VM.
     if (s_vmThreadActive.load(std::memory_order_acquire)) {
         [self startVMThread];
