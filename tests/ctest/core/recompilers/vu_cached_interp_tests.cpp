@@ -1203,6 +1203,31 @@ TEST(VuCachedInterp, DivMatchesAtTheEdgesOfTheHostsRange)
 	}
 }
 
+// The database's VU round modes are for the recompilers: 1 + 0.75 ulp rounds down, on the tape too.
+TEST(VuCachedInterp, RoundsTowardZeroInEveryRoundMode)
+{
+	ASSERT_TRUE(RecompilerTestEnvironment::IsReady());
+	const std::vector<VuOp> prog = {{VIADD_L(vi::vi0, vi::vi0, vi::vi0), VMADD_U(mask::xyzw, vf::vf3, vf::vf1, vf::vf2)}, EBitNopPair(), NopPair()};
+	for (int vuIdx : {0, 1})
+	{
+		FPControlRegister& fpcr = vuIdx ? EmuConfig.Cpu.VU1FPCR : EmuConfig.Cpu.VU0FPCR;
+		const FPControlRegister saved = fpcr;
+		for (const FPRoundMode mode : {FPRoundMode::Nearest, FPRoundMode::PositiveInfinity, FPRoundMode::ChopZero})
+		{
+			fpcr.SetRoundMode(mode);
+			const auto seed = [&] {
+				vuRegs[vuIdx].ACC.f = {1.0f, 1.0f, 1.0f, 1.0f};
+				vuRegs[vuIdx].VF[1].f = {0.75f, 0.75f, 0.75f, 0.75f};
+				for (u32& lane : vuRegs[vuIdx].VF[2].UL)
+					lane = 0x34000000u; // 2^-23
+			};
+			for (const bool tape : {false, true})
+				EXPECT_EQ(RunSinglePass(vuIdx, prog, seed, 20000, tape).regs.VF[3].UL[0], 0x3F800000u) << "VU" << vuIdx << " tape " << tape;
+		}
+		fpcr = saved;
+	}
+}
+
 // Every store first moves a kick that is under way on: it changes a quadword that has not left, not one that has.
 TEST(VuCachedInterp, AStoreDuringAKickChangesOnlyWhatHasNotLeft)
 {
