@@ -1694,7 +1694,7 @@ static void EmitDivSet(std::vector<VuTapeOp>& tape, const vuaot::MvuOp& o)
 	VuTapeOp op{};
 	op.fn = Op_DivSet;
 	op.flags = static_cast<u8>(o.sFlag.write & 3u);
-	op.extra = static_cast<u8>(o.sFlag.doFlag ? (o.sFlag.write & 3u) : (o.sFlag.lastWrite & 3u));
+	op.extra = static_cast<u8>((o.sFlag.doFlag || o.lOp.isFSSET) ? (o.sFlag.write & 3u) : (o.sFlag.lastWrite & 3u));
 	tape.push_back(op);
 }
 
@@ -1909,7 +1909,7 @@ static void EmitLower(std::vector<VuTapeOp>& tape, u32 vuIndex, const vuaot::Mvu
 		case LOp::FSSET:
 			op.fn = Op_Fsset;
 			op.flags = o.sFlag.write & 3u;
-			op.extra = static_cast<u8>((o.sFlag.doFlag || o.doDivFlag) ? (o.sFlag.write & 3u) : (o.sFlag.lastWrite & 3u));
+			op.extra = static_cast<u8>(o.sFlag.doFlag ? (o.sFlag.write & 3u) : (o.sFlag.lastWrite & 3u));
 			op.imm = l.imm12;
 			tape.push_back(op);
 			return;
@@ -2465,10 +2465,13 @@ private:
 				else if (!o.swapOps)
 				{
 					EmitUpper(m_scratchTape, m_scratchFmacs, prepared, o, p);
-					if (!divCommitImm)
+					if (!divCommitImm && !o.lOp.isFSSET)
 						EmitDivSet(m_scratchTape, o);
 					EmitLower(m_scratchTape, m_vuIndex, o, p, pairCyc);
 					NoteLowerWrites(prepared, o, p.lower);
+					// A divide that lands in the same cycle as an FSSET goes on top of it.
+					if (!divCommitImm && o.lOp.isFSSET)
+						EmitDivSet(m_scratchTape, o);
 				}
 				else if (o.backupVF)
 				{
@@ -2753,6 +2756,10 @@ static void SyncCtxToVuRegs(VURegs* vu, const VuExecCtx& ctx, const vuaot::PipeS
 	const u32 mNow = exactM ? macRing[0] : lastMac;
 	const u32 cNow = exactC ? ctx.clipRing[0] : ctx.clipRing[(((endState.flagInfo >> 6) - 1u) & 3u)];
 
+	// From 4 cycles before it lands a divide is in the newest status, and an FSSET after it may have cleared its bits.
+	if (!exactS && endState.q <= 4)
+		vu->fdiv.statusflag = sNow;
+
 	vu->VI[REG_STATUS_FLAG].UL = sNow;
 	vu->VI[REG_MAC_FLAG].UL = mNow;
 	vu->VI[REG_CLIP_FLAG].UL = cNow;
@@ -2817,7 +2824,7 @@ static void SyncCtxToVuRegs(VURegs* vu, const VuExecCtx& ctx, const vuaot::PipeS
 			fp.flagreg = 0;
 			if (cVal != cPrev)
 				fp.flagreg |= (1 << REG_CLIP_FLAG);
-			if ((sPrev & ~sVal & 0xFC0u) != 0u)
+			if (((sPrev ^ sVal) & 0xFC0u) != 0u)
 				fp.flagreg |= (1 << REG_STATUS_FLAG);
 			vu->fmacwritepos = (vu->fmacwritepos + 1u) & 3u;
 			vu->fmaccount++;
@@ -2892,6 +2899,7 @@ static bool InitCtxFromVuRegs(VuExecCtx& ctx, vuaot::PipeState& entryState, cons
 	if (IsScalarPipeClean(vu))
 	{
 		InitCtxFromCleanVuRegs(ctx, vu, vuIndex, remaining);
+		entryState.needExactMatch = 2; // an FM* can read MAC flags older than the run
 		return true;
 	}
 

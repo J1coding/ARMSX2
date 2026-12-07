@@ -78,6 +78,25 @@ EEFPU_MODEL_CALL void vuMulShortTailBandVu1()
 
 alignas(16) static VECTOR s_rdZero[2];
 
+static __ri bool _vuFDIVflush(VURegs* VU)
+{
+	if (VU->fdiv.enable == 0)
+		return false;
+
+	if ((VU->cycle - VU->fdiv.sCycle) >= VU->fdiv.Cycle)
+	{
+		VUM_LOG("flushing FDIV pipe");
+
+		VU->fdiv.enable = 0;
+		VU->VI[REG_Q].UL = VU->fdiv.reg.UL;
+		// FDIV only affects D/I
+		VU->VI[REG_STATUS_FLAG].UL = (VU->VI[REG_STATUS_FLAG].UL & 0xFCF) | (VU->fdiv.statusflag & 0xC30);
+
+		return true;
+	}
+	return false;
+}
+
 static __ri bool _vuFMACflush(VURegs* VU)
 {
 	bool didflush = false;
@@ -102,7 +121,12 @@ static __ri bool _vuFMACflush(VURegs* VU)
 		// divide unit, which publishes both halves from its own pipe; FSSET is
 		// the exception and writes the whole sticky field.
 		if (VU->fmac[i].flagreg & (1 << REG_STATUS_FLAG))
+		{
+			// A stall can pass both landings at once: a divide that lands first goes under the FSSET.
+			if (VU->fdiv.sCycle + VU->fdiv.Cycle < VU->fmac[i].sCycle + VU->fmac[i].Cycle)
+				_vuFDIVflush(VU);
 			VU->VI[REG_STATUS_FLAG].UL = (VU->VI[REG_STATUS_FLAG].UL & 0x30) | (VU->fmac[i].statusflag & 0xFC0) | (VU->fmac[i].statusflag & 0xF);
+		}
 		else
 			VU->VI[REG_STATUS_FLAG].UL = (VU->VI[REG_STATUS_FLAG].UL & 0xFF0) | (VU->fmac[i].statusflag & 0x3C0) | (VU->fmac[i].statusflag & 0xF);
 		VU->VI[REG_MAC_FLAG].UL = VU->fmac[i].macflag;
@@ -132,25 +156,6 @@ static __ri bool _vuIALUflush(VURegs* VU)
 		didflush = true;
 	}
 	return didflush;
-}
-
-static __ri bool _vuFDIVflush(VURegs* VU)
-{
-	if (VU->fdiv.enable == 0)
-		return false;
-
-	if ((VU->cycle - VU->fdiv.sCycle) >= VU->fdiv.Cycle)
-	{
-		VUM_LOG("flushing FDIV pipe");
-
-		VU->fdiv.enable = 0;
-		VU->VI[REG_Q].UL = VU->fdiv.reg.UL;
-		// FDIV only affects D/I
-		VU->VI[REG_STATUS_FLAG].UL = (VU->VI[REG_STATUS_FLAG].UL & 0xFCF) | (VU->fdiv.statusflag & 0xC30);
-
-		return true;
-	}
-	return false;
 }
 
 static __ri bool _vuEFUflush(VURegs* VU)
@@ -188,12 +193,10 @@ void _vuFlushAll(VURegs* VU)
 
 	if (VU->fdiv.enable)
 	{
-		VU->fdiv.enable = 0;
-		VU->VI[REG_Q].UL = VU->fdiv.reg.UL;
-		VU->VI[REG_STATUS_FLAG].UL = (VU->VI[REG_STATUS_FLAG].UL & 0xFCF) | (VU->fdiv.statusflag & 0xC30);
-
 		if ((VU->cycle - VU->fdiv.sCycle) < VU->fdiv.Cycle)
 			VU->cycle = VU->fdiv.sCycle + VU->fdiv.Cycle;
+		_vuFMACflush(VU);
+		_vuFDIVflush(VU);
 	}
 
 	if (VU->efu.enable)
@@ -411,7 +414,8 @@ static __ri void _vuFDIVAdd(VURegs* VU, int cycles)
 	VU->fdiv.sCycle = VU->cycle;
 	VU->fdiv.Cycle = cycles;
 	VU->fdiv.reg.F = VU->q.F;
-	VU->fdiv.statusflag = VU->statusflag;
+	// Only this divide's own sticky bits: an FSSET may clear the older ones before it lands.
+	VU->fdiv.statusflag = (VU->statusflag & 0x30) | ((VU->statusflag & 0x30) << 6);
 }
 
 static __ri void _vuEFUAdd(VURegs* VU, int cycles)
