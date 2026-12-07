@@ -93,7 +93,10 @@
 #include "pcsx2/IopCounters.h"
 #include "pcsx2/MTVU.h"
 #include "pcsx2/R3000A.h"
+#include "pcsx2/no-jit-improvements.h"
 #include "pcsx2/Vif_Dma.h"
+#include "pcsx2/Vif_Dynarec.h"
+#include "pcsx2/VuCachedInterp.h"
 
 #include "pcsx2/ee_divtrace.h"
 #ifndef XXH_versionNumber
@@ -1108,7 +1111,10 @@ static void PrintCommandLineHelp(const char* progname)
 	std::fprintf(stderr, "  --pad-script <file>: in a --liverun, play this pad script (SIO/Pad/PadScript.h), frame 0 at the savestate load.\n");
 	std::fprintf(stderr, "  --pad-record <file>: in a --liverun, record the pad input as a pad script, frame 0 at the savestate load.\n");
 	std::fprintf(stderr, "  --frame-hashes <file>: in a --liverun, write one line per frame: frame, EE cycle, hashes of the EE registers,\n");
-	std::fprintf(stderr, "               EE RAM and scratchpad, IOP RAM, VU0 and VU1 memory. Two runs from one state compare line by line.\n");
+	std::fprintf(stderr, "               EE RAM and scratchpad, IOP RAM, VU0 and VU1 memory, VU0's registers, and every PATH1 byte sent so far.\n");
+	std::fprintf(stderr, "               Two runs from one state compare line by line.\n");
+	std::fprintf(stderr, "  --no-vif-rec: unpack VIF data in C, as a phone without code memory does.\n");
+	std::fprintf(stderr, "  --step ee,iop,vu: run the named interpreters one instruction at a time, without their tapes.\n");
 	std::fprintf(stderr, "  --iop-assert-log: an IOP thread ownership assert (a Devel build's IOP_SIDE_ASSERT/EE_SIDE_ASSERT) logs\n");
 	std::fprintf(stderr, "               the first violation at each site and the run goes on, instead of stopping at the first. The\n");
 	std::fprintf(stderr, "               IOPTHREAD: line at the end of the run says how many there were.\n");
@@ -1518,6 +1524,22 @@ bool EERunner::ParseCommandLineArgs(int argc, char* argv[], VMBootParameters& pa
 				s_pad_record_path = StringUtil::StripWhitespace(argv[++i]);
 				continue;
 			}
+#ifdef PCSX2_RECOMPILER_TESTS
+			else if (CHECK_ARG("--no-vif-rec"))
+			{
+				g_vif_no_dynarec_for_test = true;
+				continue;
+			}
+			else if (CHECK_ARG_PARAM("--step"))
+			{
+				const std::string_view parts = argv[++i];
+				const auto has = [parts](std::string_view part) { return parts.find(part) != std::string_view::npos; };
+				NoJITImprovements::SetStepForTest(has("ee"));
+				psxIntSetTapeEnabledForTest(!has("iop"));
+				VuCachedInterp::SetEnabled(!has("vu"));
+				continue;
+			}
+#endif
 			else if (CHECK_ARG_PARAM("--frame-hashes"))
 			{
 				s_frame_hashes_path = StringUtil::StripWhitespace(argv[++i]);
@@ -5522,6 +5544,13 @@ static void StressStep(u32 frame)
 	}
 }
 
+static XXH3_state_t s_path1_hash;
+
+static void HashPath1(const u8* data, u32 size)
+{
+	XXH3_64bits_update(&s_path1_hash, data, size);
+}
+
 // The machine's state at the end of a liverun frame, for --frame-hashes. Each part is hashed on its own, so a
 // comparison of two runs says which part moved first. The EE cycle is printed as it is.
 static void WriteFrameHashes(std::FILE* out, u32 frame)
@@ -5534,10 +5563,14 @@ static void WriteFrameHashes(std::FILE* out, u32 frame)
 	const u64 iop_ram = iopMem ? XXH3_64bits(iopMem->Main, Ps2MemSize::IopRam) : 0;
 	const u64 vu0 = XXH3_64bits_withSeed(VU0.Mem, VU0_MEMSIZE, XXH3_64bits(VU0.Micro, VU0_PROGSIZE));
 	const u64 vu1 = XXH3_64bits_withSeed(VU1.Mem, VU1_MEMSIZE, XXH3_64bits(VU1.Micro, VU1_PROGSIZE));
-	std::fprintf(out, "%u %llu %016llx %016llx %016llx %016llx %016llx\n", frame,
+	// VU0's register file, flags, flag instances, Q and P with their pending values, its clock and its run
+	// flags: everything in VURegs ahead of the memory pointers.
+	const u64 vu0_regs = XXH3_64bits(&VU0, offsetof(VURegs, Mem));
+	std::fprintf(out, "%u %llu %016llx %016llx %016llx %016llx %016llx %016llx %016llx\n", frame,
 		static_cast<unsigned long long>(cpuRegs.cycle), static_cast<unsigned long long>(regs),
 		static_cast<unsigned long long>(ee_ram), static_cast<unsigned long long>(iop_ram),
-		static_cast<unsigned long long>(vu0), static_cast<unsigned long long>(vu1));
+		static_cast<unsigned long long>(vu0), static_cast<unsigned long long>(vu1),
+		static_cast<unsigned long long>(vu0_regs), static_cast<unsigned long long>(XXH3_64bits_digest(&s_path1_hash)));
 }
 
 static int RunLiveRun()
@@ -5578,7 +5611,11 @@ static int RunLiveRun()
 			Console.ErrorFmt("liverun: --frame-hashes: {}", error.GetDescription());
 			return EXIT_FAILURE;
 		}
-		std::fprintf(frame_hashes, "# frame ee_cycle ee_regs ee_ram iop_ram vu0_mem vu1_mem\n");
+		std::fprintf(frame_hashes, "# frame ee_cycle ee_regs ee_ram iop_ram vu0_mem vu1_mem vu0_regs path1\n");
+		XXH3_64bits_reset(&s_path1_hash);
+#ifdef PCSX2_RECOMPILER_TESTS
+		gif_test_hooks::g_path1_tap = HashPath1;
+#endif
 	}
 
 	if (!VMManager::LoadState(s_savestate_path.c_str(), &error))

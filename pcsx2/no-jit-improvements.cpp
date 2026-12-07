@@ -2896,10 +2896,14 @@ namespace NoJITImprovements
 			return true;
 		}
 
+#ifdef PCSX2_RECOMPILER_TESTS
+		static bool s_step_for_test = false;
+#endif
+
 		static bool IsCacheEnabled()
 		{
 #if defined(PCSX2_RECOMPILER_TESTS)
-			if (ee_divtrace::g_enabled.load(std::memory_order_relaxed))
+			if (s_step_for_test || ee_divtrace::g_enabled.load(std::memory_order_relaxed))
 				return false;
 #endif
 #if defined(EXTRA_DEBUG) || defined(PCSX2_DEVBUILD)
@@ -3108,6 +3112,11 @@ namespace NoJITImprovements
 	}
 
 #ifdef PCSX2_RECOMPILER_TESTS
+	void SetStepForTest(bool step)
+	{
+		s_step_for_test = step;
+	}
+
 	bool IsCacheEnabledForTest()
 	{
 		return IsCacheEnabled();

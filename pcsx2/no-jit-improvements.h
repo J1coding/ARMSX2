@@ -188,6 +188,7 @@ namespace NoJITImprovements
 	}
 
 #ifdef PCSX2_RECOMPILER_TESTS
+	void SetStepForTest(bool step); // run the plain interpreter in place of the tape
 	bool IsCacheEnabledForTest();
 	u64 GetTapeSpecializedOpCountForTest();
 	u64 GetTapeChainCountForTest();

@@ -46,11 +46,19 @@ alignas(16) extern u32      nVifMask[3][4][4];         // [MaskNumber][CycleNumb
 
 static constexpr bool newVifDynaRec = 1; // Use code in Vif_Dynarec.inl
 
+#ifdef PCSX2_RECOMPILER_TESTS
+inline bool g_vif_no_dynarec_for_test = false; // unpack as a phone without code memory does
+#endif
+
 /// Generated VIF unpackers share the VM executable-code allocation.  The
 /// interpreter-only iOS path deliberately leaves that allocation absent, so
 /// every VIF dispatch site must use this capability check before touching a
 /// generated unpacker or its cache.
 inline bool CanUseVifDynarec()
 {
+#ifdef PCSX2_RECOMPILER_TESTS
+	if (g_vif_no_dynarec_for_test)
+		return false;
+#endif
 	return newVifDynaRec && SysMemory::HasCodeMemory();
 }
