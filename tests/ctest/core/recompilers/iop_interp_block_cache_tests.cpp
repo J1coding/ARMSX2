@@ -17,6 +17,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstring>
 #include <initializer_list>
 #include <string>
@@ -542,6 +543,45 @@ TEST(IopInterpBlockCache, IdleSpinSkipsWholeTripsAndLandsWhereTheLoopWould)
 			}
 		}
 	}
+
+	// Two events pending, around a trip's end and around each other. Neither DMA is busy, so a due one only clears
+	// its bit and the spin goes on to the next. The trip is 2 cycles, the slice ends after 4,000.
+	Fill(kProg, 0x10);
+	Load(kProg, {J(At(0)), NOP});
+	for (const s32 first : {1, 2, 3, 4, 999, 1000, 1001, 5000})
+	{
+		for (const s32 second : {first, first + 1, first + 2, 1500, 3999, 4000, 4001})
+		{
+			Seed(kProg);
+			psxRegs.interrupt = (1u << IopEvt_Dma11) | (1u << IopEvt_Dma12);
+			psxRegs.sCycle[IopEvt_Dma11] = psxRegs.sCycle[IopEvt_Dma12] = psxRegs.cycle;
+			psxRegs.eCycle[IopEvt_Dma11] = second;
+			psxRegs.eCycle[IopEvt_Dma12] = first;
+			const Pass legacy = RunAndCompare(
+				"events in " + std::to_string(first) + " and " + std::to_string(second), windows, 8 * 4000);
+			EXPECT_EQ(legacy.snap.regs.interrupt == 0, std::max(first, second) <= 4000);
+			EXPECT_GT(psxIntGetTapeIdleTripsSkippedForTest(), 2u * 1900u) << "a pending event stopped the skip";
+		}
+	}
+
+	// The event raises an interrupt, and its handler counts until the slice ends, so a trip too many or too few shows.
+	Load(kVector, {ADDIU(t0, t0, 1), J(kVector), NOP});
+	for (const s32 due : {1, 2, 3, 4, 5, 6, 999, 1000, 1001})
+	{
+		Seed(kProg);
+		psxRegs.CP0.n.Status = 0x401;
+		psxRegs.interrupt = 1u << IopEvt_Dma11;
+		psxRegs.sCycle[IopEvt_Dma11] = psxRegs.cycle;
+		psxRegs.eCycle[IopEvt_Dma11] = due;
+		HW_DMA11_CHCR = 0x01000000;
+		HW_DMA_ICR2 = 1u << 20;
+		psxHu32(HW_ISTAT) = 0;
+		psxHu32(HW_IMASK) = 1u << 3;
+		psxHu32(HW_ICTRL) = 1;
+		const Pass legacy = RunAndCompare("interrupt in " + std::to_string(due), windows, 8 * 4000);
+		EXPECT_GT(legacy.snap.regs.GPR.n.t0, 900u);
+	}
+	psxHu32(HW_ICTRL) = 0;
 
 	// Each tape pass runs 50,000 trips; all but the first and last few are skipped.
 	Fill(kProg, 0x10);

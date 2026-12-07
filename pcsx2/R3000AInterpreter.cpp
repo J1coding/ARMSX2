@@ -13,6 +13,9 @@
 #include "IopThread/EeBridge.h"
 #include "no-jit-improvements.h"
 
+#include <algorithm>
+#include <bit>
+
 using namespace R3000A;
 
 // Used to flag delay slot instructions when throwig exceptions.
@@ -790,6 +793,28 @@ IOP_COLD static IOP_RET Slow_TakenChain(IOP_ARGS)
 	IOP_CHAIN_TO(next);
 }
 
+// What iopEventTest sets iopNextEventCycle to while neither the counters nor a pending event are due. Returns the
+// cycles until the first of them, which is 0 or less when one is.
+static __fi s64 NextEventCycle(u64 cycle, u64* next)
+{
+	const u64 start = psxNextStartCounter;
+	const s32 delta = psxNextDeltaCounter;
+	*next = cycle + iopWaitCycles;
+	if (delta < static_cast<s32>(*next - start))
+		*next = start + delta;
+	s64 due_in = static_cast<s64>(delta) - static_cast<s32>(cycle - start);
+	for (u32 pending = psxRegs.interrupt; pending != 0; pending &= pending - 1u)
+	{
+		const u32 n = std::countr_zero(pending);
+		const u64 set_at = psxRegs.sCycle[n];
+		const s32 wait = psxRegs.eCycle[n];
+		if (static_cast<s32>(*next - set_at) > wait)
+			*next = set_at + wait;
+		due_in = std::min(due_in, static_cast<s64>(wait) - static_cast<s32>(cycle - set_at));
+	}
+	return due_in;
+}
+
 // The legacy order after a taken branch: event test, PS1 hand-back, timeslice accounting.
 IOP_COLD static IOP_RET Slow_TakenExit(IOP_ARGS)
 {
@@ -901,18 +926,17 @@ static IOP_RET Op_TermBranch(IOP_ARGS)
 		IOP_TAIL(Slow_FallthroughChain);
 	}
 
-	// iopEventTest inline while it has nothing to do: no counter due, no event pending, no
+	// iopEventTest inline while it has nothing to do: no counter or event due, no
 	// interrupt raised. Anything else, and PS1 mode, takes the real one in Slow_TakenExit.
-	const u64 start = psxNextStartCounter;
-	const s32 delta = psxNextDeltaCounter;
-	if (static_cast<int>(cycle - start) >= delta || psxRegs.interrupt || (psxHu32(HW_ICFG) & 8) ||
+	u64 next_event;
+	const s64 due_in = NextEventCycle(cycle, &next_event);
+	if (due_in <= 0 || (psxHu32(HW_ICFG) & 8) ||
 		(psxHu32(HW_ICTRL) != 0 && (psxHu32(HW_ISTAT) & psxHu32(HW_IMASK)) != 0)) [[unlikely]]
 	{
 		PublishTaken(ctx, target, cycle);
 		IOP_TAIL(Slow_TakenExit);
 	}
-	const u64 wait = cycle + iopWaitCycles;
-	psxRegs.iopNextEventCycle = delta < static_cast<s32>(wait - start) ? start + delta : wait;
+	psxRegs.iopNextEventCycle = next_event;
 
 	psxRegs.iopCycleEE -= (cycle - ctx->iterStartCycle) * 8;
 	if (psxRegs.iopCycleEE <= 0) [[unlikely]]
@@ -924,15 +948,15 @@ static IOP_RET Op_TermBranch(IOP_ARGS)
 	ctx->iterStartCycle = cycle;
 	if (IdleSpin && target == blk->start_pc)
 	{
-		// Take at once every whole trip that reaches neither the counter nor the end of the slice; the next runs for real.
+		// Take at once every whole trip that reaches neither an event nor the end of the slice; the next runs for real.
 		const s64 step = blk->insn_count;
-		const s64 trips = std::min((delta - 1 - static_cast<s32>(cycle - start)) / step, (psxRegs.iopCycleEE - 1) / (step * 8));
+		const s64 trips = std::min((due_in - 1) / step, (psxRegs.iopCycleEE - 1) / (step * 8));
 		cycle += static_cast<u64>(trips * step);
 		psxRegs.iopCycleEE -= static_cast<s32>(trips * step * 8);
 		ctx->cycleBase = cycle;
 		ctx->iterStartCycle = cycle;
-		const u64 skipped_wait = cycle + iopWaitCycles;
-		psxRegs.iopNextEventCycle = delta < static_cast<s32>(skipped_wait - start) ? start + delta : skipped_wait;
+		NextEventCycle(cycle, &next_event);
+		psxRegs.iopNextEventCycle = next_event;
 #ifdef PCSX2_RECOMPILER_TESTS
 		s_tape_idle_trips += static_cast<u64>(trips);
 #endif
