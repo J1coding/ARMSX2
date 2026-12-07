@@ -15,7 +15,11 @@ namespace vtlb_private
 }
 
 #if defined(__clang__) && (defined(__aarch64__) || defined(_M_ARM64))
+#if __has_attribute(preserve_none)
 #define EE_TAPE_CC __attribute__((preserve_none))
+#else
+#define EE_TAPE_CC
+#endif
 #define EE_TAPE_MUSTTAIL [[clang::musttail]]
 #define EE_TAPE_DIRECT_THREADED 1
 #else

@@ -1855,7 +1855,8 @@ namespace EmuFolders
 
 // ------------ CPU / Recompiler Options ---------------
 
-// (ARM64 Phase 7.8) microVU0/1 are now ported, so REC_VU1/THREAD_VU1 track the config
+// THREAD_VU1 holds with the VU1 interpreter too, which runs on the VU thread as microVU does.
+// (ARM64 Phase 7.8) microVU0/1 are now ported, so REC_VU1 tracks the config
 // on both architectures — the old ARM64 hardcoded-false stub would make GetGSPacketSize
 // take its `!REC_VU1` path and return the XGKICK packet size with the bit31 EOP flag set,
 // which mVU_XGKICK_ then mis-reads as a multi-GB transfer (memcpy crash on the first kick).
