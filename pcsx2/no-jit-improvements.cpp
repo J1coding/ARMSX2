@@ -1697,6 +1697,18 @@ namespace NoJITImprovements
 			EE_NEXT();
 		}
 
+		// ADD, SUB and ADDI. The interpreter adds SUB's negated rt; a sum that overflows is left to it.
+		template <bool Imm, bool Sub>
+		static EE_RET_TYPE Op_AddTrap(EE_ARGS)
+		{
+			const u32 rt = Imm ? op->imm : gpr[op->rt].UL[0];
+			s32 sum;
+			if (__builtin_add_overflow(gpr[op->rs].SL[0], static_cast<s32>(Sub ? 0u - rt : rt), &sum)) [[unlikely]]
+				EE_TAIL(Op_Generic);
+			gpr[op->rd].SD[0] = sum;
+			EE_NEXT();
+		}
+
 		// With VU0 idle, COP2_SPECIAL's _vu0FinishMicro returns at once, so the
 		// op is its table entry alone. rs picks SPECIAL2 over SPECIAL1, rd the slot.
 		static EE_RET_TYPE Op_Cop2Macro(EE_ARGS)
@@ -2228,6 +2240,16 @@ namespace NoJITImprovements
 						case 0x14: out.fn = rd ? Op_DSLLV : Op_NOP; out.rd = rd; out.rs = rs; out.rt = rt; return true;
 						case 0x16: out.fn = rd ? Op_DSRLV : Op_NOP; out.rd = rd; out.rs = rs; out.rt = rt; return true;
 						case 0x17: out.fn = rd ? Op_DSRAV : Op_NOP; out.rd = rd; out.rs = rs; out.rt = rt; return true;
+						// Into $zero they can still overflow, so that stays generic.
+						case 0x20:
+						case 0x22:
+							if (!rd)
+								break;
+							out.fn = funct == 0x20 ? Op_AddTrap<false, false> : Op_AddTrap<false, true>;
+							out.rd = rd;
+							out.rs = rs;
+							out.rt = rt;
+							return true;
 						case 0x21: out.fn = rd ? Op_ADDU : Op_NOP; out.rd = rd; out.rs = rs; out.rt = rt; return true;
 						case 0x23: out.fn = rd ? Op_SUBU : Op_NOP; out.rd = rd; out.rs = rs; out.rt = rt; return true;
 						case 0x24: out.fn = rd ? Op_AND : Op_NOP; out.rd = rd; out.rs = rs; out.rt = rt; return true;
@@ -2248,6 +2270,14 @@ namespace NoJITImprovements
 					}
 					break;
 				}
+				case 0x08:
+					if (!rt)
+						break;
+					out.fn = Op_AddTrap<true, false>;
+					out.rd = rt;
+					out.rs = rs;
+					out.imm = sext16;
+					return true;
 				case 0x09: out.fn = rt ? Op_ADDIU : Op_NOP; out.rd = rt; out.rs = rs; out.imm = sext16; return true;
 				case 0x0A: out.fn = rt ? Op_SLTI : Op_NOP; out.rd = rt; out.rs = rs; out.imm = sext16; return true;
 				case 0x0B: out.fn = rt ? Op_SLTIU : Op_NOP; out.rd = rt; out.rs = rs; out.imm = sext16; return true;
