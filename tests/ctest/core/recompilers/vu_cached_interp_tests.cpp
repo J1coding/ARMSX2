@@ -1184,6 +1184,25 @@ TEST(VuCachedInterp, StickyOnlyFmacsKeepTheStatusExact)
 	EXPECT_GT(VuCachedInterp::GetStats(1).stickyFmacs, 0u);
 }
 
+// The tape divides on the host where the exponents are ordinary and the answer is kept; the stepper's run keeps it.
+TEST(VuCachedInterp, DivMatchesAtTheEdgesOfTheHostsRange)
+{
+	ASSERT_TRUE(RecompilerTestEnvironment::IsReady());
+	const std::vector<VuOp> prog = {{VDIV_L(vf::vf1, 0, vf::vf2, 0), VNOP_U()}, {VWAITQ_L(), VNOP_U()}, EBitNopPair(), NopPair()};
+	static constexpr u32 kExps[] = {0, 1, 2, 64, 125, 126, 127, 128, 129, 253, 254, 255};
+	static constexpr u32 kFracs[] = {0, 1, 0x2AAAAB, 0x7FFFFF};
+	for (u32 n = 0; n < std::size(kExps) * std::size(kExps) * 16u; ++n)
+	{
+		const u32 fs = 0x80000000u | (kExps[n / 16u % std::size(kExps)] << 23) | kFracs[n & 3u];
+		const u32 ft = (kExps[n / 16u / std::size(kExps)] << 23) | kFracs[(n >> 2) & 3u];
+		AssertExactParity(1, "div", prog, [&] {
+			VU1.VF[1].UL[0] = fs;
+			VU1.VF[2].UL[0] = ft;
+		});
+		ASSERT_FALSE(HasFailure()) << std::hex << fs << " / " << ft;
+	}
+}
+
 // The tape works ahead on a broadcast ft and reuses that until the register, Q or I changes.
 TEST(VuCachedInterp, BroadcastMultipliesSeeEveryWriteToFt)
 {

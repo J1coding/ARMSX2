@@ -958,7 +958,7 @@ static VU_RET_TYPE Op_Fsset(VU_ARGS)
 	VU_NEXT();
 }
 
-static VU_RET_TYPE Op_Div(VU_ARGS)
+static __noinline VU_RET_TYPE Op_DivSlow(VU_ARGS)
 {
 	const u32 fs = vu->VF[op->fs].UL[op->mask & 3u];
 	const u32 ft = vu->VF[op->ft].UL[(op->mask >> 2) & 3u];
@@ -976,6 +976,26 @@ static VU_RET_TYPE Op_Div(VU_ARGS)
 	ctx->qPipe[op->extra] = q;
 	ctx->divFlag = cause | (cause << 6);
 	VU_NEXT();
+}
+
+// The host's chopped quotient is the divide unit's or one step under it, where both exponents and its own are ordinary.
+static VU_RET_TYPE Op_Div(VU_ARGS)
+{
+	const u32 fs = vu->VF[op->fs].UL[op->mask & 3u];
+	const u32 ft = vu->VF[op->ft].UL[(op->mask >> 2) & 3u];
+	const u32 es = (fs >> 23) & 0xFFu;
+	const u32 et = (ft >> 23) & 0xFFu;
+	if (es - 1u < 254u && et - 1u < 254u && es - et + 125u < 253u) [[likely]]
+	{
+		const u64 up = EeFpuModel::Kept::DivideUp((fs & 0x7FFFFFu) | 0x800000u, (ft & 0x7FFFFFu) | 0x800000u);
+		if (up <= 1u) [[likely]]
+		{
+			ctx->qPipe[op->extra] = std::bit_cast<u32>(std::bit_cast<float>(fs) / std::bit_cast<float>(ft)) + static_cast<u32>(up);
+			ctx->divFlag = 0u;
+			VU_NEXT();
+		}
+	}
+	VU_TAIL(Op_DivSlow);
 }
 
 static VU_RET_TYPE Op_Sqrt(VU_ARGS)
