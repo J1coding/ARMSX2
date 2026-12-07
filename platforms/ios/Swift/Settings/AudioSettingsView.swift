@@ -224,7 +224,11 @@ struct AudioSettingsView: View {
 
             if audioPack.customUIAudioEnabled {
                 ForEach(MenuAudioPackManager.Sound.allCases, id: \.self) { sound in
+#if ARMSX2_APP_STORE
+                    if sound != .noJIT { customSoundRow(sound) }
+#else
                     customSoundRow(sound)
+#endif
                 }
             }
         } header: {
@@ -398,6 +402,9 @@ struct AudioSettingsView: View {
         order += ["settings.audio.ui-volume", "settings.audio.custom"]
         if audioPack.customUIAudioEnabled {
             for sound in MenuAudioPackManager.Sound.allCases {
+#if ARMSX2_APP_STORE
+                if sound == .noJIT { continue }
+#endif
                 if audioPack.hasSound(sound) { order.append(soundTarget(sound, "play")) }
                 if !audioPack.isWorking {
                     order.append(soundTarget(sound, "choose"))

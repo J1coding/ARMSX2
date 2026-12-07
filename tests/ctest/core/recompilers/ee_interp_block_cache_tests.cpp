@@ -4463,26 +4463,6 @@ TEST(EeInterpBlockCache, FaultsStoresAndClockReadsSeeExactStateInEveryPlace)
 		{
 			const std::vector<u32> prog = PlacedWordProgram(placed.word, at);
 			const std::string label = std::string(placed.name) + ", place " + std::to_string(static_cast<int>(at));
-			if (placed.word == ADD(reg::v0, reg::t5, reg::t5) &&
-				(at == WordAt::TakenSlot || at == WordAt::LikelySlot || at == WordAt::JumpSlot))
-			{
-				// The step interpreter syncs the clock once more here than the tape does, so only EPC and Cause are checked.
-				LoadWords(kProgPc, prog);
-				intCpu.Reset();
-				ResetAndSeedBase(kProgPc);
-				cpuRegs.nextEventCycle = 1u << 30;
-				EXPECT_LT(intEeExecuteCachedForTest(kParkingPc, 1u << 12), 1u << 12) << label;
-				u64 epcs = 0;
-				u64 causes = 0;
-				for (u32 lap = 0; lap < 4; ++lap)
-				{
-					epcs = (((epcs << 1) + kPlacedPc + 4 * 21) << 1) + kPlacedPc + 4 * 31;
-					causes = (((causes << 1) + 0xFFFFFFFF80000030u) << 1) + 0x30u;
-				}
-				EXPECT_EQ(cpuRegs.GPR.n.s2.UD[0], epcs) << label;
-				EXPECT_EQ(cpuRegs.GPR.n.s3.UD[0], causes) << label;
-				continue;
-			}
 			for (const bool die : {true, false})
 			{
 				for (const u64 period : {u64{1}, u64{9}, u64{1} << 30})

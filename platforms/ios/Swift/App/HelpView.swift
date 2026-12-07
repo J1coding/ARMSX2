@@ -98,6 +98,13 @@ private let helpData: [HelpSection] = [
         ),
     ]),
 ]
+#if ARMSX2_APP_STORE
+.map { section in
+    HelpSection(title: section.title, icon: section.icon, items: section.items.filter {
+        $0.question != "Fastmem" && !$0.question.contains("JIT")
+    })
+}
+#endif
 
 struct HelpView: View {
     @State private var settings = SettingsStore.shared

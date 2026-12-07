@@ -37,6 +37,7 @@ struct CPUTab: View {
     var body: some View {
         PerGameTab(title: settings.localized("CPU & Speedhacks")) {
             Section(settings.localized("CPU")) {
+#if !ARMSX2_APP_STORE
                 Picker(settings.localized("EE Core"), selection: $eeCoreType) {
                     Text(settings.localized("ARM64 JIT")).tag(2)
                     Text(settings.localized("Interpreter")).tag(1)
@@ -55,6 +56,7 @@ struct CPUTab: View {
                 Text(settings.localized("Interpreter is slower, but can help isolate EE JIT crashes for specific games. Reset/relaunch after changing it."))
                     .font(.caption)
                     .foregroundStyle(.secondary)
+#endif
 
                 Toggle("MTVU", isOn: $mtvu)
                     .controllerAccessibilityToggleTarget(
@@ -66,6 +68,7 @@ struct CPUTab: View {
                 Text(settings.localized("MTVU can improve performance and may help some visual issues, but can cause compatibility problems. Reset/relaunch after changing it."))
                     .font(.caption)
                     .foregroundStyle(.secondary)
+#if !ARMSX2_APP_STORE
                 Picker(settings.localized("IOP Recompiler"), selection: $perGameIOP) {
                     Text(settings.localized("Use Global")).tag(-1)
                     Text(settings.localized("ARM64 JIT")).tag(1)
@@ -106,6 +109,7 @@ struct CPUTab: View {
                 Text(settings.localized("IOP, VU0, and VU1 handle PS2 sub-processors. JIT is much faster; Interpreter is a fallback for the rare game that breaks under JIT. Reset or relaunch the game after changing these."))
                     .font(.caption)
                     .foregroundStyle(.secondary)
+#endif
             }
 
             Section("Performance / Compatibility") {

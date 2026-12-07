@@ -417,3 +417,7 @@ typedef void (^ARMSX2RetroAchievementsCompletion)(BOOL success, NSString * _Nonn
 + (void)capturePausedFrameWithCompletion:(nonnull void (^)(NSData *_Nullable png))completion;
 
 @end
+
+#ifdef ARMSX2_APP_STORE
+FOUNDATION_EXPORT NSString *_Nonnull ARMSX2SourceCommit(void);
+#endif

@@ -369,6 +369,9 @@ final class PerGameSettingsControllerCoordinator {
                 "per-game.cpu.vu1-recompiler",
                 "per-game.cpu.ee-cycle-rate",
             ]
+#if ARMSX2_APP_STORE
+            order.removeAll { $0.hasSuffix("-recompiler") || $0 == "per-game.cpu.ee-core" }
+#endif
             if draft.eeCycleRate != PerGameSettingsDraft.eeCycleRateUseGlobalSentinel {
                 order.append("per-game.cpu.reset-ee-cycle-rate")
             }

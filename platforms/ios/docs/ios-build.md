@@ -72,6 +72,8 @@ the Swift UI at `-Onone`. It builds in `build/device-fast`, writes
 
 `APP_STORE=ON ./scripts/build-ios-ipa.sh` builds it as an App Store release,
 which treats running without JIT as normal: no JIT prompt, badge or warnings.
+Its core is built apart, in `build/core-device-appstore`. The build fails when
+`scripts/check_app_store.py` still finds JIT code or private calls in the app.
 
 ## Automatic Signing
 

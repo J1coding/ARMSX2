@@ -15,7 +15,11 @@ namespace vtlb_private
 }
 
 #if defined(__clang__) && (defined(__aarch64__) || defined(_M_ARM64))
+#if __has_attribute(preserve_none)
 #define EE_TAPE_CC __attribute__((preserve_none))
+#else
+#define EE_TAPE_CC
+#endif
 #define EE_TAPE_MUSTTAIL [[clang::musttail]]
 #define EE_TAPE_DIRECT_THREADED 1
 #else
@@ -94,7 +98,7 @@ namespace NoJITImprovements
 		u32 taken_pc = 0;
 		u32 fallthrough_pc = 0;
 		u32 gpr_writes = 0;
-		u32 chain_pc = ~0u; // start_pc, or ~0 if no block may chain into this one
+		u32 chain_pc = 0; // start_pc, or ~0 if no block may chain into this one
 	};
 	static_assert(sizeof(EEBlockHeader) == 64);
 

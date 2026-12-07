@@ -68,6 +68,9 @@ endif()
 project(ARMSX2iOS VERSION ${ARMSX2_VERSION} LANGUAGES C CXX)
 
 add_compile_definitions(ARMSX2_VERSION_STR="${ARMSX2_VERSION}")
+if(ARMSX2_APP_STORE)
+	add_compile_definitions(ARMSX2_APP_STORE=1)
+endif()
 
 if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
 	set(_M_ARM64 TRUE)
@@ -228,6 +231,10 @@ elseif(ARMSX2_REAL_DEVICE)
 else()
 	set(ARMSX2_CORE_PLATFORM sim)
 endif()
+# Its own directory, so switching flavour never rebuilds the other core.
+if(ARMSX2_APP_STORE)
+	string(APPEND ARMSX2_CORE_PLATFORM -appstore)
+endif()
 set(ARMSX2_CORE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/build/core-${ARMSX2_CORE_PLATFORM}")
 execute_process(
 	COMMAND ${CMAKE_COMMAND} -E env ARMSX2_CMAKE=${CMAKE_COMMAND} ARMSX2_NINJA=${ARMSX2_NINJA}
@@ -280,6 +287,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
 	armsx2_require_files(SWIFT_SOURCES)
 
 	configure_file("${CMAKE_SOURCE_DIR}/Info.plist.in" "${CMAKE_BINARY_DIR}/Info.plist" @ONLY)
+	if(ARMSX2_APP_STORE)
+		execute_process(COMMAND plutil -remove LSApplicationQueriesSchemes "${CMAKE_BINARY_DIR}/Info.plist"
+			COMMAND_ERROR_IS_FATAL ANY)
+	endif()
 
 	if(ARMSX2_REAL_DEVICE OR ARMSX2_MAC_CATALYST)
 		set(ARMSX2_CODE_SIGNING_ALLOWED "YES")
@@ -293,7 +304,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
 		set(ARMSX2_CODE_SIGN_IDENTITY "")
 	endif()
 
-	if(ARMSX2_ENABLE_JIT_ENTITLEMENTS)
+	if(ARMSX2_ENABLE_JIT_ENTITLEMENTS AND NOT ARMSX2_APP_STORE)
 		set(ARMSX2_CODE_SIGN_ENTITLEMENTS "${CMAKE_SOURCE_DIR}/Entitlements.plist")
 	else()
 		set(ARMSX2_CODE_SIGN_ENTITLEMENTS "")
@@ -367,6 +378,17 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
 			XCODE_ATTRIBUTE_MTL_ENABLE_DEBUG_INFO "$<IF:$<CONFIG:Debug>,INCLUDE_SOURCE,>"
 		)
 
+		if(ARMSX2_APP_STORE)
+			set(IOS_APP_STORE_FILES
+				"${CMAKE_SOURCE_DIR}/assets/Assets.xcassets"
+				"${CMAKE_SOURCE_DIR}/assets/PrivacyInfo.xcprivacy"
+				"${ARMSX2_ROOT}/bin/docs/GPL.html"
+				"${ARMSX2_ROOT}/bin/docs/ThirdPartyLicenses.html"
+			)
+			target_sources(ARMSX2iOS PRIVATE ${IOS_APP_STORE_FILES})
+			set_source_files_properties(${IOS_APP_STORE_FILES} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+			set_target_properties(ARMSX2iOS PROPERTIES XCODE_ATTRIBUTE_ASSETCATALOG_COMPILER_APPICON_NAME AppIcon)
+		endif()
 		set(BOOT_SPLASH_VIDEO "${CMAKE_SOURCE_DIR}/assets/video/boot_intro.mp4")
 		set(IOS_APP_ICON_FILES
 			"${CMAKE_SOURCE_DIR}/assets/Assets.xcassets/AppIcon.appiconset/icon-20.png"
@@ -549,9 +571,6 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
 	)
 	if(ARMSX2_MAC_CATALYST)
 		target_compile_definitions(ARMSX2iOS PRIVATE ARMSX2_MAC_CATALYST_BUILD=1)
-	endif()
-	if(ARMSX2_APP_STORE)
-		target_compile_definitions(ARMSX2iOS PRIVATE ARMSX2_APP_STORE=1)
 	endif()
 
 	target_include_directories(ARMSX2iOS PRIVATE

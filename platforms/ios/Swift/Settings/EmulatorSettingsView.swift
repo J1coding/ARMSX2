@@ -26,6 +26,7 @@ struct EmulatorSettingsView: View {
 
     var body: some View {
         Form {
+#if !ARMSX2_APP_STORE
             Section {
                 Toggle(isOn: Binding(
                     get: { settings.eeCoreType != 1 },
@@ -76,6 +77,7 @@ struct EmulatorSettingsView: View {
             } header: {
                 Text(settings.localized("CPU Recompiler"))
             }
+#endif
 
             Section {
                 modePicker("EE FPU Round Mode", id: "ee-fpu-round", selection: $settings.eeFpuRoundMode, labels: SettingsStore.roundModeLabels)
@@ -89,6 +91,7 @@ struct EmulatorSettingsView: View {
                 Text(settings.localized("Rounding and clamping can improve compatibility for specific games, but may break others. Changes take effect on the next game boot."))
             }
 
+#if !ARMSX2_APP_STORE
             if !ARMSX2Bridge.isAppStoreBuild() {
                 Section(settings.localized("StikDebug")) {
                     Toggle(settings.localized("Auto-open StikDebug/StosDebug"), isOn: $settings.autoOpenStikDebug)
@@ -141,6 +144,7 @@ struct EmulatorSettingsView: View {
                     }
                 }
             }
+#endif
 
             Section(settings.localized("Boot")) {
                 Toggle(settings.localized("Fast Boot"), isOn: $settings.fastBoot)
@@ -227,6 +231,7 @@ struct EmulatorSettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
+#if !ARMSX2_APP_STORE
             Section(settings.localized("Memory")) {
                 Toggle(settings.localized("Fastmem"), isOn: $settings.fastmem)
                     .controllerAccessibilityTargetID(
@@ -236,6 +241,7 @@ struct EmulatorSettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+#endif
 
             Section(settings.localized("Performance")) {
                 Toggle(settings.localized("Frame Limiter"), isOn: $settings.frameLimiterEnabled)
@@ -343,6 +349,7 @@ struct EmulatorSettingsView: View {
                     .disabled(!settings.emulationOnlyModeEnabled)
             }
 
+#if !ARMSX2_APP_STORE
             Section {
                 Button(settings.localized("Use VU1 Interpreter Preset")) {
                     settings.applyVU1CompatibilityPreset()
@@ -364,6 +371,7 @@ struct EmulatorSettingsView: View {
             } footer: {
                 Text(settings.localized("Changes take effect on next VM boot."))
             }
+#endif
 
             Section {
                 Toggle(settings.localized("GameDB Automatic Fixes"), isOn: Binding(
@@ -660,6 +668,12 @@ struct EmulatorSettingsView: View {
             "settings.emulator.vu-flag-hack",
             "settings.emulator.reset-defaults",
         ]
+#if ARMSX2_APP_STORE
+        let hidden = [
+            "ee-core", "iop-core", "vu0-core", "vu1-core", "fastmem", "vu1-interpreter-preset", "full-interpreter-preset",
+        ]
+        order.removeAll { id in hidden.contains { id == "settings.emulator.\($0)" } }
+#endif
         return order
     }
 

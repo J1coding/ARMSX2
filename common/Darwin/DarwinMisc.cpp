@@ -48,7 +48,14 @@
 #include <xpc/xpc.h>
 #endif
 
-#if TARGET_OS_IPHONE && !TARGET_OS_SIMULATOR
+// An App Store build may hold no JIT, jailbreak check or private call.
+#if TARGET_OS_IPHONE && !TARGET_OS_SIMULATOR && !defined(ARMSX2_APP_STORE)
+#define ARMSX2_DEVICE_JIT 1
+#else
+#define ARMSX2_DEVICE_JIT 0
+#endif
+
+#if ARMSX2_DEVICE_JIT
 static constexpr u32 CS_KILL_FLAG = 0x00000200u;
 static constexpr u32 CS_DEBUGGED_FLAG = 0x10000000u;
 
@@ -449,12 +456,14 @@ void HostSys::BeginCodeWrite()
 				s_legacy_is_writable = true;
 			}
 		}
+#ifndef ARMSX2_APP_STORE
 		else if (DarwinMisc::g_code_rw_offset == 0)
 		{
 			static auto func = reinterpret_cast<void (*)(int)>(dlsym(RTLD_DEFAULT, "pthread_jit_write_protect_np"));
 			if (func)
 				func(0);
 		}
+#endif
 #else
 		// [jit-transplant] Skip the MAP_JIT toggle when a dual-mapping is
 		// active (ARMSX2_FORCE_DUAL_MAP test hook): writes go through the RW
@@ -487,12 +496,14 @@ void HostSys::EndCodeWrite()
 				s_legacy_is_writable = false;
 			}
 		}
+#ifndef ARMSX2_APP_STORE
 		else if (DarwinMisc::g_code_rw_offset == 0)
 		{
 			static auto func = reinterpret_cast<void (*)(int)>(dlsym(RTLD_DEFAULT, "pthread_jit_write_protect_np"));
 			if (func)
 				func(1);
 		}
+#endif
 #else
 		// [jit-transplant] See BeginCodeWrite — no toggle under a dual-mapping.
 		if (DarwinMisc::g_code_rw_offset == 0)
@@ -583,7 +594,11 @@ namespace
 
 int DarwinMisc::iPSX2_CRASH_DIAG = 0;
 int DarwinMisc::iPSX2_REC_DIAG = 0;
+#ifdef ARMSX2_APP_STORE
+int DarwinMisc::iPSX2_FORCE_EE_INTERP = 1;
+#else
 int DarwinMisc::iPSX2_FORCE_EE_INTERP = 0;
+#endif
 bool DarwinMisc::appStoreBuild = false;
 int DarwinMisc::iPSX2_FORCE_JIT_VERIFY = 0;
 int DarwinMisc::iPSX2_CALL_TGT_X9 = 0;
@@ -662,7 +677,7 @@ uintptr_t DarwinMisc::GetLastRecPtr()
 	return s_last_rec_ptr;
 }
 
-static const char* JitModeName(DarwinMisc::JitMode mode)
+[[maybe_unused]] static const char* JitModeName(DarwinMisc::JitMode mode)
 {
 	switch (mode)
 	{
@@ -679,7 +694,7 @@ static const char* JitModeName(DarwinMisc::JitMode mode)
 	}
 }
 
-#if TARGET_OS_IPHONE && !TARGET_OS_SIMULATOR
+#if ARMSX2_DEVICE_JIT
 // 1 or 0 from the device tree, -1 when it can't be read. A12-A14 on iOS 26 have
 // no TXM. IOKit has no iOS SDK header, so it is resolved by name (ported from ARMSX3).
 static int ReadTXMPresent()
@@ -751,7 +766,7 @@ static xpc_object_t JailbreakServerCall(uint64_t action, const char* key)
 
 void DarwinMisc::TryJailbreakJITCheckin()
 {
-#if TARGET_OS_IPHONE && !TARGET_OS_SIMULATOR
+#if ARMSX2_DEVICE_JIT
 	bool systemhook = false;
 	for (u32 i = 0, count = _dyld_image_count(); i < count && !systemhook; i++)
 	{
@@ -809,7 +824,9 @@ void DarwinMisc::TryJailbreakJITCheckin()
 
 bool DarwinMisc::IsJITAvailable()
 {
-#if TARGET_OS_SIMULATOR
+#ifdef ARMSX2_APP_STORE
+	return false;
+#elif TARGET_OS_SIMULATOR
 	return true;
 #elif TARGET_OS_IPHONE
 	u32 cs_flags = 0;
@@ -868,7 +885,9 @@ void DarwinMisc::SetJITActivityQuery(bool (*query)())
 
 bool DarwinMisc::ValidateJITAlive()
 {
-#if TARGET_OS_IPHONE && !TARGET_OS_SIMULATOR
+#ifdef ARMSX2_APP_STORE
+	return false;
+#elif ARMSX2_DEVICE_JIT
 	// Check 1: CS_DEBUGGED still set?
 	u32 cs_flags = 0;
 	const bool cs_debugged = ReadCsFlags(&cs_flags) && ((cs_flags & CS_DEBUGGED_FLAG) != 0);
@@ -977,7 +996,7 @@ DarwinMisc::JitMode DarwinMisc::DetectJitMode()
 {
 #if TARGET_OS_SIMULATOR
 	s_jit_mode = JitMode::Simulator;
-#elif TARGET_OS_IPHONE
+#elif ARMSX2_DEVICE_JIT
 	char version[64] = {};
 	size_t version_len = sizeof(version);
 	if (sysctlbyname("kern.osproductversion", version, &version_len, nullptr, 0) != 0)
@@ -1017,7 +1036,7 @@ DarwinMisc::JitMode DarwinMisc::GetJitMode()
 	return s_jit_mode;
 }
 
-#if TARGET_OS_IPHONE && !TARGET_OS_SIMULATOR
+#if ARMSX2_DEVICE_JIT
 __attribute__((noinline, optnone))
 static void JIT26PrepareRegion(void* addr, size_t len)
 {
@@ -1039,7 +1058,9 @@ static void JIT26Detach(void)
 
 void* DarwinMisc::MmapCodeDualMap(size_t size)
 {
-#if !TARGET_OS_IPHONE || TARGET_OS_SIMULATOR
+#ifdef ARMSX2_APP_STORE
+	return nullptr;
+#elif !TARGET_OS_IPHONE || TARGET_OS_SIMULATOR
 	// [jit-transplant] CI-only test hook: ARMSX2_FORCE_DUAL_MAP=1 on macOS
 	// builds the iOS-style vm_remap RW alias (g_code_rw_offset != 0) instead
 	// of MAP_JIT, so the recompiler test suite can exercise every RW-alias
@@ -1361,7 +1382,7 @@ void DarwinMisc::MunmapCodeDualMap(void* rx_ptr, size_t size)
 #endif
 }
 
-#if TARGET_OS_IPHONE && !TARGET_OS_SIMULATOR
+#if ARMSX2_DEVICE_JIT
 namespace
 {
 	constexpr int SELFTEST_SIGNALS[3] = {SIGBUS, SIGSEGV, SIGILL};
@@ -1390,7 +1411,7 @@ namespace
 
 int DarwinMisc::VerifyCodeExecutes(void* rx_ptr, size_t size)
 {
-#if TARGET_OS_IPHONE && !TARGET_OS_SIMULATOR
+#if ARMSX2_DEVICE_JIT
 	// With CS_KILL still set, running an unsigned page is a kill no handler can catch.
 	u32 flags = 0;
 	if (!ReadCsFlags(&flags) || !(flags & CS_DEBUGGED_FLAG) || (flags & CS_KILL_FLAG))
