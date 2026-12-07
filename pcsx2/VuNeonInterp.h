@@ -431,8 +431,9 @@ static __fi void GuardLanes(uint32x4_t a, uint32x4_t b, float32x4_t& ga, float32
 	const int32x4_t diffLess1 = vreinterpretq_s32_u32(vsraq_n_u32(vdupq_n_u32(~0u), diff, 24));
 	const uint32x4_t within = Opaque(vcltq_u32(diff, vdupq_n_u32(25u << 24)));
 	const uint32x4_t keep = vreinterpretq_u32_s32(vshlq_s32(vreinterpretq_s32_u32(within), diffLess1));
-	ga = vreinterpretq_f32_u32(vandq_u32(a, vornq_u32(keep, aSmaller)));
-	gb = vreinterpretq_f32_u32(vandq_u32(b, vorrq_u32(keep, aSmaller)));
+	// keep is the last to be ready, so only one op follows it.
+	ga = vreinterpretq_f32_u32(vbslq_u32(Opaque(keep), a, Opaque(vbicq_u32(a, aSmaller))));
+	gb = vreinterpretq_f32_u32(vbslq_u32(Opaque(keep), b, Opaque(vandq_u32(b, aSmaller))));
 }
 
 // Undecided: a sum of 2^127 or more, and a zero that is not an exact one.
