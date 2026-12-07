@@ -4635,6 +4635,65 @@ TEST(EeInterpBlockCache, ChargeUnderCycleRateCycleExact)
 	}
 }
 
+// Ratchet & Clank's handshake with a running VU0 program. The EE polls vf11 for a result, then writes the next input to
+// vf1. VU0 takes its own input from vf1 seven cycles after the pair that computes vf11. A VF result leaves the pipe four
+// cycles after its pair; an EE that saw it at once wrote vf1 too early, and the game drew its characters as shards.
+TEST(EeInterpBlockCache, Cop2ReadWaitsForAVfResultInThePipe)
+{
+	const ScopedInterpCacheEnv env;
+	const auto vu0_saved = std::make_unique<VURegs>(vuRegs[0]);
+	const bool saved_uses_handler = g_vu0MemUsesHandler;
+
+	std::vector<vu::VuOp> micro(16, vu::NopPair());
+	micro.push_back(vu::VuOp{vu::NopPair().lower, vu::VADD_U(vu::mask::xyzw, 11, 2, 2)});
+	micro.insert(micro.end(), 6, vu::NopPair());
+	micro.push_back(vu::VuOp{vu::VMOVE_L(vu::mask::xyzw, 10, 1), vu::VNOP_U()});
+	micro.insert(micro.end(), 8, vu::NopPair());
+	micro.push_back(vu::EBitNopPair());
+	micro.push_back(vu::NopPair());
+	for (size_t i = 0; i < micro.size(); ++i)
+	{
+		std::memcpy(vuRegs[0].Micro + i * 8, &micro[i].lower, 4);
+		std::memcpy(vuRegs[0].Micro + i * 8 + 4, &micro[i].upper, 4);
+	}
+	CpuIntVU0.Clear(0, static_cast<u32>(micro.size() * 8));
+	vuRegs[0].VI[REG_VPU_STAT].UL = 0;
+	for (u32 k = 0; k < 4; ++k)
+	{
+		vuRegs[0].VF[1].F[k] = 3.0f;
+		vuRegs[0].VF[2].F[k] = 1.0f;
+		vuRegs[0].VF[11].F[k] = 0.0f;
+	}
+	const auto vu0_pre = std::make_unique<VURegs>(vuRegs[0]);
+
+	for (const bool defer : {false, true})
+	{
+		g_vu0MemUsesHandler = defer;
+		// Each lead has the poll meet the result at another point in the pipe.
+		for (u32 lead = 0; lead < 8; ++lead)
+		{
+			std::vector<u32> prog = {VCALLMS(0)};
+			PushAluRun(prog, lead);
+			const u32 poll = static_cast<u32>(prog.size());
+			prog.insert(prog.end(), {
+				QMFC2(reg::t0, 11),
+				NOP,
+				BEQ(reg::t0, reg::zero, Off(poll + 2, poll)),
+				NOP,
+				NOP, NOP, NOP, NOP,
+				QMTC2(reg::zero, 1),
+				QMFC2_I(reg::s0, 10),
+				JR(reg::ra),
+				NOP,
+			});
+			const RunResult res = RunAndCompare(kProgPc, prog, {}, [&vu0_pre]() { vuRegs[0] = *vu0_pre; });
+			EXPECT_EQ(res.oracle.regs.GPR.n.s0.UL[0], 0x40400000u) << "lead " << lead << ", deferred syncs " << defer;
+		}
+	}
+	g_vu0MemUsesHandler = saved_uses_handler;
+	vuRegs[0] = *vu0_saved;
+}
+
 // One block kicks VU0 twice and reads it back three times, with a counter read
 // between: every sync charges the words run so far and the block stays on the tape.
 TEST(EeInterpBlockCache, TapeCop2SyncKeepsTapeExact)

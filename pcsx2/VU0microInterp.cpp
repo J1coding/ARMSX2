@@ -275,9 +275,26 @@ static void SyncForTransfer(u64 reg, bool ee_writes)
 		StartAhead(VU0.VI[REG_TPC].UL);
 }
 
+// A VF result leaves the pipe some cycles after its pair, and an EE that reads the register waits for it. Games count
+// on that: Ratchet & Clank times its next VU0 input from the cycle it sees the last result.
+static void WaitForVfResult(u32 vf)
+{
+	if (CpuVU0 != &CpuIntVU0 || EECycleRate::GetEffective() != 0)
+		return;
+	for (u32 i = 0; i < VU0.fmaccount; i++)
+	{
+		const fmacPipe& pipe = VU0.fmac[(VU0.fmacreadpos + i) & 3];
+		const u64 ready = pipe.sCycle + pipe.Cycle;
+		if ((pipe.regupper == vf || pipe.reglower == vf) && static_cast<s64>(ready - cpuRegs.cycle) > 0)
+			cpuRegs.cycle = ready;
+	}
+}
+
 void vu0SyncForTransfer(u32 reg, bool ee_writes)
 {
 	SyncForTransfer(1ull << reg, ee_writes);
+	if (!ee_writes && reg > 0 && reg < 32)
+		WaitForVfResult(reg);
 }
 
 void vu0PayOwedSync()

@@ -1847,6 +1847,9 @@ namespace NoJITImprovements
 			const u64 cycle = cpuRegs.cycle + std::max(charge >> 3, 1u);
 			if (eighths == 0)
 				return false;
+			// A VF register may still be in VU0's pipe, and then a read has to wait.
+			if (!ee_writes && reg < 32 && cycle - VU0.cycle < 4)
+				return false;
 			if (!vu0OweSync(cycle, 1ull << reg, ee_writes))
 				return false;
 			cpuRegs.cycle = cycle;
