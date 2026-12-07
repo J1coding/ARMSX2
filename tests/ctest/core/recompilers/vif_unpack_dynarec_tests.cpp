@@ -230,7 +230,7 @@ struct RunResult
 	u128 row;
 };
 
-enum class Path { Reference, InterpreterNeon, Dynarec };
+enum class Path { Reference, InterpreterNeon, NoCodeMemory, Dynarec };
 
 RunResult RunPath(const UnpackCase& c, const std::vector<u8>& data, Path path)
 {
@@ -245,6 +245,11 @@ RunResult RunPath(const UnpackCase& c, const std::vector<u8>& data, Path path)
 			break;
 		case Path::InterpreterNeon:
 			_nVifUnpack(c.idx, data.data(), VifRegs(c.idx).mode, isFill);
+			break;
+		case Path::NoCodeMemory:
+			g_vif_no_dynarec_for_test = true;
+			_nVifUnpack(c.idx, data.data(), VifRegs(c.idx).mode, isFill);
+			g_vif_no_dynarec_for_test = false;
 			break;
 		case Path::Dynarec:
 			// Recompile from scratch so each case exercises dVifCompile rather
@@ -337,6 +342,13 @@ TEST_P(VifUnpackTest, NeonPathsMatchScalarOracle)
 
 	const RunResult expected = RunPath(c, data, Path::Reference);
 	const RunResult neon = RunPath(c, data, Path::InterpreterNeon);
+	const u32 end_addr = Vif(c.idx).tag.addr;
+	const int end_cl = Vif(c.idx).cl;
+	const RunResult plain = RunPath(c, data, Path::NoCodeMemory);
+	EXPECT_EQ(expected.mem, plain.mem) << "C unpacker";
+	EXPECT_EQ(end_addr, Vif(c.idx).tag.addr);
+	EXPECT_EQ(end_cl, Vif(c.idx).cl);
+	EXPECT_EQ(VifRegs(c.idx).num, 0u);
 	const RunResult dyn = RunPath(c, data, Path::Dynarec);
 
 	ExpectMemEqual(c, expected, neon, "interpreter NEON (VifUnpackNEON_Simple)");
@@ -402,6 +414,8 @@ const UnpackCase kCases[] = {
 	{"mode2_masked",       1, V4_32, true,  0, 8, 1, 1, 2, 0xE4B11B4Eu, 0x000, 0},
 	{"mode3_masked",       1, V4_32, true,  0, 8, 1, 1, 3, 0xE4B11B4Eu, 0x000, 0},
 	{"mode1_s32",          1, S_32,  false, 0, 4, 1, 1, 1, 0, 0x000, 0},
+	{"mode1_v4_5",         1, V4_5,  false, 0, 4, 1, 1, 1, 0, 0x000, 0},
+	{"mode1_v3_16_skip",   1, V3_16, false, 0, 9, 4, 3, 1, 0, 0x3FE0, 0},
 	{"mode2_v4_8",         1, V4_8,  false, 1, 4, 1, 1, 2, 0, 0x000, 0},
 
 	// 4. CYCLE. cl > wl skips forward in VU memory between write blocks; cl < wl

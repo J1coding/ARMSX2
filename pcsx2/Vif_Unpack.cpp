@@ -451,6 +451,56 @@ static void setMasks(const vifStruct& vif, const VIFregisters& v)
 // a crap?  Really? :p
 //
 
+enum VifV4_5 : u16;
+
+// A whole skipping write without a mask, in mode 0 or 1: most unpacks.
+template <u32 vn, class T, bool addRow>
+static void vifUnpackRun(u8* mem, u32 addrMask, vifStruct& vif, VIFregisters& vifRegs, const u8* data)
+{
+	const u32 wl = vifRegs.cycle.wl;
+	const u32 skip = (vifRegs.cycle.cl - wl) * 16;
+	const u32 row[4] = {vif.MaskRow._u32[0], vif.MaskRow._u32[1], vif.MaskRow._u32[2], vif.MaskRow._u32[3]};
+	u32 addr = vif.tag.addr, num = vifRegs.num, cl = 0;
+	do
+	{
+		T in[vn == 0 ? 1 : (vn == 1 ? 2 : 4)];
+		std::memcpy(in, data, sizeof(in));
+		alignas(16) u32 v[4];
+		if constexpr (std::is_same_v<T, VifV4_5>)
+		{
+			const u32 c = in[0];
+			v[0] = (c & 0x001f) << 3;
+			v[1] = (c & 0x03e0) >> 2;
+			v[2] = (c & 0x7c00) >> 7;
+			v[3] = (c & 0x8000) >> 8;
+		}
+		else
+		{
+			for (u32 i = 0; i < 4; i++)
+				v[i] = static_cast<u32>(in[i % std::size(in)]) + (addRow ? row[i] : 0);
+		}
+		std::memcpy(mem + (addr & addrMask), v, sizeof(v));
+		data += sizeof(T) * (vn + 1);
+		addr += 16;
+		if (++cl >= wl)
+		{
+			addr += skip;
+			cl = 0;
+		}
+	} while (--num);
+	vif.tag.addr = addr;
+	vif.cl = cl;
+	vifRegs.num = 0;
+}
+
+typedef void (*VifRunFn)(u8* mem, u32 addrMask, vifStruct& vif, VIFregisters& vifRegs, const u8* data);
+#define VifRunVN(vn, sign, row) vifUnpackRun<vn, u32, row>, vifUnpackRun<vn, sign##16, row>, vifUnpackRun<vn, sign##8, row>
+#define VifRunSet(sign, row) { VifRunVN(0, sign, row), nullptr, VifRunVN(1, sign, row), nullptr, VifRunVN(2, sign, row), nullptr, VifRunVN(3, sign, row), vifUnpackRun<0, VifV4_5, false> }
+// [mode][usn][format], null for the formats that do not exist. V4-5 ignores the mode.
+static const VifRunFn VifRuns[2][2][16] = {{VifRunSet(s, false), VifRunSet(u, false)}, {VifRunSet(s, true), VifRunSet(u, true)}};
+#undef VifRunSet
+#undef VifRunVN
+
 // size - size of the packet fragment incoming from DMAC.
 template <int idx, bool doMode, bool isFill>
 __ri void _nVifUnpackLoop(const u8* data)
@@ -484,6 +534,17 @@ __ri void _nVifUnpackLoop(const u8* data)
 
 	pxAssume(vif.cl == 0);
 	//pxAssume (vifRegs.cycle.wl > 0);
+
+	if constexpr (!isFill)
+	{
+		const u32 mode = doMode ? vifRegs.mode : 0;
+		const VifRunFn run = (useGeneratedModeZero || (upkNum & 0x10) || mode > 1) ? nullptr : VifRuns[mode][usn][upkNum];
+		if (run)
+		{
+			run(vuRegs[idx].Mem, idx ? 0x3ff0 : 0xff0, vif, vifRegs, data);
+			return;
+		}
+	}
 
 	do
 	{
