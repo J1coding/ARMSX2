@@ -37,6 +37,7 @@ public:
 	std::atomic<unsigned int> vuCycles[4]; // Used for VU cycle stealing hack
 	u32 vuCycleIdx;  // Used for VU cycle stealing hack
 	u32 vuFBRST;
+	s32 kickAddr; // VU1 interpreter: the VI of an XGKICK whose packet has not left yet, or -1
 
 	enum InterruptFlag {
 		InterruptFlagFinish = 1 << 0,

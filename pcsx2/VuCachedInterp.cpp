@@ -1098,13 +1098,19 @@ static VU_RET_TYPE Op_Xitop(VU_ARGS)
 	VU_NEXT();
 }
 
+static VU_RET_TYPE Op_KickFire(VU_ARGS)
+{
+	vu1KickFire();
+	VU_NEXT();
+}
+
 static VU_RET_TYPE Op_XgKick(VU_ARGS)
 {
 	if (THREAD_VU1 && !CHECK_XGKICKHACK)
 	{
 		if (vu->xgkickenable) [[unlikely]]
 			_vuXGKICKTransfer(0, true);
-		_vuXGKICKTransferMTVU(vu->VI[op->fs].US[0]);
+		vu1KickLatch(vu->VI[op->fs].US[0]);
 		VU_NEXT();
 	}
 	const u64 curCycle = ctx->blockStartCycle + op->pairCyc;
@@ -1320,6 +1326,7 @@ static VU_RET_TYPE Op_Term_EBit(VU_ARGS)
 	{
 		if (THREAD_VU1)
 		{
+			vu1KickFire();
 			if (VU1.xgkickenable)
 				_vuXGKICKTransfer(0, true);
 			vu1Thread.mtvuInterrupts.fetch_or(VU_Thread::InterruptFlagVUEBit, std::memory_order_release);
@@ -2498,6 +2505,14 @@ private:
 						EmitDivSet(m_scratchTape, o);
 				}
 
+				// The pair after an XGKICK; if it is one too, that sends the first packet.
+				if (m_vuIndex && o.doXGKICK && (o.uOp.iBit || p.lower.op != LOp::XGKICK))
+				{
+					VuTapeOp fire{};
+					fire.fn = Op_KickFire;
+					m_scratchTape.push_back(fire);
+				}
+
 				if (!o.lOp.isNOP && !o.uOp.iBit)
 				{
 					if (p.lower.op == vuaot::LOp::DIV || p.lower.op == vuaot::LOp::SQRT)
@@ -3027,6 +3042,7 @@ void Execute(u32 vuIndex, u32 maxCycles, u64 startCycles, bool* mtvuRunning)
 	vuaot::PipeState curState;
 	if (!InitCtxFromVuRegs(ctx, curState, vu, vuIndex, initialBudget))
 		return;
+	curState.xgkick = mtvu && vu1Thread.kickAddr >= 0;
 
 	VuCache& cache = GetCache(vuIndex);
 	const u32 dtMask = vuIndex ? 0xC00u : 0xCu;

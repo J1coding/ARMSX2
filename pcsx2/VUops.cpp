@@ -1814,7 +1814,7 @@ static __ri void _vuXITOP(VURegs* VU)
 		VU->VI[_It_].US[0] = VU->GetVifRegs().itop;
 }
 
-void _vuXGKICKTransferMTVU(u32 addr)
+static void _vuXGKICKTransferMTVU(u32 addr)
 {
 	addr = (addr & 0x3ff) * 16;
 	const u32 diff = 0x4000 - addr;
@@ -1831,6 +1831,19 @@ void _vuXGKICKTransferMTVU(u32 addr)
 	{
 		gifUnit.TransferGSPacketData(GIF_TRANS_XGKICK, &vuRegs[1].Mem[addr], size, true);
 	}
+}
+
+// With MTVU and no XGKICK hack a packet leaves in one go, after the pair that follows XGKICK: a store there is part of it.
+void vu1KickLatch(u32 addr)
+{
+	vu1KickFire();
+	vu1Thread.kickAddr = static_cast<s32>(addr);
+}
+
+void vu1KickFire()
+{
+	if (vu1Thread.kickAddr >= 0)
+		_vuXGKICKTransferMTVU(std::exchange(vu1Thread.kickAddr, -1));
 }
 
 void _vuXGKICKTransfer(s32 cycles, bool flush)
@@ -1932,7 +1945,7 @@ static __ri void _vuXGKICK(VURegs* VU)
 
 	if (THREAD_VU1 && !CHECK_XGKICKHACK)
 	{
-		_vuXGKICKTransferMTVU(VU->VI[_Is_].US[0]);
+		vu1KickLatch(VU->VI[_Is_].US[0]);
 		return;
 	}
 

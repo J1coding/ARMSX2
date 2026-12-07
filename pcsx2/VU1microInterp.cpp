@@ -49,6 +49,7 @@ static void _vu1Exec(VURegs* VU, bool* mtvuRunning = nullptr, bool* mtvuDTStop =
 
 	const bool mtvu = THREAD_VU1;
 	const u32 fbrst = mtvu ? vu1Thread.vuFBRST : VU0.VI[REG_FBRST].UL;
+	const bool kickDue = mtvu && vu1Thread.kickAddr >= 0;
 
 	if (ptr[1] & 0x40000000) // E flag
 	{
@@ -188,6 +189,8 @@ static void _vu1Exec(VURegs* VU, bool* mtvuRunning = nullptr, bool* mtvuDTStop =
 			}
 		}
 	}
+	if (kickDue && lregs.pipe != VUPIPE_XGKICK)
+		vu1KickFire();
 	// Clear an FMAC read for use
 	if (uregs.pipe == VUPIPE_FMAC || lregs.pipe == VUPIPE_FMAC)
 		_vuClearFMAC(VU);
@@ -226,6 +229,7 @@ static void _vu1Exec(VURegs* VU, bool* mtvuRunning = nullptr, bool* mtvuDTStop =
 
 			if (mtvu)
 			{
+				vu1KickFire();
 				if (VU1.xgkickenable)
 					_vuXGKICKTransfer(0, true);
 				if (mtvuRunning)
@@ -417,6 +421,9 @@ void InterpVU1::Execute(u32 cycles)
 				s_retry_refused[pair >> 6] |= pair_bit;
 		}
 	}
+	// The MTVU thread closes the GS packet after this, also when the cycles ran out right after a kick.
+	if (mtvu)
+		vu1KickFire();
 	// TPC wraps: a stop after the last pair leaves pair 0, not 0x800.
 	VU1.VI[REG_TPC].UL = (VU1.VI[REG_TPC].UL & VU1_PROGMASK) >> 3;
 	if (!mtvu)

@@ -119,6 +119,7 @@ void VU_Thread::Close()
 void VU_Thread::Reset()
 {
 	vuCycleIdx = 0;
+	kickAddr = -1;
 	m_ato_write_pos = 0;
 	m_write_pos = 0;
 	m_ato_read_pos = 0;
