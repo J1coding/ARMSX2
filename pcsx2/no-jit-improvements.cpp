@@ -465,12 +465,13 @@ namespace NoJITImprovements
 			EE_STOP();
 		}
 
+		template <bool TestEvents = true>
 		static EE_RET_TYPE Op_LikelyNotTaken(
 			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
 		{
 			EEBlockHeader* const blk = ctx->curBlock;
 			*ctx->cpuBlockCycles += static_cast<u32>(blk->not_taken_total) * ctx->eighths;
-			if (static_cast<s64>(cpuRegs.cycle - cpuRegs.nextEventCycle) >= 0) [[unlikely]]
+			if (TestEvents && static_cast<s64>(cpuRegs.cycle - cpuRegs.nextEventCycle) >= 0) [[unlikely]]
 				EE_TAIL(Slow_LikelyNotTakenEvent);
 			const u32 ft_pc = blk->fallthrough_pc;
 			if (IsChainable(blk->fallthrough_link, ft_pc, ctx)) [[likely]]
@@ -1622,7 +1623,7 @@ namespace NoJITImprovements
 				ctx->branchTarget = op->imm;
 				EE_NEXT();
 			}
-			EE_TAIL(Op_LikelyNotTaken);
+			EE_TAIL(Op_LikelyNotTaken<>);
 		}
 
 		static EE_RET_TYPE Op_BNEL(
@@ -1635,7 +1636,7 @@ namespace NoJITImprovements
 				ctx->branchTarget = op->imm;
 				EE_NEXT();
 			}
-			EE_TAIL(Op_LikelyNotTaken);
+			EE_TAIL(Op_LikelyNotTaken<>);
 		}
 
 		static EE_RET_TYPE Op_BLEZL(
@@ -1648,7 +1649,7 @@ namespace NoJITImprovements
 				ctx->branchTarget = op->imm;
 				EE_NEXT();
 			}
-			EE_TAIL(Op_LikelyNotTaken);
+			EE_TAIL(Op_LikelyNotTaken<>);
 		}
 
 		static EE_RET_TYPE Op_BGTZL(
@@ -1661,7 +1662,7 @@ namespace NoJITImprovements
 				ctx->branchTarget = op->imm;
 				EE_NEXT();
 			}
-			EE_TAIL(Op_LikelyNotTaken);
+			EE_TAIL(Op_LikelyNotTaken<>);
 		}
 
 		static EE_RET_TYPE Op_BLTZL(
@@ -1674,7 +1675,7 @@ namespace NoJITImprovements
 				ctx->branchTarget = op->imm;
 				EE_NEXT();
 			}
-			EE_TAIL(Op_LikelyNotTaken);
+			EE_TAIL(Op_LikelyNotTaken<>);
 		}
 
 		static EE_RET_TYPE Op_BGEZL(
@@ -1687,7 +1688,25 @@ namespace NoJITImprovements
 				ctx->branchTarget = op->imm;
 				EE_NEXT();
 			}
-			EE_TAIL(Op_LikelyNotTaken);
+			EE_TAIL(Op_LikelyNotTaken<>);
+		}
+
+		// BC1F, BC1T, BC1FL and BC1TL. Unlike BEQ, BNE and the likely branches above, they test for events only when taken.
+		template <bool IfSet, bool Likely>
+		static EE_RET_TYPE Op_BC1(
+			const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx)
+		{
+			if (((fpuRegs.fprc[31] & kFcrC) != 0) == IfSet)
+			{
+				cpuRegs.branch = 1;
+				ctx->branchTaken = 1;
+				ctx->branchTarget = op->imm;
+				EE_NEXT();
+			}
+			if constexpr (Likely)
+				EE_TAIL(Op_LikelyNotTaken<false>);
+			ctx->branchTaken = 0;
+			EE_NEXT();
 		}
 
 		static EE_RET_TYPE Op_J(
@@ -2734,6 +2753,17 @@ namespace NoJITImprovements
 				case 0x05: out.fn = Op_BNE; out.rs = rs; out.rt = rt; out.imm = rel_target; out_static_target = rel_target; return true;
 				case 0x06: out.fn = Op_BLEZ; out.rs = rs; out.imm = rel_target; out_static_target = rel_target; return true;
 				case 0x07: out.fn = Op_BGTZ; out.rs = rs; out.imm = rel_target; out_static_target = rel_target; return true;
+				case 0x11:
+				{
+					static constexpr EeTapeFn fns[4] = {
+						Op_BC1<false, false>, Op_BC1<true, false>, Op_BC1<false, true>, Op_BC1<true, true>};
+					if (rs != 0x08 || rt > 0x03)
+						break;
+					out.fn = fns[rt];
+					out.imm = rel_target;
+					out_static_target = rel_target;
+					return true;
+				}
 				case 0x14: out.fn = Op_BEQL; out.rs = rs; out.rt = rt; out.imm = rel_target; out_static_target = rel_target; return true;
 				case 0x15: out.fn = Op_BNEL; out.rs = rs; out.rt = rt; out.imm = rel_target; out_static_target = rel_target; return true;
 				case 0x16: out.fn = Op_BLEZL; out.rs = rs; out.imm = rel_target; out_static_target = rel_target; return true;

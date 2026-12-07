@@ -77,6 +77,11 @@ constexpr u32 BC1FL(s16 off)
 	return (0x11u << 26) | (0x08u << 21) | (0x02u << 16) | static_cast<u16>(off);
 }
 
+constexpr u32 BC1TL(s16 off)
+{
+	return (0x11u << 26) | (0x08u << 21) | (0x03u << 16) | static_cast<u16>(off);
+}
+
 constexpr u32 PREF(u32 hint, s16 off, u32 base)
 {
 	return IType(0x33u, base, hint, static_cast<u16>(off));
@@ -1550,7 +1555,7 @@ TEST(EeInterpBlockCache, TapeAllBranchVariantsLinkAndDelaySlotExact)
 	const u64 words_before = NoJITImprovements::GetBuiltWordCountForTest();
 	const u64 classifies_before = NoJITImprovements::GetBuildClassifyCountForTest();
 
-	// Part A: All 12 conditional branches (taken + not-taken, 64-bit SD[0]) + generic BC1T/BC1FL.
+	// Part A: All 12 conditional branches (taken + not-taken, 64-bit SD[0]) + BC1T/BC1FL.
 	{
 		std::vector<u32> prog;
 		auto push_taken = [&](u32 br, u32 delay = ADDIU(reg::t6, reg::t6, 1)) {
@@ -1602,7 +1607,7 @@ TEST(EeInterpBlockCache, TapeAllBranchVariantsLinkAndDelaySlotExact)
 		push_taken(BGEZL(reg::s3, 2));
 		push_likely_nt(BGEZL(reg::s2, 2));
 
-		// Generic FPU branches (BC1T + BC1FL) with cached delay slots.
+		// FPU branches with cached delay slots.
 		push_nt(BC1T(2));
 		push_taken(BC1FL(2));
 		prog.push_back(C_EQ_S(0, 0));
@@ -4019,6 +4024,35 @@ TEST(EeInterpBlockCache, CountdownLoopSkipsNothingElse)
 	IopThread::s_mode = IopThreadMode::Threaded;
 	no_skip("IOP thread mode Threaded", base);
 	IopThread::s_mode = saved;
+}
+
+// A BC1 branch tests for events when it is taken and not otherwise, likely or not, and a taken one chains.
+TEST(EeInterpBlockCache, Bc1BranchesChainAndTestEventsLikeTheStepInterpreter)
+{
+	const ScopedInterpCacheEnv env;
+	std::vector<u32> prog = {ADDIU(reg::s0, reg::zero, 50)};
+	const auto all_four = [&prog]() {
+		for (const u32 branch : {BC1F(2), BC1T(2), BC1FL(2), BC1TL(2)})
+			prog.insert(prog.end(), {branch, ADDIU(reg::t2, reg::t2, 1), ADDIU(reg::t3, reg::t3, 1)});
+	};
+	prog.push_back(C_EQ_S(0, 0)); // lap head: the condition is set
+	all_four();
+	prog.push_back(C_EQ_S(0, 1)); // clear
+	all_four();
+	prog.push_back(ADDIU(reg::s0, reg::s0, -1));
+	prog.push_back(BNE(reg::s0, reg::zero, Off(static_cast<u32>(prog.size()), 1)));
+	prog.insert(prog.end(), {NOP, JR(reg::ra), NOP});
+	const auto seed = []() { fpuRegs.fpr[0].SetWord(0x3F800000u); };
+
+	// Every third event test leaves the next one due at once, so a test at a branch not taken would show.
+	SpinEventHook::rearm_now = true;
+	const SpinRun run = RunSpin("bc1 events", prog, u64{1} << 20, 1, true, seed);
+	SpinEventHook::rearm_now = false;
+	EXPECT_GT(run.events[0].size(), 200u);
+
+	// The counter starts over with the cold pass, so it holds two passes of 50 laps with nine exits each.
+	RunSpin("bc1 chains", prog, u64{1} << 20, u64{1} << 30, true, seed);
+	EXPECT_GT(NoJITImprovements::GetTapeChainCountForTest(), 800u) << "a BC1 branch left the tape";
 }
 
 // A sync inside a tape block (an EE counter read, or a COP2 move that runs VU0) charges the cycles of the
