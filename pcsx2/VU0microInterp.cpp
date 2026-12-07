@@ -278,7 +278,8 @@ void InterpVU0::Step()
 
 void InterpVU0::Execute(u32 cycles)
 {
-	const FPControlRegisterBackup fpcr_backup(EmuConfig.Cpu.VU0FPCR);
+	// The VU rounds toward zero. The round modes in the game database are for the recompilers.
+	const FPControlRegisterBackup fpcr_backup(FPControlRegister(EmuConfig.Cpu.VU0FPCR).SetRoundMode(FPRoundMode::ChopZero));
 
 	VU0.VI[REG_TPC].UL <<= 3;
 	VU0.flags &= ~VUFLAG_MFLAGSET;

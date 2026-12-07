@@ -342,6 +342,21 @@ TEST(IopInterpBlockCache, SelfModifyingCodeKsegMirrorDmaClearAndIsolatedCache)
 		EXPECT_EQ(kseg.snap.regs.pc, kPark);
 	}
 
+	// The stores land past the first 64 bytes of a running block: an aligned word, then a byte.
+	for (const bool byte_store : {false, true})
+	{
+		Seed(kProg);
+		psxRegs.GPR.n.t1 = byte_store ? 2 : ADDIU(v0, zero, 2);
+		Load(kProg, {LUI(t0, 1), byte_store ? SB(t1, 4 * 20, t0) : SW(t1, 4 * 20, t0)});
+		for (u32 i = 2; i < 20; i++)
+			Load(At(i), {ADDIU(v1, v1, 1)});
+		Load(At(20), {ADDIU(v0, zero, 1), JR(ra), NOP});
+		const Pass later = RunAndCompare("store into a later line of its own block", {Window(kProg, 23 * 4)}, kBudget);
+		EXPECT_EQ(later.snap.regs.GPR.n.v0, 2u);
+		EXPECT_EQ(later.snap.regs.GPR.n.v1, 18u);
+		EXPECT_EQ(later.snap.regs.pc, kPark);
+	}
+
 	// A DMA writes behind the CPU's back and reports the range through psxCpu->Clear (Sif1.cpp).
 	Seed(0x12000);
 	Load(0x12000, {ADDIU(v0, zero, 1), JR(ra), NOP});
@@ -353,11 +368,12 @@ TEST(IopInterpBlockCache, SelfModifyingCodeKsegMirrorDmaClearAndIsolatedCache)
 	{
 		dma_pre.Apply(mode != 0);
 		runs[mode].push_back(Execute(kBudget, dma_windows));
-		for (const u32 clear_addr : {0x12000u, 0x80012000u})
+		// The last range starts a page earlier and ends on the written word.
+		for (const u32 clear_addr : {0x12000u, 0x80012000u, 0x10FF0u})
 		{
 			const u32 word = ADDIU(v0, zero, static_cast<s16>(runs[mode].size() + 1));
 			std::memcpy(iopPhysMem(0x12000), &word, sizeof(word));
-			psxCpu->Clear(clear_addr, 1);
+			psxCpu->Clear(clear_addr, (0x12000 - (clear_addr & 0x1FFFF)) / 4 + 1);
 			psxRegs.pc = 0x12000;
 			runs[mode].push_back(Execute(kBudget, dma_windows));
 		}
