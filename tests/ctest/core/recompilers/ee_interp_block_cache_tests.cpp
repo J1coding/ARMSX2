@@ -3215,6 +3215,59 @@ TEST(EeInterpBlockCache, TapeMmiNeonPackedAndEdgeCasesExact)
 	EXPECT_GT(NoJITImprovements::GetTapeMmiOpCountForTest(), 0u);
 }
 
+// The fast ADD, SUB, MUL, MADD and MSUB round in whatever mode the host is in, as the full model does.
+TEST(EeInterpBlockCache, TapeCop1ArithmeticExactInEveryRoundMode)
+{
+	const ScopedInterpCacheEnv env;
+	std::mt19937 rng(0x6E0A11CE);
+	const auto operand = [&rng]() -> u32 {
+		static constexpr u32 edges[] = {0x00000000u, 0x00000001u, 0x00800000u, 0x00800003u, 0x0C7FFFFFu, 0x0C800000u, 0x0C800001u,
+			0x33800000u, 0x33800001u, 0x3F800000u, 0x3F800001u, 0x3F8002AAu, 0x3FC00555u, 0x73800000u, 0x7EFFFFFFu, 0x7F7FFFFFu,
+			0x7FFFFFFFu};
+		const u32 sign = rng() & 0x80000000u;
+		switch (rng() % 4u)
+		{
+			case 0: return sign | edges[rng() % std::size(edges)];
+			case 1: return sign | rng() >> 1;
+			// Few set bits give exact and nearly exact products.
+			case 2: return sign | (0x3F000000u + ((rng() & 3u) << 23)) | (1u << (rng() % 23u)) | (rng() % 8u);
+			default: return sign | (0x3C000000u + (rng() & 0x07FFFFFFu));
+		}
+	};
+	for (const FPRoundMode mode :
+		{FPRoundMode::Nearest, FPRoundMode::NegativeInfinity, FPRoundMode::PositiveInfinity, FPRoundMode::ChopZero})
+	{
+		FPControlRegister fpcr = EmuConfig.Cpu.FPUFPCR;
+		fpcr.SetRoundMode(mode);
+		const FPControlRegisterBackup fpcr_guard(fpcr);
+		for (u32 round = 0; round < 300 && !::testing::Test::HasFailure(); ++round)
+		{
+			SCOPED_TRACE("mode " + std::to_string(static_cast<int>(mode)) + ", round " + std::to_string(round));
+			std::vector<u32> prog = {LUI(reg::a0, kScratch >> 16)};
+			s16 slot = 0;
+			for (u32 n = 0; n < 40; ++n)
+			{
+				const u32 fs = rng() % 24u;
+				const u32 ft = rng() % 24u;
+				const u32 ops[] = {ADD_S(24, fs, ft), SUB_S(24, fs, ft), MUL_S(24, fs, ft), MADD_S(24, fs, ft), MSUB_S(24, fs, ft),
+					ADDA_S(fs, ft), SUBA_S(fs, ft), MULA_S(fs, ft), MADDA_S(fs, ft), MSUBA_S(fs, ft)};
+				prog.insert(prog.end(), {ops[rng() % std::size(ops)], CFC1(reg::v0, 31), SW(reg::v0, slot, reg::a0),
+					SWC1(24, static_cast<s16>(slot + 4), reg::a0)});
+				slot += 8;
+			}
+			prog.insert(prog.end(), {MADD_S(24, 24, 24), SWC1(24, slot, reg::a0), JR(reg::ra), NOP});
+			RunAndCompare(
+				kProgPc, prog,
+				[&]() {
+					for (u32 f = 0; f < 25; ++f)
+						fpuRegs.fpr[f].SetWord(operand());
+					fpuRegs.ACC.SetWord(operand());
+				},
+				{}, {{kScratch, std::vector<u8>(static_cast<size_t>(slot) + 4)}});
+		}
+	}
+}
+
 // Macro ops leave through SQC2 and CFC2, so the EE diff sees every lane and
 // flag. The second program leaves VU0 running, so its VADD has to drain it.
 TEST(EeInterpBlockCache, TapeCop2MacroOpsExact)

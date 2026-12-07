@@ -606,7 +606,7 @@ namespace NoJITImprovements
 		}
 
 		/*	COP1 .S ops: fd in rd, fs in rs, ft in rt. The adder and multiplier
-			run EeFpuModel::Chop under a chop FPCR; anything it declines goes to
+			run EeFpuModel::Chop in any host round mode; anything it declines goes to
 			the interpreter's own op, which runs the full model. */
 		static constexpr u32 kFcrOU = 0x00008000u | 0x00004000u;
 		static constexpr u32 kFcrC = 0x00800000u;
@@ -624,8 +624,7 @@ namespace NoJITImprovements
 		{
 			const u32 fs = fpuRegs.fpr[op->rs].Word();
 			const u32 ft = fpuRegs.fpr[op->rt].Word();
-			if (!EeFpuModel::IsHostChopZero() || !EeFpuModel::Chop::AddSubOperand(fs) ||
-				!EeFpuModel::Chop::AddSubOperand(ft)) [[unlikely]]
+			if (!EeFpuModel::Chop::AddSubOperand(fs) || !EeFpuModel::Chop::AddSubOperand(ft)) [[unlikely]]
 				EE_TAIL(Slow_Cop1);
 			const u32 r = EeFpuModel::Chop::AddSub(fs, ft, IsSub);
 			if constexpr (ToAcc)
@@ -640,8 +639,7 @@ namespace NoJITImprovements
 		static EE_RET_TYPE Op_MulS(EE_ARGS)
 		{
 			u32 r;
-			if (!EeFpuModel::IsHostChopZero() ||
-				!EeFpuModel::Chop::Mul(fpuRegs.fpr[op->rs].Word(), fpuRegs.fpr[op->rt].Word(), r)) [[unlikely]]
+			if (!EeFpuModel::Chop::Mul(fpuRegs.fpr[op->rs].Word(), fpuRegs.fpr[op->rt].Word(), r)) [[unlikely]]
 				EE_TAIL(Slow_Cop1);
 			if constexpr (ToAcc)
 				fpuRegs.ACC.SetWord(r);
@@ -655,8 +653,7 @@ namespace NoJITImprovements
 		static EE_RET_TYPE Op_MaddSubS(EE_ARGS)
 		{
 			u32 r;
-			if (!EeFpuModel::IsHostChopZero() ||
-				!EeFpuModel::Chop::MulAdd(fpuRegs.ACC.Word(), fpuRegs.fpr[op->rs].Word(),
+			if (!EeFpuModel::Chop::MulAdd(fpuRegs.ACC.Word(), fpuRegs.fpr[op->rs].Word(),
 					fpuRegs.fpr[op->rt].Word(), IsSub, r)) [[unlikely]]
 				EE_TAIL(Slow_Cop1);
 			if constexpr (ToAcc)
