@@ -69,6 +69,7 @@ namespace NoJITImprovements
 		BLOCK_FLAG_NO_CHAIN_IN = 1u << 5,
 		// Only ALU ops, branches, jumps and loads: a lap of such blocks changes nothing but GPRs and the cycle.
 		BLOCK_FLAG_PURE = 1u << 6,
+		BLOCK_FLAG_COUNTDOWN = 1u << 7, // addiu r, r, -1 and NOPs, closed by bne r, $zero back to the block's start
 	};
 
 	struct alignas(64) EEBlockHeader

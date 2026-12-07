@@ -3640,7 +3640,7 @@ constexpr u32 kSpinData = kScratch;
 
 // An event test that logs the whole EE state, and at fire_at writes the word that ends the spin. Until then it
 // comes back every `period` cycles, the first `short_calls` calls after `short_period`; `rearm_now` makes every
-// third call due again at once.
+// third call due again at once. `on_fire` runs last in the call that fires.
 struct SpinEventHook
 {
 	static inline std::vector<EeSnapshot>* log = nullptr;
@@ -3651,6 +3651,7 @@ struct SpinEventHook
 	static inline u32 short_calls = 0;
 	static inline u64 short_period = 0;
 	static inline u32 calls = 0;
+	static inline void (*on_fire)() = nullptr;
 
 	CpuEventTestFn saved = g_intEventTestShared;
 	SpinEventHook() { g_intEventTestShared = &Run; }
@@ -3659,7 +3660,8 @@ struct SpinEventHook
 	static void Run()
 	{
 		log->push_back(EeSnapshot::Capture({}));
-		if (!fired && cpuRegs.cycle >= fire_at)
+		const bool fires = !fired && cpuRegs.cycle >= fire_at;
+		if (fires)
 		{
 			memWrite32(kSpinData + 4, 1);
 			fired = true;
@@ -3672,6 +3674,8 @@ struct SpinEventHook
 		if (rearm_now && (calls % 3) == 0)
 			next = cpuRegs.cycle;
 		cpuRegs.nextEventCycle = next;
+		if (fires && on_fire)
+			on_fire();
 	}
 };
 
@@ -3920,6 +3924,102 @@ TEST(EeInterpBlockCache, SpinLoopFastForwardRefusesWhatCanEndTheLap)
 	}
 }
 
+namespace
+{
+// A delay loop on t0: addiu -1 in the body or in the delay slot, NOPs around it.
+std::vector<u32> CountdownProgram(bool step_in_slot, u32 nops)
+{
+	std::vector<u32> prog = {ADDIU(reg::s0, reg::zero, 1)};
+	// A branch first, so the loop head starts a block of its own.
+	prog.insert(prog.end(), {BEQ(reg::zero, reg::zero, 2), NOP, NOP});
+	const u32 head = static_cast<u32>(prog.size());
+	prog.insert(prog.end(), nops, NOP);
+	if (!step_in_slot)
+		prog.push_back(ADDIU(reg::t0, reg::t0, -1));
+	const u32 branch = static_cast<u32>(prog.size());
+	prog.push_back(BNE(reg::t0, reg::zero, Off(branch, head)));
+	prog.push_back(step_in_slot ? ADDIU(reg::t0, reg::t0, -1) : NOP);
+	prog.insert(prog.end(), {MFC0(reg::t7, kCp0Count), JR(reg::ra), NOP});
+	return prog;
+}
+
+u64 s_countdown_start = 0;
+void SeedCountdown()
+{
+	cpuRegs.GPR.n.t0.UD[0] = s_countdown_start;
+}
+} // namespace
+
+// A countdown may skip laps, but every event test must see the counter and the cycle of the loop run lap by lap,
+// wherever in a lap the event falls due, and whether it changes the counter or takes an interrupt.
+TEST(EeInterpBlockCache, CountdownLoopMatchesTheStepInterpreterAtEveryEvent)
+{
+	const ScopedInterpCacheEnv env;
+	const ScopedVectorHandler irq_guard(0x80000200u, {ADDIU(reg::s1, reg::s1, 1), ADDIU(reg::t0, reg::zero, 2), ERET});
+	const auto end_loop = []() { cpuRegs.GPR.n.t0.UD[0] = 1; };
+	const auto interrupt = []() { cpuException(0x400, cpuRegs.branch); };
+
+	for (const bool slot : {false, true})
+	{
+		for (const u32 nops : {0u, 3u})
+		{
+			const std::vector<u32> prog = CountdownProgram(slot, nops);
+			for (const u64 start : {u64{0}, u64{1}, u64{2}, u64{3}, u64{40}, u64{0x7FFFFFFF}, u64{0xFFFFFFFF80000000},
+					 ~u64{0}, u64{0x100000000}})
+			{
+				s_countdown_start = start;
+				for (u64 distance = 20; distance <= 52; ++distance)
+				{
+					SpinEventHook::on_fire = (distance & 1) ? +interrupt : +end_loop;
+					RunSpin("countdown", prog, distance, (distance % 3) ? u64{1} << 30 : u64{7}, (distance & 2) != 0, SeedCountdown);
+				}
+			}
+			s_countdown_start = ~u64{0};
+			SpinEventHook::on_fire = end_loop;
+			EXPECT_GT(RunSpin("long countdown", prog, 20011, u64{1} << 30, true, SeedCountdown).skips, 0u)
+				<< "slot " << slot << " nops " << nops;
+		}
+	}
+	SpinEventHook::on_fire = nullptr;
+}
+
+TEST(EeInterpBlockCache, CountdownLoopSkipsNothingElse)
+{
+	const ScopedInterpCacheEnv env;
+	s_countdown_start = 4000;
+	const std::vector<u32> base = CountdownProgram(false, 1); // the step is word 5, the branch word 6, the slot word 7
+	const auto no_skip = [](const char* label, const std::vector<u32>& prog) { ExpectNoSkip(label, prog, SeedCountdown); };
+
+	std::vector<u32> by_two = base;
+	by_two[5] = ADDIU(reg::t0, reg::t0, -2);
+	no_skip("a step of two", by_two);
+	std::vector<u32> twice = base;
+	twice[4] = twice[5];
+	no_skip("two steps a lap", twice);
+	std::vector<u32> to_register = base;
+	to_register[6] = BNE(reg::t0, reg::t1, Off(6, 4));
+	no_skip("a limit in a register", to_register);
+	std::vector<u32> other = base;
+	other[7] = ADDIU(reg::t2, reg::t2, 1);
+	no_skip("a second counter", other);
+	std::vector<u32> likely = base;
+	likely[6] = BNEL(reg::t0, reg::zero, Off(6, 4));
+	no_skip("a likely branch", likely);
+
+	for (const s8 rate : {static_cast<s8>(-1), static_cast<s8>(1)})
+	{
+		EmuConfig.Speedhacks.EECycleRate = rate;
+		EECycleRate::SyncToConfigured();
+		no_skip("another EE cycle rate", base);
+	}
+	EmuConfig.Speedhacks.EECycleRate = 0;
+	EECycleRate::SyncToConfigured();
+
+	const IopThreadMode saved = IopThread::s_mode;
+	IopThread::s_mode = IopThreadMode::Threaded;
+	no_skip("IOP thread mode Threaded", base);
+	IopThread::s_mode = saved;
+}
 
 // A sync inside a tape block (an EE counter read, or a COP2 move that runs VU0) charges the cycles of the
 // words run so far and keeps the block on the tape: no replay of its prefix through the issue model.

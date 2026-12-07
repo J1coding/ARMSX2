@@ -2121,19 +2121,36 @@ namespace NoJITImprovements
 			return fixed ? lap_cycles : 0;
 		}
 
+		// Every lap of a countdown costs the same whole number of cycles and takes one off the counter. Returns how
+		// many more laps branch back, and takes `most` of them at most.
+		static u64 TakeCountdownLaps(const EEBlockHeader* blk, GPR_reg* gpr, u64 most)
+		{
+			const u32 slot = blk->pool_offset + blk->instruction_count;
+			GPR_reg& counter = gpr[(g_ee_pool_code[slot - 1u] >> 21) & 0x1Fu];
+			// The branch reads the counter after a step in the body, before a step in the delay slot.
+			const u64 left = counter.UL[0] - (g_ee_pool_code[slot] == 0 ? 1u : 0u);
+			const u64 laps = std::min(left, most);
+			counter.SD[0] = static_cast<s32>(counter.UL[0] - static_cast<u32>(laps));
+			return laps;
+		}
+
 		[[gnu::cold, gnu::noinline]] static void SkipSpinLaps(
 			EeExecCtx* ctx, EEBlockHeader* blk, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, u32 tar)
 		{
+			const bool countdown = (blk->flags & BLOCK_FLAG_COUNTDOWN) != 0;
 			// Another IOP thread mode lets the IOP write EE memory while the lap runs.
-			const u64 lap_cycles =
-				(IopThread::GetMode() == IopThreadMode::Off) ? SpinLapCycles(ctx, blk, gpr, vmap, tar) : 0;
+			const u64 lap_cycles = (IopThread::GetMode() != IopThreadMode::Off) ? 0 :
+								   countdown ? (static_cast<u32>(blk->taken_total) * ctx->eighths) >> 3 :
+											   SpinLapCycles(ctx, blk, gpr, vmap, tar);
 			if (lap_cycles == 0)
 			{
 				MissSpin(blk);
 				return;
 			}
 			blk->spin_misses = 0;
-			const u64 laps = (cpuRegs.nextEventCycle - cpuRegs.cycle - 1u) / lap_cycles;
+			u64 laps = (cpuRegs.nextEventCycle - cpuRegs.cycle - 1u) / lap_cycles;
+			if (countdown)
+				laps = TakeCountdownLaps(blk, gpr, laps);
 			cpuRegs.cycle += laps * lap_cycles;
 #ifdef PCSX2_RECOMPILER_TESTS
 			s_spin_skips += (laps != 0) ? 1u : 0u;
@@ -2733,6 +2750,23 @@ namespace NoJITImprovements
 			return (code >> 26) == 0x10u && ((code >> 21) & 0x1Fu) == 0x04u && ((code >> 11) & 0x1Fu) == 16u;
 		}
 
+		static bool IsCountdown(const u32* words, u32 branch)
+		{
+			const u32 r = (words[branch] >> 21) & 0x1Fu;
+			if ((words[branch] & 0xFC1F0000u) != 0x14000000u || r == 0)
+				return false;
+			const u32 step = 0x2400FFFFu | (r << 21) | (r << 16);
+			u32 steps = 0;
+			for (u32 w = 0; w <= branch + 1u; ++w)
+			{
+				if (words[w] == step)
+					++steps;
+				else if (words[w] != 0 && w != branch)
+					return false;
+			}
+			return steps == 1;
+		}
+
 		static bool BuildBlock(EEBlockHeader& hdr, u32 pc)
 		{
 			if ((pc & 3u) != 0 || !eeMem)
@@ -2953,6 +2987,8 @@ namespace NoJITImprovements
 				pure = IsSpinPureOp(dst_code[w], gpr_writes);
 			if (pure)
 				flags |= BLOCK_FLAG_PURE;
+			if (pure && has_cached_delay != 0 && taken_pc == pc && IsCountdown(dst_code, count - 1u))
+				flags |= BLOCK_FLAG_COUNTDOWN;
 			for (u32 t = 0; pure && taken_pc <= pc && t < tape_len; ++t)
 			{
 				if (dst_tape[t].fn == Op_Term_BranchExit<false>)
