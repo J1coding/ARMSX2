@@ -8,11 +8,16 @@
 #include "EeFpuModel.h"
 
 #include "common/FPControl.h"
+#include "common/Threading.h"
 
 #include <atomic>
 #include <cmath>
 #include <cstring>
 #include <iterator>
+#include <thread>
+#ifdef __APPLE__
+#include <pthread.h>
+#endif
 
 // Helper Macros
 //****************************************************************
@@ -637,7 +642,7 @@ static __fi u32 eeDivideCap(u32 mb, u32 lt)
 	eeDivide reaches it under that convention too, and a plain call from there
 	would make eeDivide save every register the convention preserves, the
 	vector file included, on the loop's behalf. */
-static u32 eeDivideSignificandPortable(u32 sma, u32 smb)
+static __fi u32 eeDivideSignificandPortable(u32 sma, u32 smb)
 {
 	const u32 divisor = smb << 2;
 	const u32 ndivisor = ~divisor;
@@ -645,6 +650,9 @@ static u32 eeDivideSignificandPortable(u32 sma, u32 smb)
 	u32 quotient = 0;
 	EeSrtDigitMask digit = {~0u, 0}; // +1
 
+#ifdef __clang__
+#pragma clang loop unroll(full) // or FillRecipChunk is not vectorized
+#endif
 	for (int i = 0; i < 24; ++i)
 	{
 		quotient = (quotient << 1) + eeSrtDigitValue(digit);
@@ -663,20 +671,10 @@ static u32 eeDivideSignificandPortable(u32 sma, u32 smb)
 static std::atomic<u64> s_ee_recurrence_runs{0};
 #endif
 
-// 1.0 / x is most VU DIVs and the divisor alone decides T or T+1, so 2 bits per divisor keep the answer:
-// 0 not run yet, 1 T, 2 T+1. Every thread fills it with fetch_or; an entry only goes from 0 to its value.
-static std::atomic<u8> s_ee_recip_kept[1u << 21];
+namespace Kept = EeFpuModel::Kept;
 
-// The latest answers for other dividends and for roots. An entry is one word, operands and answer together,
-// so threads can share them: another thread's entry either matches in full or is a miss.
-static constexpr u32 EE_KEPT_BITS = 10;
-static std::atomic<u64> s_ee_divide_kept[1u << EE_KEPT_BITS];
-static std::atomic<u64> s_ee_sqrt_kept[1u << EE_KEPT_BITS];
-
-static __fi u32 eeKeptSlot(u64 key)
-{
-	return static_cast<u32>((key * 0x9E3779B97F4A7C15ull) >> (64 - EE_KEPT_BITS));
-}
+// The latest roots, kept like Kept::g_divide.
+static std::atomic<u64> s_ee_sqrt_kept[1u << Kept::BITS];
 
 template <bool kArm64>
 static __fi u32 eeDivideDigits(u32 sma, u32 smb, [[maybe_unused]] u64 T2, [[maybe_unused]] u32 T)
@@ -709,12 +707,12 @@ static __noinline EEFPU_MODEL_CALL u32 eeDivideMiss(u32 sma, u32 smb, u64 T2, u3
 	if (sma == 0x800000u)
 	{
 		const u32 i = smb & 0x7FFFFFu;
-		s_ee_recip_kept[i >> 2].fetch_or(static_cast<u8>((up + 1u) << ((i & 3u) * 2u)), std::memory_order_relaxed);
+		Kept::g_recip[i >> 2].fetch_or(static_cast<u8>((up + 1u) << ((i & 3u) * 2u)), std::memory_order_relaxed);
 	}
 	else
 	{
-		const u64 key = ((u64)sma << 25) | ((u64)smb << 1);
-		s_ee_divide_kept[eeKeptSlot(key)].store(key | up, std::memory_order_relaxed);
+		const u64 key = Kept::DivideKey(sma, smb);
+		Kept::g_divide[Kept::Slot(key)].store(key | up, std::memory_order_relaxed);
 	}
 	return up;
 }
@@ -727,21 +725,10 @@ static __fi u32 eeDivideSignificand(u32 sma, u32 smb)
 	// A>=B, and its bits are the quotient bits the arm64 form walks.
 	const u64 T2 = ((u64)sma << 24) / smb;
 	const u32 T = (u32)(T2 >> (1u - lt));
-	u32 up;
-	if (sma == 0x800000u)
-	{
-		const u32 i = smb & 0x7FFFFFu;
-		up = ((s_ee_recip_kept[i >> 2].load(std::memory_order_relaxed) >> ((i & 3u) * 2u)) & 3u) - 1u;
-		if (up > 1u) [[unlikely]]
-			up = eeDivideMiss(sma, smb, T2, T);
-	}
-	else
-	{
-		const u64 key = ((u64)sma << 25) | ((u64)smb << 1);
-		const u64 diff = s_ee_divide_kept[eeKeptSlot(key)].load(std::memory_order_relaxed) ^ key;
-		up = (diff <= 1u) ? (u32)diff : eeDivideMiss(sma, smb, T2, T);
-	}
-	return (T + up) << (1u - lt);
+	u64 up = Kept::DivideUp(sma, smb);
+	if (up > 1u) [[unlikely]]
+		up = eeDivideMiss(sma, smb, T2, T);
+	return (T + (u32)up) << (1u - lt);
 }
 
 EEFPU_MODEL_CALL u32 eeDivide(u32 a, u32 b)
@@ -846,7 +833,7 @@ static u32 eeSqrtSignificand(u32 m)
 static __noinline EEFPU_MODEL_CALL u32 eeSqrtMiss(u32 m)
 {
 	const u32 root = eeSqrtSignificand(m);
-	s_ee_sqrt_kept[eeKeptSlot(m)].store(((u64)m << 24) | root, std::memory_order_relaxed);
+	s_ee_sqrt_kept[Kept::Slot(m)].store(((u64)m << 24) | root, std::memory_order_relaxed);
 	return root;
 }
 
@@ -859,7 +846,7 @@ EEFPU_MODEL_CALL u32 eeSqrtBits(u32 t)
 		          // EeRecFpu.SqrtSOfNegativeZeroIsPositiveZero.
 
 	const u32 m = (0x800000u | (t & 0x7FFFFFu)) << ((E & 1u) ? 1 : 2);
-	const u64 kept = s_ee_sqrt_kept[eeKeptSlot(m)].load(std::memory_order_relaxed);
+	const u64 kept = s_ee_sqrt_kept[Kept::Slot(m)].load(std::memory_order_relaxed);
 	const u32 root = ((kept >> 24) == m) ? (u32)kept : eeSqrtMiss(m);
 	return (((E + 127u) >> 1) << 23) | (root & 0x7FFFFFu);
 }
@@ -1416,9 +1403,70 @@ EEFPU_MODEL_CALL bool MulOneUlpLow(u32 fs, u32 ft)
 	return COP1::eeMulOneUlpLow(fs, ft);
 }
 
+namespace Kept
+{
+std::atomic<u8> g_recip[1u << 21];
+std::atomic<u64> g_divide[1u << BITS];
+
+static constexpr u32 FILL_CHUNK = 1024;
+static std::atomic<u32> s_fill_next{0};
+static std::atomic<bool> s_fill_stop{false};
+static std::atomic<bool> s_fill_running{false};
+
+// The exact quotient is 2^47 / smb, and 2^47 is 0 in 32 bits: the product's sign says if the unit's answer is over it.
+static void FillRecipChunk(u32 first)
+{
+	u32 kept[FILL_CHUNK];
+	for (u32 i = 0; i < FILL_CHUNK; ++i)
+	{
+		const u32 smb = 0x800000u | (first + i);
+		kept[i] = ((s32)(COP1::eeDivideSignificandPortable(0x800000u, smb) * smb) > 0) ? 2u : 1u;
+	}
+	for (u32 i = 0; i < FILL_CHUNK; i += 4)
+	{
+		const u32 four = kept[i] | (kept[i + 1] << 2) | (kept[i + 2] << 4) | (kept[i + 3] << 6);
+		g_recip[(first + i) >> 2].store(static_cast<u8>(four), std::memory_order_relaxed);
+	}
+}
+
+static void FillThread()
+{
+	Threading::SetNameOfCurrentThread("Divide answers");
+#ifdef __APPLE__
+	pthread_set_qos_class_self_np(QOS_CLASS_BACKGROUND, 0); // keeps it off the fast cores
+#else
+	Threading::ThreadHandle::GetForCallingThread().SetNicePriority(19);
+#endif
+	for (u32 next = s_fill_next; next < 0x800000u && !s_fill_stop; next += FILL_CHUNK)
+	{
+		FillRecipChunk(next);
+		s_fill_next = next + FILL_CHUNK;
+	}
+	s_fill_running = false;
+}
+
+void StartFill()
+{
+	s_fill_stop = false;
+	if (s_fill_next < 0x800000u && !s_fill_running.exchange(true))
+		std::thread(FillThread).detach();
+}
+
+void StopFill()
+{
+	s_fill_stop = true;
+}
+} // namespace Kept
+
 #ifdef PCSX2_RECOMPILER_TESTS
 namespace Internal
 {
+void FillReciprocals()
+{
+	for (u32 next = 0; next < 0x800000u; next += Kept::FILL_CHUNK)
+		Kept::FillRecipChunk(next);
+}
+
 u32 DivideSignificand(u32 ma, u32 mb)
 {
 	return COP1::eeDivideSignificand(ma, mb);

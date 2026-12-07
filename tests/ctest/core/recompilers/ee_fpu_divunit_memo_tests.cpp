@@ -73,6 +73,15 @@ TEST(EeFpuDivUnitMemo, KeptDividesMatchThePortableLoop)
 	EXPECT_EQ(mismatches, 0u);
 }
 
+TEST(EeFpuDivUnitMemo, TheFillAnswersEveryReciprocal)
+{
+	EeFpuModel::Internal::FillReciprocals();
+	u32 wrong = 0;
+	for (u32 mb = kOne; mb < 0x1000000u; ++mb)
+		wrong += EeFpuModel::Kept::DivideUp(kOne, mb) != DivideSignificandPortable(kOne, mb) - (u64{1} << 47) / mb;
+	EXPECT_EQ(wrong, 0u);
+}
+
 TEST(EeFpuDivUnitMemo, MatchesThePortableLoopOnEveryReciprocal)
 {
 	for (int pass = 0; pass < 2; ++pass)
