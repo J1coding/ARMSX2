@@ -82,10 +82,9 @@ namespace NoJITImprovements
 		u32 page_gen = 0;
 		u32 pool_offset = 0;
 		u32 cache_gen = 0;
-		u16 body_cycles = 0;
-		u16 end_none_total = 0;
 		u16 taken_total = 0;
-		u16 not_taken_total = 0;
+		u16 not_taken_total = 0; // in a block without a branch: the fall-through's total
+		u32 hash_next = 0;
 		u8 instruction_count = 0;
 		u8 flags = 0;
 		u8 spin_misses = 0;

@@ -2672,11 +2672,11 @@ TEST(EeInterpBlockCache, TapeLi32NopElisionAndMtc1Mfc0Exact)
 	EXPECT_GT(NoJITImprovements::GetTapeFusedOpCountForTest(), 0u);
 }
 
-TEST(EeInterpBlockCache, TapeDirectMappedCollisionAndWaitLoopExact)
+TEST(EeInterpBlockCache, TapeSharedHashLinksAndWaitLoopExact)
 {
 	const ScopedInterpCacheEnv env;
 
-	// Part A: Direct-mapped taken_link collision (0x10100 vs 0x110110 share GetCacheIndex).
+	// Part A: taken_link between blocks whose pcs share GetCacheIndex (0x10100 and 0x110110).
 	{
 		constexpr u32 kBlockB = 0x10100u;
 		constexpr u32 kBlockC = kBlockB ^ 0x100010u; // identical ((pc >> 2) ^ (pc >> 18)) & 0xFFFF
@@ -2703,7 +2703,7 @@ TEST(EeInterpBlockCache, TapeDirectMappedCollisionAndWaitLoopExact)
 			NOP,                                   // 6: 0x10118
 		};
 		const std::vector<u32> block_c = {
-			ADDIU(reg::s1, reg::s1, 10),           // 0: 0x20100 (evicts 0x10100 in s_ee_blocks)
+			ADDIU(reg::s1, reg::s1, 10),           // 0: 0x20100 (shares its hash with 0x10100)
 			J(kProgPc + 4u * 4u),                  // 1: 0x20104
 			NOP,                                   // 2: 0x20108
 		};
@@ -2720,7 +2720,7 @@ TEST(EeInterpBlockCache, TapeDirectMappedCollisionAndWaitLoopExact)
 		EXPECT_EQ(res.cached_warm.regs.GPR.n.s1.UL[0], 10u);
 	}
 
-	// Part B: Direct-mapped fallthrough_link collision across normal not-taken,
+	// Part B: the same for fallthrough_link, across normal not-taken,
 	// likely not-taken, and page-edge Op_Term_EndNone (pc ^ 0x100010 shares GetCacheIndex).
 	{
 		constexpr u32 kEntry = 0x10FD0u;
@@ -2810,6 +2810,52 @@ TEST(EeInterpBlockCache, TapeDirectMappedCollisionAndWaitLoopExact)
 		EXPECT_EQ(res.cached_cold.regs.GPR.n.s0.UL[0], 51u);
 		EXPECT_GE(NoJITImprovements::GetTapeChainCountForTest(), 15u);
 	}
+}
+
+// Two blocks whose pcs hash alike each keep their header, and a run that meets the end of the headers starts over.
+TEST(EeInterpBlockCache, BlockHeadersNeverEvictEachOtherAndRunOutCleanly)
+{
+	const ScopedInterpCacheEnv env;
+	constexpr u32 kBlockB = 0x10100u;
+	constexpr u32 kBlockC = kBlockB ^ 0x100010u;
+	const std::vector<u32> prog = {
+		ADDIU(reg::t0, reg::zero, 100),      // 0
+		J(kBlockB),                          // 1: lap head
+		NOP,                                 // 2
+		ADDIU(reg::t0, reg::t0, -1),         // 3: back from C
+		BNE(reg::t0, reg::zero, Off(4, 1)),  // 4
+		NOP,                                 // 5
+		MFC0(reg::t7, kCp0Count),            // 6
+		JR(reg::ra),                         // 7
+		NOP,                                 // 8
+	};
+	const auto load = [&]() {
+		LoadWords(kBlockB, {ADDIU(reg::s0, reg::s0, 1), J(kBlockC), NOP});
+		LoadWords(kBlockC, {ADDIU(reg::s1, reg::s1, 1), J(kProgPc + 4u * 3u), NOP});
+	};
+	u64 builds = NoJITImprovements::GetBlockBuildCountForTest();
+	RunAndCompare(kProgPc, prog, {}, load);
+	EXPECT_LT(NoJITImprovements::GetBlockBuildCountForTest() - builds, 20u) << "B and C rebuild each other";
+
+	// Small blocks take all headers but a few, so the program's own do not fit any more.
+	constexpr u32 kSmall = 0x00400000u;
+	constexpr u32 kSmallBlocks = NoJITImprovements::BLOCK_CACHE_SIZE - 4u;
+	u8* const ram = &eeMem->Main[kSmall];
+	const std::vector<u8> saved(ram, ram + 8u * kSmallBlocks);
+	for (u32 i = 0; i < kSmallBlocks; ++i)
+		memWrite32(kSmall + 8u * i, JR(reg::ra));
+	for (u32 i = 0; i < kSmallBlocks; ++i)
+		memWrite32(kSmall + 8u * i + 4u, NOP);
+	builds = NoJITImprovements::GetBlockBuildCountForTest();
+	const RunResult res = RunAndCompare(kProgPc, prog, {}, [&]() {
+		load();
+		for (u32 i = 0; i < kSmallBlocks; ++i)
+			ASSERT_NE(NoJITImprovements::LookupOrBuildEEBlock(kSmall + 8u * i), nullptr);
+	});
+	EXPECT_GT(NoJITImprovements::GetBlockBuildCountForTest() - builds, 3u * kSmallBlocks);
+	EXPECT_EQ(res.cached_warm.regs.GPR.n.s1.UL[0], 100u);
+	std::memcpy(ram, saved.data(), saved.size());
+	intCpu.Reset();
 }
 
 TEST(EeInterpBlockCache, TapeMmiNeonPackedAndEdgeCasesExact)

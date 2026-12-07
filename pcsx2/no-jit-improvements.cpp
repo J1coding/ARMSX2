@@ -57,7 +57,10 @@ namespace NoJITImprovements
 		static constexpr u32 kRomBytes = Ps2MemSize::Rom + Ps2MemSize::Rom1 + Ps2MemSize::Rom2;
 		static constexpr u32 kMaxBlockPoolSlots = BLOCK_INSTRUCTION_CAPACITY + 2;
 
+		// Headers in build order, so the hot ones share cache lines and no two pcs fight for one. 0 is no block.
 		static std::array<EEBlockHeader, BLOCK_CACHE_SIZE> s_ee_blocks{};
+		static std::array<u32, BLOCK_CACHE_SIZE> s_block_index{}; // the first header of each hash chain
+		static u32 s_header_cursor = 1;
 		static std::array<u32, kTrackedPageCount> s_page_gen{};
 		static u32 s_cache_gen = 1;
 		static std::array<u32, 4> s_chain_barriers{~0u, ~0u, ~0u, ~0u};
@@ -136,8 +139,10 @@ namespace NoJITImprovements
 
 		static __fi EEBlockHeader* FindBlock(u32 pc)
 		{
-			EEBlockHeader& hdr = s_ee_blocks[GetCacheIndex(pc)];
-			return hdr.start_pc == pc ? &hdr : nullptr;
+			u32 id = s_block_index[GetCacheIndex(pc)];
+			while (id != 0 && s_ee_blocks[id].start_pc != pc)
+				id = s_ee_blocks[id].hash_next;
+			return id != 0 ? &s_ee_blocks[id] : nullptr;
 		}
 
 		static __fi bool IsChainable(const EEBlockHeader* next, u32 expected_pc, const EeExecCtx* ctx)
@@ -1659,7 +1664,7 @@ namespace NoJITImprovements
 				}
 				else if ((blk->flags & BLOCK_FLAG_ENDS_WITH_BRANCH) == 0)
 				{
-					*ctx->cpuBlockCycles += static_cast<u32>(blk->end_none_total) * ctx->eighths;
+					*ctx->cpuBlockCycles += static_cast<u32>(blk->not_taken_total) * ctx->eighths;
 					g_deferred.block = nullptr;
 				}
 				EE_STOP();
@@ -1902,7 +1907,7 @@ namespace NoJITImprovements
 
 		static EE_RET_TYPE Op_Term_EndNone(EE_ARGS)
 		{
-			rem += static_cast<u32>(blk->end_none_total) * ctx->eighths;
+			rem += static_cast<u32>(blk->not_taken_total) * ctx->eighths;
 			if (IsChainable(blk->fallthrough_link, blk->fallthrough_pc, ctx)) [[likely]]
 				EE_CHAIN_TO(blk->fallthrough_link);
 			EE_TAIL(Slow_Chain<false>);
@@ -2088,7 +2093,7 @@ namespace NoJITImprovements
 				}
 				else
 				{
-					lap_rem += static_cast<u32>(ends_branch ? b->not_taken_total : b->end_none_total) * ctx->eighths;
+					lap_rem += static_cast<u32>(b->not_taken_total) * ctx->eighths;
 					pc = b->fallthrough_pc;
 					link = b->fallthrough_link;
 				}
@@ -2779,9 +2784,6 @@ namespace NoJITImprovements
 				return false;
 			}
 
-			if (s_pool_cursor + kMaxBlockPoolSlots > POOL_CAPACITY) [[unlikely]]
-				ResetEEBlockCache();
-
 			const u32 pool_offset = s_pool_cursor;
 			u32* const dst_code = &g_ee_pool_code[pool_offset];
 			EEInterpretFn* const dst_fn = &g_ee_pool_fn[pool_offset];
@@ -2953,6 +2955,7 @@ namespace NoJITImprovements
 			else
 			{
 				dst_tape[tape_len++] = EeTapeOp{Op_Term_EndNone};
+				not_taken_total = static_cast<u16>(total_cycles + R5900::Issue::EndCost(sim, R5900::Issue::Exit::None));
 				if (last_ends_path || (hit_page_edge && !last_is_mtc0_config))
 					flags |= BLOCK_FLAG_ENDS_ISSUE_PATH;
 			}
@@ -2998,9 +3001,6 @@ namespace NoJITImprovements
 			hdr.chain_pc = ChainPc(pc, flags);
 			hdr.phys_page = phys_page;
 			hdr.pool_offset = pool_offset;
-			hdr.body_cycles = static_cast<u16>(total_cycles);
-			hdr.end_none_total =
-				static_cast<u16>(total_cycles + R5900::Issue::EndCost(sim, R5900::Issue::Exit::None));
 			hdr.taken_total = taken_total;
 			hdr.not_taken_total = not_taken_total;
 			hdr.instruction_count = static_cast<u8>(count);
@@ -3083,24 +3083,37 @@ namespace NoJITImprovements
 		if (!IsCacheEnabled())
 			return nullptr;
 
-		EEBlockHeader& hdr = s_ee_blocks[GetCacheIndex(pc)];
-		if (hdr.cache_gen == s_cache_gen && hdr.start_pc == pc &&
-			(hdr.phys_page == kRomPageSentinel || hdr.page_gen == s_page_gen[hdr.phys_page] || RevalidateBlock(hdr, pc))) [[likely]]
+		EEBlockHeader* hdr = FindBlock(pc);
+		if (hdr && hdr->cache_gen == s_cache_gen &&
+			(hdr->phys_page == kRomPageSentinel || hdr->page_gen == s_page_gen[hdr->phys_page] || RevalidateBlock(*hdr, pc))) [[likely]]
 		{
-			return &hdr;
+			return hdr;
+		}
+
+		if (s_pool_cursor + kMaxBlockPoolSlots > POOL_CAPACITY || s_header_cursor == BLOCK_CACHE_SIZE) [[unlikely]]
+		{
+			ResetEEBlockCache();
+			hdr = nullptr;
+		}
+		if (!hdr)
+		{
+			u32& first = s_block_index[GetCacheIndex(pc)];
+			hdr = &s_ee_blocks[s_header_cursor];
+			*hdr = {.start_pc = pc, .hash_next = first};
+			first = s_header_cursor++;
 		}
 
 #ifdef PCSX2_RECOMPILER_TESTS
 		const u64 classifies = R5900::Issue::ClassifyCountForTest();
 #endif
-		if (!BuildBlock(hdr, pc))
+		if (!BuildBlock(*hdr, pc))
 			return nullptr;
 #ifdef PCSX2_RECOMPILER_TESTS
 		s_build_classifies += R5900::Issue::ClassifyCountForTest() - classifies;
-		s_built_words += hdr.instruction_count + ((hdr.flags & BLOCK_FLAG_HAS_CACHED_DELAY) ? 1u : 0u);
+		s_built_words += hdr->instruction_count + ((hdr->flags & BLOCK_FLAG_HAS_CACHED_DELAY) ? 1u : 0u);
 #endif
 
-		return &hdr;
+		return hdr;
 	}
 
 	u32 ExecuteEEBlockTape(
@@ -3162,6 +3175,8 @@ namespace NoJITImprovements
 			s_cache_gen = 1;
 		}
 		s_pool_cursor = 0;
+		s_header_cursor = 1;
+		s_block_index.fill(0);
 		std::memset(g_ee_code_page_bits, 0, sizeof(g_ee_code_page_bits));
 		g_active_block_invalidated = true;
 #ifdef PCSX2_RECOMPILER_TESTS
@@ -3262,10 +3277,11 @@ namespace NoJITImprovements
 		for (u64 candidate_pc = candidate_start & ~static_cast<u64>(3);
 			 candidate_pc < clear_end; candidate_pc += sizeof(u32))
 		{
-			EEBlockHeader& hdr = s_ee_blocks[GetCacheIndex(static_cast<u32>(candidate_pc))];
-			if (hdr.cache_gen != s_cache_gen)
+			EEBlockHeader* const found = FindBlock(static_cast<u32>(candidate_pc));
+			if (!found || found->cache_gen != s_cache_gen)
 				continue;
 
+			EEBlockHeader& hdr = *found;
 			const u64 word_count =
 				static_cast<u64>(hdr.instruction_count) +
 				((hdr.flags & BLOCK_FLAG_HAS_CACHED_DELAY) ? 1u : 0u);
