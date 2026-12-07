@@ -397,7 +397,9 @@ namespace
 	constexpr u32 kIopPoolCapacity = 131072;
 	constexpr u32 kIopTrackedPages = Ps2MemSize::TotalIopRam >> 12;
 
-	alignas(64) u64 s_code_page_bits[kIopTrackedPages / 64];
+	// One bit for each 64 bytes of a page that hold block code. IRX modules keep their data next to their
+	// code, so a write elsewhere in the page must not cost the page its blocks.
+	alignas(64) u64 s_code_lines[kIopTrackedPages];
 	u32 s_page_gen[kIopTrackedPages];
 	IopBlockHeader s_blocks[kIopBlockCacheSize];
 	alignas(64) IopTapeOp s_pool_tape[kIopPoolCapacity];
@@ -426,7 +428,13 @@ static void ResetIopBlockCache()
 	}
 	s_pool_cursor = 0;
 	s_link_epoch++;
-	std::memset(s_code_page_bits, 0, sizeof(s_code_page_bits));
+	std::memset(s_code_lines, 0, sizeof(s_code_lines));
+}
+
+// The lines of a page from byte offset first to last, both included.
+static __fi u64 LineMask(u32 first, u32 last)
+{
+	return (~0ull << (first >> 6)) & (~0ull >> (63 - (last >> 6)));
 }
 
 static __noinline void OnCodePageWritten(u32 page)
@@ -436,7 +444,7 @@ static __noinline void OnCodePageWritten(u32 page)
 		ResetIopBlockCache();
 		return;
 	}
-	s_code_page_bits[page >> 6] &= ~(1ull << (page & 63));
+	s_code_lines[page] = 0;
 	s_link_epoch++;
 }
 
@@ -445,14 +453,15 @@ void psxIntNotifyRamWrite(u32 mem, u32 bytes)
 	if ((mem & 0x1F800000u) || !bytes)
 		return;
 	const u32 mask = Ps2MemSize::ExposedIopRam - 1;
-	const u32 page_mask = mask >> 12;
-	u64 pages = ((static_cast<u64>(mem & 0xFFFu) + bytes - 1) >> 12) + 1;
-	if (pages > page_mask + 1)
-		pages = page_mask + 1;
-	for (u32 i = 0, page = (mem & mask) >> 12; i < pages; ++i, page = (page + 1) & page_mask)
+	u32 addr = mem & mask;
+	for (u32 left = bytes > mask ? mask + 1 : bytes; left;)
 	{
-		if (s_code_page_bits[page >> 6] & (1ull << (page & 63))) [[unlikely]]
-			OnCodePageWritten(page);
+		const u32 first = addr & 0xFFF;
+		const u32 size = std::min(left, 0x1000 - first);
+		if (s_code_lines[addr >> 12] & LineMask(first, first + size - 1)) [[unlikely]]
+			OnCodePageWritten(addr >> 12);
+		addr = (addr + size) & mask;
+		left -= size;
 	}
 }
 
@@ -735,8 +744,7 @@ static IOP_RET Op_Store(IOP_ARGS)
 	const u32 offset = addr & ctx->ramMask;
 	const T value = static_cast<T>(gpr[rt]);
 	std::memcpy(ram + offset, &value, sizeof(T));
-	const u32 page = offset >> 12;
-	if (s_code_page_bits[page >> 6] & (1ull << (page & 63))) [[unlikely]]
+	if ((s_code_lines[offset >> 12] >> ((offset >> 6) & 63)) & 1) [[unlikely]]
 		IOP_TAIL(Slow_SmcStore);
 	IOP_NEXT();
 }
@@ -1203,10 +1211,10 @@ static void BuildIopBlock(IopBlockHeader& h, u32 pc)
 			const u32 dcode = delay_outside ? 0 : read(dpc);
 			IopBr delay_kind;
 			u32 delay_target;
-			// Left to the legacy loop: a delay slot outside the block, a branch or exception in it, an
-			// IRX import, and the static targets doBranch hooks.
+			// Left to the legacy loop: a delay slot outside the block, a branch or exception in it, an IRX
+			// import with a handler (looked up once, as the recompilers do), and the static targets doBranch hooks.
 			const bool legacy = delay_outside || DecodeBranch(dcode, dpc, &delay_kind, &delay_target) || IsExceptionWord(dcode) ||
-				(kind == IopBr::J && (dcode >> 16) == 0x2400) ||
+				(kind == IopBr::J && (dcode >> 16) == 0x2400 && irxImportIsHandled(irxImportTableAddr(dpc), dcode & 0xffff)) ||
 				(kind != IopBr::JR && kind != IopBr::JALR && (target == 0 || target == 0x890 || target == 0xbfc4a000));
 			body_end = n;
 			if (legacy)
@@ -1261,7 +1269,7 @@ static void BuildIopBlock(IopBlockHeader& h, u32 pc)
 	h.last_code = codes[n - 1];
 	h.body_end = static_cast<u8>(body_end);
 	h.page_gen = s_page_gen[h.phys_page];
-	s_code_page_bits[h.phys_page >> 6] |= 1ull << (h.phys_page & 63);
+	s_code_lines[h.phys_page] |= LineMask(pc & 0xFFF, (pc & 0xFFF) + 4 * n - 1);
 	h.cache_gen = s_cache_gen;
 }
 
