@@ -95,6 +95,7 @@ public:
 	void Step() override;
 	void SetStartPC(u32 startPC) override;
 	void Execute(u32 cycles) override;
+	void ExecuteForTransfer(u32 cycles, u64 reg, bool ee_writes);
 	void Clear(u32 addr, u32 size) override;
 };
 
@@ -180,6 +181,15 @@ extern void vu0Exec(VURegs* VU);
 extern void _vu0FinishMicro();
 extern void vu0SyncThin();
 extern void vu0Finish();
+extern bool g_vu0SyncOwed;
+extern bool g_vu0MemUsesHandler;
+extern void vu0SyncForTransfer(u64 reg, bool ee_writes);
+extern void vu0PayOwedSync();
+static __fi void vu0CatchUp()
+{
+	if (g_vu0SyncOwed) [[unlikely]]
+		vu0PayOwedSync();
+}
 
 // VU1
 extern void vu1Finish(bool add_cycles);

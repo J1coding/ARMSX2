@@ -530,6 +530,7 @@ __fi void _cpuEventTest_Shared()
 	g_twinEeEventTests++;
 #endif
 	eeEventTestIsActive = true;
+	vu0CatchUp();
 	cpuRegs.nextEventCycle = cpuRegs.cycle + eeWaitCycles;
 	cpuRegs.lastEventCycle = cpuRegs.cycle;
 

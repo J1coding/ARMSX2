@@ -57,6 +57,7 @@ static tlbs s_tlb_backup[std::size(tlb)];
 static void PreLoadPrep()
 {
 	// ensure everything is in sync before we start overwriting stuff.
+	vu0CatchUp();
 	if (THREAD_VU1)
 		vu1Thread.WaitVU();
 	MTGS::WaitGS(false);
@@ -866,6 +867,8 @@ static const std::unique_ptr<BaseSavestateEntry> SavestateEntries[] = {
 
 std::unique_ptr<ArchiveEntryList> SaveState_DownloadState(Error* error)
 {
+	vu0CatchUp();
+
 	std::unique_ptr<ArchiveEntryList> destlist = std::make_unique<ArchiveEntryList>();
 	destlist->GetBuffer().resize(1024 * 1024 * 64);
 

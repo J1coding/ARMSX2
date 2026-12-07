@@ -23,6 +23,7 @@
 #include "IopMem.h"
 #include "Host.h"
 #include "VMManager.h"
+#include "VUmicro.h"
 #include "no-jit-improvements.h"
 
 #if defined(__APPLE__)
@@ -228,6 +229,7 @@ DataType vtlb_memRead(u32 addr)
 		return *reinterpret_cast<DataType*>(vmv.assumePtr(addr));
 	}
 
+	vu0CatchUp();
 	//has to: translate, find function, call function
 	u32 paddr = vmv.assumeHandlerGetPAddr(addr);
 	//Console.WriteLn("Translated 0x%08X to 0x%08X", addr,paddr);
@@ -268,6 +270,7 @@ RETURNS_R128 vtlb_memRead128(u32 mem)
 	}
 	else
 	{
+		vu0CatchUp();
 		//has to: translate, find function, call function
 		u32 paddr = vmv.assumeHandlerGetPAddr(mem);
 		//Console.WriteLn("Translated 0x%08X to 0x%08X", addr,paddr);
@@ -313,6 +316,7 @@ void vtlb_memWrite(u32 addr, DataType data)
 	}
 	else
 	{
+		vu0CatchUp();
 		//has to: translate, find function, call function
 		u32 paddr = vmv.assumeHandlerGetPAddr(addr);
 		//Console.WriteLn("Translated 0x%08X to 0x%08X", addr,paddr);
@@ -343,6 +347,7 @@ void TAKES_R128 vtlb_memWrite128(u32 mem, r128 value)
 	}
 	else
 	{
+		vu0CatchUp();
 		//has to: translate, find function, call function
 		u32 paddr = vmv.assumeHandlerGetPAddr(mem);
 		//Console.WriteLn("Translated 0x%08X to 0x%08X", addr,paddr);
