@@ -881,6 +881,7 @@ static std::vector<std::string> s_host_actions_pending; // delivered at the next
 static std::string s_pad_script_path;
 static std::string s_pad_record_path;
 static std::string s_frame_hashes_path;
+static bool s_bios_flushcache = false;
 
 // Work posted with Host::RunOnCPUThread. Tasks run outside the lock, so one that posts more cannot deadlock.
 static void DrainCpuThreadTasks()
@@ -1114,6 +1115,7 @@ static void PrintCommandLineHelp(const char* progname)
 	std::fprintf(stderr, "               EE RAM and scratchpad, IOP RAM, VU0 and VU1 memory, VU0's registers, and every PATH1 byte sent so far.\n");
 	std::fprintf(stderr, "               Two runs from one state compare line by line.\n");
 	std::fprintf(stderr, "  --no-vif-rec: unpack VIF data in C, as a phone without code memory does.\n");
+	std::fprintf(stderr, "  --bios-flushcache: run the BIOS handler of the FlushCache syscall, as a phone without JIT does.\n");
 	std::fprintf(stderr, "  --step ee,iop,vu: run the named interpreters one instruction at a time, without their tapes.\n");
 	std::fprintf(stderr, "  --iop-assert-log: an IOP thread ownership assert (a Devel build's IOP_SIDE_ASSERT/EE_SIDE_ASSERT) logs\n");
 	std::fprintf(stderr, "               the first violation at each site and the run goes on, instead of stopping at the first. The\n");
@@ -1528,6 +1530,11 @@ bool EERunner::ParseCommandLineArgs(int argc, char* argv[], VMBootParameters& pa
 			else if (CHECK_ARG("--no-vif-rec"))
 			{
 				g_vif_no_dynarec_for_test = true;
+				continue;
+			}
+			else if (CHECK_ARG("--bios-flushcache"))
+			{
+				s_bios_flushcache = true;
 				continue;
 			}
 			else if (CHECK_ARG_PARAM("--step"))
@@ -6207,7 +6214,7 @@ int main(int argc, char* argv[])
 	// (otherwise the JIT skip vs interp-runs-handler shows up as a register + kernel-
 	// stack diff that masks real bugs downstream). Harmless for --selfcheck (both
 	// interp runs skip identically), so we set it for every mode the runner uses.
-	ee_divtrace::g_skip_flushcache_syscall = true;
+	ee_divtrace::g_skip_flushcache_syscall = !s_bios_flushcache;
 
 	// EERUNNER_NOFP=1: drop the FPU register file + ACC from the alignment
 	// fingerprint and the diff helpers, so the zoom walks PAST FP-register
