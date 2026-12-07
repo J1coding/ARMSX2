@@ -1075,9 +1075,8 @@ TEST(VuCachedInterp, FlagHackDropsTheStatusOfAnFmacNothingReads)
 	EXPECT_EQ(on.regs.VF[4].UL[0], ref.regs.VF[4].UL[0]);
 }
 
-// Random FMAC programs with flag readers, a loop, and FSSET or DIV, whole and in slices, against the stepping
-// interpreter. Operands include zeros, denormals and the largest exponents. FSSET with a DIV in flight, and FSSET
-// raising sticky I or D, are left out: the tape already differs there.
+// Random FMAC programs with flag readers, a loop, and FSSET, DIV or both, whole and in slices, against the stepping
+// interpreter. Operands include zeros, denormals and the largest exponents.
 TEST(VuCachedInterp, StickyOnlyFmacsKeepTheStatusExact)
 {
 	ASSERT_TRUE(RecompilerTestEnvironment::IsReady());
@@ -1118,8 +1117,9 @@ TEST(VuCachedInterp, StickyOnlyFmacsKeepTheStatusExact)
 			}
 		}
 	};
-	const auto lower = [&](u32 reads, bool div) -> u32 {
+	const auto lower = [&](u32 reads, u32 kind) -> u32 {
 		const u32 it = 4u + pick(8);
+		const bool div = (kind == 2) ? pick(2) : kind;
 		if (pick(100) >= reads)
 			return pick(3) ? nopL : VLQ_L(mask::xyzw, 13u + pick(8), vi::vi0, static_cast<s16>(pick(64)));
 		switch (pick(10))
@@ -1128,7 +1128,7 @@ TEST(VuCachedInterp, StickyOnlyFmacsKeepTheStatusExact)
 			case 3: return VFSEQ_L(it, pick(0x1000));
 			case 4: return VFSOR_L(it, pick(0x1000));
 			case 5: return VFMAND_L(it, vi::vi2);
-			case 6: case 7: return div ? VDIV_L(13u + pick(8), pick(4), 13u + pick(8), pick(4)) : VFSSET_L(pick(0x400));
+			case 6: case 7: return div ? VDIV_L(13u + pick(8), pick(4), 13u + pick(8), pick(4)) : VFSSET_L(pick(0x1000));
 			case 8: return div ? VSQRT_L(13u + pick(8), pick(4)) : VFSSET_L(0);
 			default: return VWAITQ_L();
 		}
@@ -1139,17 +1139,17 @@ TEST(VuCachedInterp, StickyOnlyFmacsKeepTheStatusExact)
 	for (u32 n = 0; n < 2000; ++n)
 	{
 		const u32 reads = std::array{0u, 5u, 15u, 40u}[n & 3u];
-		const bool div = n & 4u;
+		const u32 kind = (n >> 2) % 3u; // FSSET, DIV, both
 		std::vector<VuOp> prog = {{VIADDIU_L(vi::vi1, vi::vi0, 3), VNOP_U()}, {VIADDIU_L(vi::vi2, vi::vi0, 0x7FFF), VNOP_U()}};
 		const u32 body = 4u + pick(30);
 		for (u32 i = 0; i < body; ++i)
-			prog.push_back({lower(reads, div), pick(5) ? fmac() : VNOP_U()});
+			prog.push_back({lower(reads, kind), pick(5) ? fmac() : VNOP_U()});
 		prog.push_back({VIADDI_L(vi::vi1, vi::vi1, -1), fmac()});
 		prog.push_back({nopL, VNOP_U()});
 		prog.push_back({VIBNE_L(vi::vi1, vi::vi0, -static_cast<s32>(body) - 3), fmac()});
-		prog.push_back({lower(reads, div), fmac()});
+		prog.push_back({lower(reads, kind), fmac()});
 		for (u32 i = pick(8); i > 0; --i)
-			prog.push_back({lower(reads, div), fmac()});
+			prog.push_back({lower(reads, kind), fmac()});
 		prog.push_back(EBitNopPair());
 		prog.push_back(NopPair());
 
@@ -1304,7 +1304,6 @@ TEST(VuCachedInterp, Vu1ReturnsToTheTapeAfterARefusedBlock)
 
 // Random graphs of blocks one to six pairs long, joined by every kind of branch and full of flag readers, so reads
 // of flag instances older than a block's entry are common. Whole runs and slices against the stepping interpreter.
-// No FM*: microVU's analysis, shared with the JIT, can hand it the flags of a block's first FMAC too early.
 TEST(VuCachedInterp, ShortBlocksSeeOlderFlagInstances)
 {
 	ASSERT_TRUE(RecompilerTestEnvironment::IsReady());
@@ -1334,6 +1333,7 @@ TEST(VuCachedInterp, ShortBlocksSeeOlderFlagInstances)
 			case 4: return VFCAND_L(rng() & 0xFFFFFFu);
 			case 5: return VFCOR_L(rng() & 0xFFFFFFu);
 			case 6: return VIADD_L(it, it, vi::vi1);
+			case 7: case 8: return VFMAND_L(it, vi::vi12 + pick(3));
 			default: return nopL;
 		}
 	};
