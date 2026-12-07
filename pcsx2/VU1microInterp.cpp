@@ -234,10 +234,10 @@ static void _vu1Exec(VURegs* VU, bool* mtvuRunning = nullptr, bool* mtvuDTStop =
 					_vuXGKICKTransfer(0, true);
 				if (mtvuRunning)
 					*mtvuRunning = false;
-				const u32 flag = (mtvuDTStop && *mtvuDTStop)
-					? VU_Thread::InterruptFlagVUTBit
-					: VU_Thread::InterruptFlagVUEBit;
-				vu1Thread.mtvuInterrupts.fetch_or(flag, std::memory_order_release);
+				if (mtvuDTStop && *mtvuDTStop)
+					vu1Thread.mtvuInterrupts.fetch_or(VU_Thread::InterruptFlagVUTBit, std::memory_order_release);
+				else
+					vu1Thread.CountVU1End();
 			}
 			else
 			{

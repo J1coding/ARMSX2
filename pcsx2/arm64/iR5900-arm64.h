@@ -365,15 +365,6 @@ static __fi void armReloadEEPinsAfterPreserveMostCall()
 // homing paying 6 Str + 6 Ldr at every C seam — the re-home, not the lazy
 // idea, was what that verdict measured.
 
-// EE call-ret shadow stack (P2-2). Guest JAL/JALR-rd31 tails push
-// {return PC, host landing} onto a small ring and transfer via BL; the
-// guest JR-$ra tail pops, compares, and transfers via RET on EVERY path —
-// hit or miss — so the hardware return-address stack stays paired with the
-// BLs and predicts guest returns. Design: FEX-Emu's call-ret stack (MIT) /
-// MAMBO-X64 (PLDI'17); ring-with-wrap replaces FEX's guard-page recentering
-// (our PageFaultHandler interface has no ucontext access, and wrap needs no
-// recovery at all).
-
 // Write every pin mirror back to canonical memory. No dirty tracking — the
 // lrps2 lesson says compile-time dirty subsets are unsound for runtime-path-
 // dependent dirtiness, so seams flush ALL pins (9 Str to one hot line at
@@ -751,11 +742,12 @@ u32 recTestColdIslandBodiesEmitted();
 void recompileNextInstruction(bool delayslot, bool swapped_delay_slot);
 
 // Block-tail transfer for register-indirect targets (recJR/recJALR).
-// Return = guest JR-$ra: pop the call-ret ring and RET (miss RETs into
-// DispatcherReg). Call = guest JALR-rd31: push a frame and BL into
-// DispatcherReg with a linked landing for call_return_pc. Jump = everything
-// else (plain shared-dispatcher exit; also every mode's meaning when
-// the Goemon gamefix is active — callers gate).
+// Return = guest JR-$ra: pop the top call pair off the host stack and RET to
+// its landing when its key is the target (a miss goes to ReturnMissJr).
+// Call = guest JALR-rd31: push a pair and BL into DispatcherReg with a linked
+// landing for call_return_pc. Jump = everything else (plain shared-dispatcher
+// exit; also every mode's meaning when the Goemon gamefix is active — callers
+// gate).
 enum class EEBranchRegMode
 {
 	Jump,
@@ -767,9 +759,15 @@ enum class EEBranchRegMode
 // the target is unaligned.
 void SetBranchReg(EEBranchRegMode mode, u32 call_return_pc, int wbreg, u32 jump_pc, u32 jump_rs);
 void SetBranchImm(u32 imm);
-// recJAL tail: SetBranchImm plus a call-ret frame push and a BL-form link
+// recJAL tail: SetBranchImm plus a call pair push and a BL-form link
 // to the callee (falls back to SetBranchImm for WaitLoop-FF-shaped blocks).
 void SetBranchImmCall(u32 imm, u32 return_pc);
+// recSYSCALL, before its interpreter call: push the system call's pair
+// (return_pc, the block's landing). recERET: its block's tail pops a pair.
+// Neither does anything under the Goemon gamefix (and neither is reached in a
+// delay slot, where branch-class ops run through the interpreter).
+void recSyscallPushPair(u32 return_pc);
+void recEretPopPair();
 
 void iFlushCall(int flushtype);
 void recBranchCall(void (*func)());
@@ -923,12 +921,29 @@ struct Cop2VfCacheState
 		u32 lastUse;
 	} slot[5];
 	u32 tick;
+	// The COP2 flag run (cop2FlagRunClose in iCOP2-arm64.cpp) rides in the
+	// same state, so branch forks and side exits snapshot it with the cache.
+	// cop2VfCacheFlush leaves it alone; cop2VfCacheReset closes it.
+	bool flagRunOpen;
 };
 void cop2VfCacheReset();                              // block start: clear state (no emission)
 void cop2VfCacheFlush();                              // emit dirty writebacks + invalidate
 Cop2VfCacheState cop2VfCacheGetState();               // fork-tail peek support
 void cop2VfCacheSetState(const Cop2VfCacheState&);
 bool cop2OpPreservesVfCache(u32 code);                // classifier for recompileNextInstruction
+
+// A run of COP2 macro FMACs keeps MAC and STATUS in q21/q22 and writes them to
+// VU0 when it closes. cop2FlagRunClose emits that write when a run is open,
+// using only q21/q22 and [RSTATE]/[RVU0] (no GPR, no NZCV), so it may be
+// emitted inside any instruction: iFlushCall, the VU0 sync seam and the loop
+// back-edge call it, and recompileNextInstruction calls it before every
+// instruction cop2FlagRunClosesBefore names (other readers and writers of MAC
+// and STATUS, and the stores that can start VU0). cop2FlagRunLiveNeonMask is
+// the q21/q22 bits while a run is open, for code that saves live registers
+// around a call it emits itself.
+void cop2FlagRunClose();
+bool cop2FlagRunClosesBefore(u32 code);
+u32 cop2FlagRunLiveNeonMask();
 
 // SL-13: compile-time validity of the q25/q26 clamp-constant broadcasts
 // (defined in iCOP2-arm64.cpp — see cop2EnsureClampConsts for the full

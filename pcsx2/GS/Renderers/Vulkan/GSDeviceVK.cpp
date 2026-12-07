@@ -663,6 +663,7 @@ bool GSDeviceVK::SelectDeviceExtensions(ExtensionList* extension_list)
 		listed(VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME) &&
 		SupportsExtension(VK_EXT_QUEUE_FAMILY_FOREIGN_EXTENSION_NAME, false) &&
 		SupportsExtension(VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME, false);
+	m_optional_extensions.vk_google_display_timing = SupportsExtension(VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME, false);
 #endif
 
 	return true;
@@ -4248,27 +4249,29 @@ void GSDeviceVK::PublishGPUProfile()
 	SetMobileGPUIdentity(mobile_profile.gpu);
 	SetMobileGSTuning(mobile_profile.gs_tuning);
 
-	// Hand the resolved architecture to frame generation, which needs Adreno 7xx or newer, or a
-	// 6xx on Turnip. Done here rather than asked for on demand so the settings screen can still
-	// say WHY the row is unavailable after the game stops and the device is gone.
+	// Tell frame generation whether this GPU and driver may run it: Adreno 7xx or newer, a 6xx on
+	// Turnip, or a Mali on malisx2. Done here rather than asked for on demand so the settings
+	// screen can still say WHY the row is unavailable after the game stops and the device is gone.
+	// Either way Initialize() still checks the features the shaders need, which is what turns
+	// away a malisx2 arch without nullDescriptor.
 	{
-		u32 adreno_generation = 0;
+		bool gpu_supported = IsDeviceMaliSX2();
 		switch (mobile_profile.gpu.architecture)
 		{
 			// Adreno 6xx only under Turnip, which is where frame generation already runs on these
 			// GPUs (Winlator, GameHub). Nothing shows the Qualcomm driver on 6xx doing it (#626).
-			// Either way Initialize() still checks the features the shaders need.
 			case MobileGpuArchitecture::Adreno6xx:
-				if (mobile_profile.driver.driver == MobileGpuDriver::MesaTurnip)
-					adreno_generation = 6;
+				gpu_supported = mobile_profile.driver.driver == MobileGpuDriver::MesaTurnip;
 				break;
-			case MobileGpuArchitecture::Adreno7xx: adreno_generation = 7; break;
-			case MobileGpuArchitecture::Adreno8xx: adreno_generation = 8; break;
+			case MobileGpuArchitecture::Adreno7xx:
+			case MobileGpuArchitecture::Adreno8xx:
 			// Adreno X (X1-85 and up) postdates 7xx and carries the same feature set.
-			case MobileGpuArchitecture::AdrenoX: adreno_generation = 9; break;
+			case MobileGpuArchitecture::AdrenoX:
+				gpu_supported = true;
+				break;
 			default: break;
 		}
-		GSLsfg::NoteRendererCapability(true, adreno_generation);
+		GSLsfg::NoteRendererCapability(true, gpu_supported);
 	}
 #endif
 	Console.WriteLn("VK: GPU profile override='%s' resolved='%s' driver='%s' version=%u.%u.%u "
@@ -4779,7 +4782,8 @@ void GSDeviceVK::LogResolvedFeatures(const GSSelfReadRoadDecision& road, bool de
 			fix_generation, m_device_driver_properties.driverInfo,
 			GetMobileDriverProfile().orders_declared_feedback_loop ?
 				"TRUSTED" :
-				"NOT trusted on this part -- generation 1 covers Turnip on Adreno 650-699, "
+				"NOT trusted on this part -- generation 1 covers Turnip on Adreno 6xx gen2 and later "
+				"(621, 623, 640, 643, 644, 650, 660, 663, 680, 690), "
 				"generation 2 adds Adreno 730 and up");
 	}
 	// Printed whenever the profile carries the rule, in effect or not.

@@ -1529,7 +1529,7 @@ bool EERunner::ParseCommandLineArgs(int argc, char* argv[], VMBootParameters& pa
 #ifdef PCSX2_RECOMPILER_TESTS
 			else if (CHECK_ARG("--no-vif-rec"))
 			{
-				g_vif_no_dynarec_for_test = true;
+				g_vif_test_c_unpack = true;
 				continue;
 			}
 			else if (CHECK_ARG("--bios-flushcache"))

@@ -59,6 +59,7 @@ import com.armsx2.MemoryCardBackup
 import com.armsx2.PlayTime
 import com.armsx2.i18n.str
 import com.armsx2.input.ControllerMappings
+import com.armsx2.input.ControllerPreviewState
 import com.armsx2.input.HotkeyHoldState
 import com.armsx2.input.SoftKeyboard
 import com.armsx2.runtime.MainActivityRuntime.Companion.internalBiosDir
@@ -66,6 +67,7 @@ import com.armsx2.runtime.MainActivityRuntime.Companion.romsDirs
 import com.armsx2.ui.Colors
 import com.armsx2.ui.InGameOverlay
 import com.armsx2.ui.WindowImpl
+import com.armsx2.ui.common.detachedFromParent
 import compose.icons.LineAwesomeIcons
 import compose.icons.lineawesomeicons.Android
 import kotlinx.coroutines.CoroutineScope
@@ -607,15 +609,24 @@ open class MainActivityRuntime : ComponentActivity() {
                 confirmLabel = com.armsx2.i18n.I18n.get(if (quit) "games.toolbar.exit" else "action.close"),
                 destructive = true,
                 onDismiss = { if (wasRunning) resume() },
-            ) {
-                // Stop the VM (flushes memcards/savestate), then finish the app once the VM has
-                // fully unwound: never finish inline (stop() is async).
-                if (quit) {
-                    quitAfterStop = true
-                    stop()
-                } else {
-                    closeGame()
-                }
+            ) { closeFromHotkey(quit) }
+        }
+
+        /** The no-confirm Close Game hotkeys: close at once. Not while a question is up, which
+         *  would be left over the library. */
+        fun closeGameNow(quit: Boolean) {
+            if (com.armsx2.ui.common.GlobalConfirm.pending.value != null) return
+            closeFromHotkey(quit)
+        }
+
+        /** Stops the VM (flushes memcards/savestate); for Close Game & Quit the app finishes once the
+         *  VM has fully unwound, never inline (stop() is async). */
+        private fun closeFromHotkey(quit: Boolean) {
+            if (quit) {
+                quitAfterStop = true
+                stop()
+            } else {
+                closeGame()
             }
         }
 
@@ -1269,13 +1280,28 @@ open class MainActivityRuntime : ComponentActivity() {
                 pendingLaunch.value = uri to info
                 return
             }
-            currentGame.value = info
+            // A playlist boots its first disc, and stays the current game for Swap Disc.
+            val (bootPath, game) = playlistLaunch(uri, info) ?: run {
+                // Its discs cannot be reached: say how to reach them, rather than boot the playlist itself.
+                println("@@ANDROID_LAUNCH_REJECT@@ reason=playlist_unreachable uri=${uri.take(200)}")
+                instance?.let { act ->
+                    act.runOnUiThread {
+                        com.armsx2.ui.ps2.ps2Toast(act, com.armsx2.i18n.I18n.get("games.toast.playlistUnreachable"), long = true)
+                    }
+                }
+                return
+            }
+            currentGame.value = game
             launchedExternally = external
+            // Counted in the console's play history, as the console counts each disc it boots
+            // (PS2 Mode's startup builds its towers from it).
+            runCatching { com.armsx2.ui.ps2.Ps2History.record(game?.serial) }
             // Arm a one-shot auto-load of the autosave state for this boot (fired by
             // onVmRunning once the game's CRC is set). Set here — not in start() — so
             // a manual Reset Game (which re-enters start() directly) doesn't re-load.
             pendingAutoLoadOnBoot = prefs.getBoolean("autoLoadOnBoot", false)
-            m_szGamefile = uri
+            // The core opens paths and documents, not file:// links, which another app may send.
+            m_szGamefile = com.armsx2.DiscIdentity.nativePath(bootPath.toUri())
             synchronized(vmLifecycleLock) {
                 if (eState.value != EmuState.STOPPED || vmStopInProgress || vmRunLoopActive) {
                     vmRestartAfterStop = true
@@ -1285,6 +1311,50 @@ open class MainActivityRuntime : ComponentActivity() {
                 start()
             else
                 stop(restartAfterStop = true)
+        }
+
+        /**
+         * What a launch boots, and the game it runs as. A playlist (.m3u, see M3uPlaylist) boots
+         * its first disc: a library entry carries its discs from the scan, and a playlist opened on
+         * its own (the file picker, another app) is read here: by its path when the app may read it
+         * (All files access), else through a games folder the app was given that holds it.
+         * Anything else boots as it is. Null when neither reaches the playlist's discs: without
+         * All files access, a playlist outside every games folder, as Android gives the app that
+         * one file and not the discs beside it.
+         */
+        private fun playlistLaunch(uri: String, info: GameInfo?): Pair<String, GameInfo?>? {
+            val playlists = com.armsx2.data.library.M3uPlaylist
+            info?.discs?.firstOrNull()?.let { first ->
+                println("@@ANDROID_PLAYLIST@@ boot discs=${info.discs.size} first=${first.toString().take(200)}")
+                return playlists.launchPath(first) to info
+            }
+            if (!playlists.isPlaylistName(uri)) return uri to info
+            val file = playlists.devicePath(uri)?.let(::File)?.takeIf { it.isFile && it.canRead() }
+            val byPath = file?.let(playlists::rawDiscs)?.map(Uri::fromFile)?.takeIf { it.isNotEmpty() }
+            val inFolder = if (byPath == null) instance?.let { playlists.grantedDiscs(it, uri) } else null
+            val discs = byPath ?: inFolder?.map { it.uri }.orEmpty()
+            val first = discs.firstOrNull()
+            if (first == null) {
+                // Reached but naming no disc that exists, it boots as it is, as before. Reached means a
+                // games folder holds it, or its folder can be listed by path: a readable path alone is
+                // not enough, since without All files access a .m3u can be read as media while the
+                // discs beside it cannot.
+                val listsByPath = file != null &&
+                    (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || android.os.Environment.isExternalStorageManager())
+                val reached = inFolder != null || listsByPath
+                println("@@ANDROID_PLAYLIST@@ unread uri=${uri.take(200)} reached=$reached")
+                return if (reached) uri to info else null
+            }
+            val bootPath = playlists.launchPath(first)
+            println("@@ANDROID_PLAYLIST@@ boot discs=${discs.size} first=${bootPath.take(200)} (opened on its own)")
+            val name = uri.toUri().lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':').orEmpty()
+            val game = (externalGameInfo(bootPath) ?: GameInfo(uri = first, title = "", serial = null)).copy(
+                uri = info?.uri ?: file?.let(Uri::fromFile) ?: uri.toUri(),
+                title = name.substringBeforeLast('.'),
+                extension = playlists.EXTENSION.uppercase(),
+                discs = discs,
+            )
+            return bootPath to game
         }
 
         private fun launchPendingExternalGameIfReady() {
@@ -1591,6 +1661,37 @@ open class MainActivityRuntime : ComponentActivity() {
          *  (the in-game menu) to the Activity-scoped ActivityResult launcher; the
          *  picker + native swap were intact but had no trigger after the monorepo
          *  UI migration, so Swap Disc silently did nothing. */
+        /** Puts [uri] in the drive of the running game: from the file picker, or from the discs
+         *  of this game in the library (DiscSwap). */
+        fun swapDiscTo(uri: String) {
+            // Swap the mounted disc instead of rebooting. The old path
+            // (restart()) booted the picked disc as a fresh VM, which
+            // dropped CodeBreaker/multi-disc hand-offs and never showed
+            // a "disc changed" notification. NativeApp.changeDisc keeps
+            // the running VM, cycles the tray so the game detects the
+            // new disc, and emits the on-screen "Disc changed to …" OSD.
+            // Runs off-thread since it parks the CPU thread and blocks.
+            println("@@ANDROID_SWAP_DISC@@ uri=${uri.take(240)}")
+            kotlin.concurrent.thread {
+                val ok = runCatching { NativeApp.changeDisc(uri) }.getOrDefault(false)
+                instance?.runOnUiThread {
+                    if (ok) {
+                        com.armsx2.ui.emulation.DiscSwap.noteMounted(uri)
+                        // changeDisc parks the VM to swap on the CPU
+                        // thread; unpause so the game runs and detects
+                        // the new disc (otherwise the screen sits frozen
+                        // on the paused frame).
+                        resume()
+                    } else {
+                        // Swap Disc is swap-only. If native rejected
+                        // the image it already restored the old disc,
+                        // so just resume the existing session.
+                        resume()
+                    }
+                }
+            }
+        }
+
         fun promptSwapDisc() {
             val activity = instance ?: return
             val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -2179,6 +2280,18 @@ open class MainActivityRuntime : ComponentActivity() {
 
             copyAssetAll(applicationContext, "resources")
 
+            // The pictures in resources/ (the fullscreen UI's icons and backgrounds) are the core's,
+            // not the player's: a .nomedia keeps them out of the phone's gallery. Only that folder:
+            // screenshots and covers stay in the gallery. The folder is scanned once as the file goes
+            // in, so pictures the gallery already listed leave it now rather than at its next scan.
+            runCatching {
+                val res = File(root, "resources")
+                val nomedia = File(res, ".nomedia")
+                if (res.isDirectory && !nomedia.exists() && nomedia.createNewFile()) {
+                    android.media.MediaScannerConnection.scanFile(applicationContext, arrayOf(res.absolutePath), null, null)
+                }
+            }
+
             // On any new install of the app, drop what GPU caches from before the stamped format left
             // (LegacyGpuCache). The current caches stay: each carries the stamps of what it depends on and
             // discards itself on a mismatch, so a wipe here only made every game compile everything again
@@ -2256,33 +2369,7 @@ open class MainActivityRuntime : ComponentActivity() {
             try {
                 val intent = result.data
                 val uri = intent?.dataString ?: ""
-                if (uri.isNotEmpty()) {
-                    // Swap the mounted disc instead of rebooting. The old path
-                    // (restart()) booted the picked disc as a fresh VM, which
-                    // dropped CodeBreaker/multi-disc hand-offs and never showed
-                    // a "disc changed" notification. NativeApp.changeDisc keeps
-                    // the running VM, cycles the tray so the game detects the
-                    // new disc, and emits the on-screen "Disc changed to …" OSD.
-                    // Runs off-thread since it parks the CPU thread and blocks.
-                    println("@@ANDROID_SWAP_DISC@@ uri=${uri.take(240)}")
-                    kotlin.concurrent.thread {
-                        val ok = runCatching { NativeApp.changeDisc(uri) }.getOrDefault(false)
-                        instance?.runOnUiThread {
-                            if (ok) {
-                                // changeDisc parks the VM to swap on the CPU
-                                // thread; unpause so the game runs and detects
-                                // the new disc (otherwise the screen sits frozen
-                                // on the paused frame).
-                                resume()
-                            } else {
-                                // Swap Disc is swap-only. If native rejected
-                                // the image it already restored the old disc,
-                                // so just resume the existing session.
-                                resume()
-                            }
-                        }
-                    }
-                }
+                if (uri.isNotEmpty()) swapDiscTo(uri)
             } catch (_: Exception) { }
         }
     }
@@ -2746,6 +2833,7 @@ open class MainActivityRuntime : ComponentActivity() {
         com.armsx2.i18n.I18n.init(applicationContext)
         applyEmulationOrientation()
         com.armsx2.CoverArtStyle.load()
+        com.armsx2.CoverSource.load()
         com.armsx2.GridLabels.load()
         com.armsx2.EnglishTitles.load()
         com.armsx2.CustomNames.load()
@@ -2814,6 +2902,7 @@ open class MainActivityRuntime : ComponentActivity() {
         setupComplete.value = prefs.getBoolean("setupComplete", false)
         systemDir.value = prefs.getString("systemDir", null)
         bios.value = prefs.getString("bios", null)
+        com.armsx2.ui.ps2.Ps2Mode.load()
         biosDir.value = prefs.getString("biosDir", null)
         // Load roms folders. New format: JSON array under "romsDirs" pref.
         // Legacy format: single string under "roms" pref (pre-multi-dir).
@@ -3127,7 +3216,13 @@ open class MainActivityRuntime : ComponentActivity() {
                 // than from the launch/stop call sites for the same reason as the effects
                 // around it — several paths reach each state and one of them always gets
                 // forgotten.
-                androidx.compose.runtime.LaunchedEffect(eState.value, com.armsx2.LibraryMusic.enabled.value) {
+                // PS2 Mode, and its way out, play the BIOS's own music (Ps2Music) in the library's place.
+                val ps2Music = com.armsx2.ui.ps2.Ps2Mode.active.value || com.armsx2.ui.ps2.Ps2Shutdown.running.value
+                androidx.compose.runtime.LaunchedEffect(eState.value, com.armsx2.LibraryMusic.enabled.value, ps2Music) {
+                    if (ps2Music) {
+                        com.armsx2.LibraryMusic.stop(this@MainActivityRuntime)
+                        return@LaunchedEffect
+                    }
                     if (eState.value == EmuState.STOPPED) {
                         // RETRY, don't fire once. LibraryMusic defers to whatever is already
                         // playing, and on a cold boot that is OUR OWN splash: boot_intro.mp4
@@ -3168,7 +3263,26 @@ open class MainActivityRuntime : ComponentActivity() {
                 // reach each state (back button, menu button, hotkey, dismissInGameScreen, a boot
                 // that force-closes the overlay) and hooking them individually always misses one.
                 val pauseMenuUp = WindowImpl.overlayVisible.value || WindowImpl.inGameScreen.value != null
-                androidx.compose.runtime.LaunchedEffect(pauseMenuUp, com.armsx2.PauseMusic.enabled.value) {
+                // Whether a game ran since PS2 Mode's music last played for its menus.
+                val ps2WasInGame = androidx.compose.runtime.remember { booleanArrayOf(false) }
+                androidx.compose.runtime.LaunchedEffect(pauseMenuUp, com.armsx2.PauseMusic.enabled.value, ps2Music, eState.value) {
+                    if (ps2Music) {
+                        // PS2 Mode's in-game menu plays the BIOS's main theme; the game plays alone.
+                        com.armsx2.PauseMusic.stop()
+                        if (eState.value != EmuState.STOPPED) {
+                            ps2WasInGame[0] = true
+                            // It holds its place while the game plays, and goes on from there in the
+                            // pause menu and after the game, rather than starting over each time.
+                            if (pauseMenuUp) com.armsx2.ui.ps2.Ps2Music.play(com.armsx2.ui.ps2.Ps2Music.Theme.MENU)
+                            else com.armsx2.ui.ps2.Ps2Music.hold()
+                        } else if (ps2WasInGame[0]) {
+                            // Back from the game to the Browser: the main theme goes on, as it played
+                            // before the game (the scene behind the Browser starts it only as it draws).
+                            ps2WasInGame[0] = false
+                            com.armsx2.ui.ps2.Ps2Music.play(com.armsx2.ui.ps2.Ps2Music.Theme.MENU)
+                        }
+                        return@LaunchedEffect
+                    }
                     if (pauseMenuUp) {
                         // start() plays immediately now (no active-audio deference — the game's own
                         // stream stays open-but-silent behind the overlay). A couple of light
@@ -3314,7 +3428,7 @@ open class MainActivityRuntime : ComponentActivity() {
                                 resume()
                             }
                         }
-                        AndroidView(factory = { surface.value!! }, modifier = Modifier
+                        AndroidView(factory = { surface.value!!.detachedFromParent() }, modifier = Modifier
                             // Drop the surface from the focus system while ANY
                             // Compose frontend surface (pause overlay, in-game
                             // manager/Save-Load screen, library) is open, or while
@@ -3539,6 +3653,22 @@ open class MainActivityRuntime : ComponentActivity() {
                 ),
             )
         }
+        // Controller Preview (the Controls screen's, or PS2 Mode's): sample the press before PS2
+        // Mode's menus or any nav/capture path can act on it, and while capture is on keep the
+        // button from the menus. The system BACK key is left alone, and holding B hands the pad
+        // back ([ControllerPreviewState]).
+        if (ControllerPreviewState.active.value &&
+            ControllerMappings.capturePadAction.value == null &&
+            !ControllerMappings.padCapturing.value &&
+            ControllerMappings.captureHotkey.value == null &&
+            (event.isFromSource(InputDevice.SOURCE_GAMEPAD) ||
+                event.isFromSource(InputDevice.SOURCE_JOYSTICK))
+        ) {
+            ControllerPreviewState.onKey(event, event.keyCode)
+            if (ControllerPreviewState.captureInput.value && event.keyCode != KeyEvent.KEYCODE_BACK) return true
+        }
+        // PS2 Mode's menus take the pad while it is up and no game runs.
+        if (com.armsx2.ui.ps2.Ps2Input.onKey(event)) return true
         val kc = event.keyCode
         if (kc != KeyEvent.KEYCODE_UNKNOWN) {
             when (event.action) {
@@ -3778,7 +3908,7 @@ open class MainActivityRuntime : ComponentActivity() {
                         if (event.repeatCount == 0) com.armsx2.ui.home.LibraryKeyboard.press()
                     KeyEvent.KEYCODE_BUTTON_X ->
                         if (event.repeatCount == 0) com.armsx2.ui.home.LibraryKeyboard.backspace()
-                    KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK ->
+                    KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE ->
                         if (event.repeatCount == 0) com.armsx2.ui.home.LibraryKeyboard.close()
                 }
             }
@@ -4148,6 +4278,14 @@ open class MainActivityRuntime : ComponentActivity() {
                 }
                 ControllerMappings.SysHotkey.QUIT_APP -> {
                     if (down && event.repeatCount == 0) confirmCloseGame(quit = true)
+                    return true
+                }
+                ControllerMappings.SysHotkey.CLOSE_GAME_NOW -> {
+                    if (down && event.repeatCount == 0) closeGameNow(quit = false)
+                    return true
+                }
+                ControllerMappings.SysHotkey.QUIT_APP_NOW -> {
+                    if (down && event.repeatCount == 0) closeGameNow(quit = true)
                     return true
                 }
                 ControllerMappings.SysHotkey.SAVE_AND_EXIT -> {
@@ -4831,6 +4969,20 @@ open class MainActivityRuntime : ComponentActivity() {
         // feed the row. Pure observation — nothing is consumed, and the flag is only set while
         // those rows are on screen.
         if (ControllerMappings.triggerMonitorActive) noteTriggerLive(ev)
+        // Controls-screen Preview: sample axes/sticks/triggers before the frontend-nav path
+        // consumes the motion, and while capture is on keep the stick from scrolling the
+        // settings list the diagram is being watched in.
+        // Only a pad's: a stylus hovering or a mouse would otherwise become the controller shown.
+        if (ControllerPreviewState.active.value &&
+            ControllerMappings.capturePadAction.value == null &&
+            !ControllerMappings.padCapturing.value &&
+            ControllerMappings.captureHotkey.value == null &&
+            (ev.isFromSource(InputDevice.SOURCE_GAMEPAD) ||
+                ev.isFromSource(InputDevice.SOURCE_JOYSTICK))
+        ) {
+            notePreviewMotion(ev)
+            if (ControllerPreviewState.captureInput.value) return true
+        }
         // While (re)binding a pad button or a hotkey, the physical D-pad on many
         // handhelds (AYN Odin 3, RP6, etc.) arrives HERE as a HAT *axis*, never as
         // a key in dispatchKeyEvent — so the capture (which only listens for key
@@ -5083,6 +5235,22 @@ open class MainActivityRuntime : ComponentActivity() {
         }
     }
 
+    /** Feed the Controls screen's Preview diagram. Reads the same resolved axes gameplay does,
+     *  so the picture shows what the pad actually sends: the right stick on RX/RY for a pad that
+     *  has no Z/RZ, and the triggers on whichever axis this device really uses. */
+    private fun notePreviewMotion(ev: MotionEvent) {
+        val (rightXAxis, rightYAxis) = rightStickAxes(ev.deviceId)
+        ControllerPreviewState.onMotion(
+            ev,
+            ev.getAxisValue(MotionEvent.AXIS_X),
+            ev.getAxisValue(MotionEvent.AXIS_Y),
+            ev.getAxisValue(rightXAxis),
+            ev.getAxisValue(rightYAxis),
+            triggerTravel(ev, left = true),
+            triggerTravel(ev, left = false),
+        )
+    }
+
     /** True when this pad reports the [left]/right trigger as an ANALOG AXIS at all. False for
      *  pads whose L2/R2 are key events only (a Switch Pro Controller), where the key path is the
      *  one and only signal and must keep driving the pad. */
@@ -5278,6 +5446,9 @@ open class MainActivityRuntime : ComponentActivity() {
         // Mirror the key-event routing priority so the analog stick drives every
         // surface the D-pad does.
         when {
+            // PS2 Mode powering down: its keys are held back (Ps2Input.onKey), and so is the stick
+            // and a HAT D-pad, which would move the library's highlight behind the intro.
+            com.armsx2.ui.ps2.Ps2Shutdown.running.value -> Unit
             com.armsx2.ui.home.LibraryKeyboard.visible.value -> {
                 // Controller search keyboard owns the stick/HAT/D-pad while it's up
                 // (this is the RP6 path — its D-pad arrives here as a HAT axis).
@@ -5291,6 +5462,8 @@ open class MainActivityRuntime : ComponentActivity() {
                 // already wins here for free.
                 modalNavMove(dx, dy)
             }
+            // PS2 Mode's menus, out of a game: the stick and a HAT D-pad move them as the D-pad keys do.
+            com.armsx2.ui.ps2.Ps2Input.takesNav() -> com.armsx2.ui.ps2.Ps2Input.nav(dx, dy)
             com.armsx2.ui.settingshub.SettingsSearch.visible.value -> {
                 // Settings-search result browse (keyboard dismissed): vertical list nav.
                 if (dy != 0) com.armsx2.ui.settingshub.SettingsSearch.move(if (dy < 0) -1 else 1)
@@ -5909,6 +6082,8 @@ open class MainActivityRuntime : ComponentActivity() {
             ControllerMappings.SysHotkey.ACHIEVEMENTS -> com.armsx2.ui.emulation.EmulationMenuInputController.open(com.armsx2.ui.emulation.EmulationMenuTab.Achievements)
             ControllerMappings.SysHotkey.CLOSE_GAME -> confirmCloseGame(quit = false)
             ControllerMappings.SysHotkey.QUIT_APP -> confirmCloseGame(quit = true)
+            ControllerMappings.SysHotkey.CLOSE_GAME_NOW -> closeGameNow(quit = false)
+            ControllerMappings.SysHotkey.QUIT_APP_NOW -> closeGameNow(quit = true)
             ControllerMappings.SysHotkey.SAVE_AND_EXIT -> closeGame(saveAutosave = true)
             ControllerMappings.SysHotkey.RESET_GAME -> restart()
             ControllerMappings.SysHotkey.SLOW_DOWN -> toggleSlowDown()
@@ -6244,6 +6419,8 @@ open class MainActivityRuntime : ComponentActivity() {
         // effect would call start() and play the track on the OS home screen. setForeground(false)
         // also pauses whatever is currently playing.
         com.armsx2.PauseMusic.setForeground(false)
+        com.armsx2.ui.ps2.Ps2Music.setForeground(false)
+        com.armsx2.ui.ps2.Ps2CdAudio.setForeground(false)
         // Leaving the app (home / recents / slide-out) while a game is running:
         // open the pause OVERLAY instead of a silent pause. A bare pause left
         // users staring at a frozen game with no obvious way back — they had to
@@ -6319,6 +6496,8 @@ open class MainActivityRuntime : ComponentActivity() {
         // menu is still up. The LaunchedEffect won't do it — the overlay states didn't change while
         // we were away, so it never re-runs — and start() no-ops until foreground is true again.
         com.armsx2.PauseMusic.setForeground(true)
+        com.armsx2.ui.ps2.Ps2Music.setForeground(true)
+        com.armsx2.ui.ps2.Ps2CdAudio.setForeground(true)
         if (WindowImpl.overlayVisible.value || WindowImpl.inGameScreen.value != null) {
             com.armsx2.PauseMusic.start(this)
         }

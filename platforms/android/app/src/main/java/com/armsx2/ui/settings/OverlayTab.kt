@@ -125,45 +125,52 @@ fun OverlayTab(state: MutableState<Settings>) {
         )
 
         // Quick-menu handedness. A plain pref, not a Settings field — see QuickMenuSide.
-        val menuLeft = com.armsx2.ui.QuickMenuSide.left
-        SegmentedRow(
-            label = str("overlay.quickMenuSide.label"),
-            options = listOf(str("overlay.quickMenuSide.left"), str("overlay.quickMenuSide.right")),
-            selectedIndex = if (menuLeft.value) 0 else 1,
-            description = str("overlay.quickMenuSide.description"),
-            onChange = { com.armsx2.ui.QuickMenuSide.set(it == 0) },
-        )
+        // PS2 Mode's in-game menu has no side to dock to, so its lists leave this out.
+        RegularUiOnly {
+            val menuLeft = com.armsx2.ui.QuickMenuSide.left
+            SegmentedRow(
+                label = str("overlay.quickMenuSide.label"),
+                options = listOf(str("overlay.quickMenuSide.left"), str("overlay.quickMenuSide.right")),
+                selectedIndex = if (menuLeft.value) 0 else 1,
+                description = str("overlay.quickMenuSide.description"),
+                onChange = { com.armsx2.ui.QuickMenuSide.set(it == 0) },
+            )
+        }
         SettingsDivider()
 
-        // Interface scaling (global, not per-game): resize the library / menu chrome
-        // and text for different screen aspect ratios / handheld sizes. Does NOT
-        // touch the game image or the on-screen touch controls.
-        Text(
-            str("overlay.interfaceScaling.description"),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 14.sp,
-            modifier = Modifier.padding(top = 4.dp, bottom = 6.dp),
-        )
-        IntSliderRow(
-            label = str("overlay.uiSize.label"),
-            value = (UiScale.borderScale.value * 100f).toInt(),
-            min = (UiScale.MIN * 100f).toInt(),
-            max = (UiScale.BORDER_MAX * 100f).toInt(),
-            description = str("overlay.uiSize.description"),
-            valueFormatter = { "$it%" },
-            onChange = { UiScale.setBorderScale(it / 100f) },
-        )
-        SettingsDivider()
-        IntSliderRow(
-            label = str("overlay.uiFontSize.label"),
-            value = (UiScale.fontScale.value * 100f).toInt(),
-            min = (UiScale.MIN * 100f).toInt(),
-            max = (UiScale.MAX * 100f).toInt(),
-            description = str("overlay.uiFontSize.description"),
-            valueFormatter = { "$it%" },
-            onChange = { UiScale.setFontScale(it / 100f) },
-        )
-        SettingsDivider()
+        // Interface scaling sizes the regular UI's chrome and text; PS2 Mode draws the console's
+        // own screens in the BIOS font, so its lists leave it out (changing it there only restarts them).
+        RegularUiOnly {
+            // Interface scaling (global, not per-game): resize the library / menu chrome
+            // and text for different screen aspect ratios / handheld sizes. Does NOT
+            // touch the game image or the on-screen touch controls.
+            Text(
+                str("overlay.interfaceScaling.description"),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 14.sp,
+                modifier = Modifier.padding(top = 4.dp, bottom = 6.dp),
+            )
+            IntSliderRow(
+                label = str("overlay.uiSize.label"),
+                value = (UiScale.borderScale.value * 100f).toInt(),
+                min = (UiScale.MIN * 100f).toInt(),
+                max = (UiScale.BORDER_MAX * 100f).toInt(),
+                description = str("overlay.uiSize.description"),
+                valueFormatter = { "$it%" },
+                onChange = { UiScale.setBorderScale(it / 100f) },
+            )
+            SettingsDivider()
+            IntSliderRow(
+                label = str("overlay.uiFontSize.label"),
+                value = (UiScale.fontScale.value * 100f).toInt(),
+                min = (UiScale.MIN * 100f).toInt(),
+                max = (UiScale.MAX * 100f).toInt(),
+                description = str("overlay.uiFontSize.description"),
+                valueFormatter = { "$it%" },
+                onChange = { UiScale.setFontScale(it / 100f) },
+            )
+            SettingsDivider()
+        }
 
         ToggleRow(str("overlay.toggle.gpuUsage"), s.osd.osdShowGpu, field = "osdShowGpu") {
             apply(s.copy(osd = s.osd.copy(osdShowGpu = it)))

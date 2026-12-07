@@ -1571,7 +1571,7 @@ void VMManager::UpdateDiscDetails(bool booting)
 	}
 
 	Console.WriteLn(Color_StrongGreen,
-		fmt::format("Disc changed to {}.", Path::GetFileName(CDVDsys_GetFile(CDVDsys_GetSourceType()))));
+		fmt::format("Disc changed to {}.", Path::GetDisplayFileName(CDVDsys_GetFile(CDVDsys_GetSourceType()))));
 	Console.WriteLn(Color_StrongGreen, fmt::format("  Name: {}", s_title));
 	Console.WriteLn(Color_StrongGreen, fmt::format("  Serial: {}", s_disc_serial));
 	Console.WriteLn(Color_StrongGreen, fmt::format("  Version: {}", s_disc_version));
@@ -2246,7 +2246,7 @@ VMBootResult VMManager::Initialize(const VMBootParameters& boot_params, Error* e
 	if (!DoCDVDopen(&cdvd_error))
 	{
 		Error::SetStringFmt(error, TRANSLATE_FS("VMManager", "Failed to open CDVD '{}': {}."),
-			Path::GetFileName(CDVDsys_GetFile(CDVDsys_GetSourceType())),
+			Path::GetDisplayFileName(CDVDsys_GetFile(CDVDsys_GetSourceType())),
 			cdvd_error.GetDescription());
 		return VMBootResult::StartupFailure;
 	}
@@ -3330,7 +3330,7 @@ bool VMManager::ChangeDisc(CDVD_SourceType source, std::string path)
 		{
 			Host::AddIconOSDMessage("ChangeDisc", ICON_FA_COMPACT_DISC,
 				fmt::format(TRANSLATE_FS("VMManager", "Disc changed to '{}'."),
-					Path::GetFileName(CDVDsys_GetFile(CDVDsys_GetSourceType()))),
+					Path::GetDisplayFileName(CDVDsys_GetFile(CDVDsys_GetSourceType()))),
 				Host::OSD_INFO_DURATION);
 		}
 	}
@@ -3339,7 +3339,7 @@ bool VMManager::ChangeDisc(CDVD_SourceType source, std::string path)
 		Host::AddIconOSDMessage("ChangeDisc", ICON_FA_COMPACT_DISC,
 			fmt::format(
 				TRANSLATE_FS("VMManager", "Failed to open new disc image '{}'. Reverting to old image.\nError was: {}"),
-				Path::GetFileName(path), error.GetDescription()),
+				Path::GetDisplayFileName(path), error.GetDescription()),
 			Host::OSD_ERROR_DURATION);
 		CDVDsys_ChangeSource(old_type);
 		if (!old_path.empty())
@@ -3664,7 +3664,9 @@ void VMManager::InitializeCPUProviders()
 	CpuMicroVU0.Reserve();
 	CpuMicroVU1.Reserve();
 
+#if defined(_M_X86)
 	VifUnpackSSE_Init();
+#endif
 	s_cpu_providers_initialized = true;
 }
 
@@ -4016,6 +4018,8 @@ void VMManager::CheckForCPUConfigChanges(const Pcsx2Config& old_config)
 	// The IOP thread mode may have changed, and the EE JIT's dispatcher is generated for the mode in
 	// effect, so it is chosen before the caches are reset below.
 	IopThread::OnCpuConfigChanged();
+
+	vif1MtvuChanged(old_config.Speedhacks.vuThread);
 
 	// The VU program cache toggle (EnableVUProgramCache, and EnableVUAot, which
 	// turns the cache on) is picked up by the mVUreset that ClearCPUExecutionCaches

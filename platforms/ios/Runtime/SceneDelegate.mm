@@ -60,7 +60,11 @@
 
 std::atomic<bool> s_loadLastSaveStateOnBoot{false};
 
-@implementation PCSX2SceneDelegate
+@implementation PCSX2SceneDelegate {
+#if defined(__IPHONE_27_0) && !TARGET_OS_MACCATALYST
+    UISceneAccessoryRegistration *_externalDisplayRegistration API_AVAILABLE(ios(27.0));
+#endif
+}
 
 #pragma mark - Scene connection & bootstrap
 - (void)scene:(UIScene *)scene willConnectToSession:(UISceneSession *)session options:(UISceneConnectionOptions *)connectionOptions {
@@ -112,6 +116,15 @@ std::atomic<bool> s_loadLastSaveStateOnBoot{false};
         }
         // Before the window is on screen, so there is no wrong first frame.
         [self syncRootViewToWindow];
+#if defined(__IPHONE_27_0) && !TARGET_OS_MACCATALYST
+        // Starting in iOS 27, UIKit only connects this scene for a registered accessory.
+        if (@available(iOS 27.0, *)) {
+            UISceneConfiguration *configuration = [UISceneConfiguration
+                configurationWithName:@"External Display" sessionRole:UIWindowSceneSessionRoleExternalDisplayNonInteractive];
+            UISceneAccessory *accessory = [UISceneAccessory externalNonInteractiveSceneAccessoryWithConfiguration:configuration];
+            _externalDisplayRegistration = [uiWindow.rootViewController registerSceneAccessory:accessory];
+        }
+#endif
         [self.window makeKeyAndVisible];
 
         // ProMotion only needs CADisableMinimumFrameDurationOnPhone in Info.plist. Pinning
@@ -242,7 +255,7 @@ std::atomic<bool> s_loadLastSaveStateOnBoot{false};
         s_secrets_settings_interface->Load();
         Host::Internal::SetSecretsSettingsLayer(s_secrets_settings_interface);
     // Load gamepad button mapping from INI
-        for (int i = 0; i < 16; i++) {
+        for (int i = 0; i < ARMSX2_GAMEPAD_MAPPING_COUNT; i++) {
             char key[32]; snprintf(key, sizeof(key), "Button%d", i);
             int val = s_settings_interface->GetIntValue("ARMSX2iOS/GamepadMapping", key, s_defaultMap[i]);
             s_buttonMap[i] = val;
@@ -276,6 +289,9 @@ std::atomic<bool> s_loadLastSaveStateOnBoot{false};
     }
     if (!Host::ContainsBaseSettingValue("ARMSX2iOS/Gamepad", "MultitapMode")) {
         Host::SetBaseIntSettingValue("ARMSX2iOS/Gamepad", "MultitapMode", 0);
+    }
+    if (!Host::ContainsBaseSettingValue("Pad1", "PressureModifier")) {
+        Host::SetBaseFloatSettingValue("Pad1", "PressureModifier", 0.5f);
     }
     {
         auto lock = Host::GetSettingsLock();
@@ -449,6 +465,14 @@ std::atomic<bool> s_loadLastSaveStateOnBoot{false};
 
 #pragma mark - Scene lifecycle
 - (void)sceneDidDisconnect:(UIScene *)scene {
+#if defined(__IPHONE_27_0) && !TARGET_OS_MACCATALYST
+    if (@available(iOS 27.0, *)) {
+        if (_externalDisplayRegistration) {
+            [self.window.rootViewController unregisterSceneAccessory:_externalDisplayRegistration];
+            _externalDisplayRegistration = nil;
+        }
+    }
+#endif
 }
 
 /// A host container connects the scene while the app is still backgrounded, where

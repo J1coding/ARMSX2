@@ -220,6 +220,7 @@ TEST_F(MtvuInterpTest, BasicExecuteAndEBitPropagatesViaMtvu)
 		// The program end clears this, in ExecuteVU() if the VU1 thread is done by then, or in Get_MTVUChanges().
 		VU0.VI[REG_VPU_STAT].UL = 0x100u;
 		vu1Thread.mtvuInterrupts.store(0, std::memory_order_relaxed);
+		const u32 ends = vu1Thread.m_ato_ends.load();
 
 		vu1Thread.WriteMicroMem(0, prog.data(), static_cast<u32>(prog.size()));
 		vu1Thread.WriteDataMem(0, inputs, sizeof(inputs));
@@ -234,9 +235,9 @@ TEST_F(MtvuInterpTest, BasicExecuteAndEBitPropagatesViaMtvu)
 		EXPECT_FLOAT_EQ(out[2], inputs[2] + inputs[6]) << "useCached=" << useCached;
 		EXPECT_FLOAT_EQ(out[3], inputs[3] + inputs[7]) << "useCached=" << useCached;
 
+		EXPECT_EQ(vu1Thread.m_ato_ends.load() - ends, 1u) << "useCached=" << useCached;
 		vu1Thread.Get_MTVUChanges();
-		EXPECT_EQ(vu1Thread.mtvuInterrupts.load(std::memory_order_acquire) & VU_Thread::InterruptFlagVUEBit, 0u)
-			<< "useCached=" << useCached;
+		EXPECT_EQ(vu1Thread.mtvuInterrupts.load(), 0u) << "useCached=" << useCached;
 		EXPECT_EQ(VU0.VI[REG_VPU_STAT].UL & 0xFF00u, 0u) << "useCached=" << useCached;
 	}
 }
@@ -426,6 +427,7 @@ TEST_F(MtvuInterpTest, TBitAndDBitPropagateViaMtvuInterrupts)
 			const u32 marker[4] = {0x12345678u, 0x9ABCDEF0u, 0xCAFEBABEu, 0x0BADF00Du};
 			const u32 zeros[8] = {};
 
+			vu1Thread.ReadVU1Ends(); // of the programs before
 			VU0.VI[REG_VPU_STAT].UL = 0x100u;
 			VU0.VI[REG_FBRST].UL = 0;
 			psHu32(INTC_STAT) = 0;

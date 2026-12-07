@@ -1372,7 +1372,7 @@ static VU_RET_TYPE Op_Term_EBit(VU_ARGS)
 			vu1KickFire();
 			if (VU1.xgkickenable)
 				_vuXGKICKTransfer(0, true);
-			vu1Thread.mtvuInterrupts.fetch_or(VU_Thread::InterruptFlagVUEBit, std::memory_order_release);
+			vu1Thread.CountVU1End();
 		}
 		else
 		{
