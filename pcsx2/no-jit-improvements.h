@@ -98,7 +98,7 @@ namespace NoJITImprovements
 		u32 taken_pc = 0;
 		u32 fallthrough_pc = 0;
 		u32 gpr_writes = 0;
-		u32 chain_pc = ~0u; // start_pc, or ~0 if no block may chain into this one
+		u32 chain_pc = 0; // start_pc, or ~0 if no block may chain into this one
 	};
 	static_assert(sizeof(EEBlockHeader) == 64);
 
