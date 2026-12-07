@@ -195,6 +195,8 @@ namespace NoJITImprovements
 	u64 GetTapeFusedOpCountForTest();
 	u64 GetTapeMmiOpCountForTest();
 	u64 GetTapeCop2MacroOpCountForTest();
+	// LQC2, SQC2 and the COP2 transfers built into their own tape ops.
+	u64 GetTapeCop2TransferOpCountForTest();
 	u64 GetTapeRunOpCountForTest();
 	u64 GetTapeFpuOpCountForTest();
 	u64 GetBlockBuildCountForTest();
