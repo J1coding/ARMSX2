@@ -308,6 +308,95 @@ TEST_F(MtvuInterpTest, WrappingXgKickPacketCompletesWithoutAssert)
 	}
 }
 
+// With MTVU a kicked packet leaves after the pair that follows XGKICK, so a store in that pair is part of it.
+TEST_F(MtvuInterpTest, XgKickSendsTheStoreOfTheNextPair)
+{
+	ASSERT_TRUE(THREAD_VU1);
+
+	constexpr u32 kOld = 0x11110000u;
+	constexpr u32 kNew = 0x33330000u;
+	// Two packets of one tag and one quadword, at vi5 and vi6. vf1 is the quadword a case stores into one of them.
+	const VuOp kick1 = {VXGKICK_L(vi::vi5), VNOP_U()};
+	const VuOp kick2 = {VXGKICK_L(vi::vi6), VNOP_U()};
+	const VuOp store1 = {VSQ_L(mask::xyzw, vf::vf1, vi::vi5, 1), VNOP_U()};
+	const VuOp store2 = {VSQ_L(mask::xyzw, vf::vf1, vi::vi6, 1), VNOP_U()};
+
+	struct Case
+	{
+		const char* name;
+		std::vector<VuOp> body;
+		std::vector<u32> sent; // the data quadword of each packet
+		u32 fbrst = 0;
+		bool hack = false;
+	};
+	const std::vector<Case> cases = {
+		{"next pair", {kick1, store1, NopPair(), EBit(NopPair()), NopPair()}, {kNew}},
+		{"one pair later", {kick1, NopPair(), store1, EBit(NopPair()), NopPair()}, {kOld}},
+		{"second kick sends the first", {kick1, kick2, store1, EBit(NopPair()), NopPair()}, {kOld, kOld}},
+		{"second kick waits too", {kick1, kick2, store2, EBit(NopPair()), NopPair()}, {kOld, kNew}},
+		{"last pair of a block", {{VB_L(2), VNOP_U()}, kick1, NopPair(), store1, EBit(NopPair()), NopPair()}, {kNew}},
+		{"under the E bit", {EBit(kick1), store1}, {kNew}},
+		{"last pair of the program", {EBit(NopPair()), kick1, store1}, {kOld}},
+		{"T stop on the kick", {TBit(kick1), store1, EBit(NopPair()), NopPair()}, {kOld}, 0x800u},
+		{"D stop on the kick", {DBit(kick1), store1, EBit(NopPair()), NopPair()}, {kOld}, 0x400u},
+		{"T stop on the store", {kick1, TBit(store1), EBit(NopPair()), NopPair()}, {kNew}, 0x800u},
+		{"T bit further on", {kick1, store1, NopPair(), TBit(NopPair()), EBit(NopPair()), NopPair()}, {kNew}, 0x800u},
+		{"XGKICK hack", {kick1, store1, NopPair(), NopPair(), EBit(NopPair()), NopPair()}, {kNew}, 0, true},
+	};
+
+	for (const Case& c : cases)
+	{
+		std::vector<VuOp> ops = {
+			{VIADDIU_L(vi::vi5, vi::vi0, 0x10), VNOP_U()},
+			{VIADDIU_L(vi::vi6, vi::vi0, 0x20), VNOP_U()},
+			{VLQ_L(mask::xyzw, vf::vf1, vi::vi0, 0), VNOP_U()},
+			NopPair(), NopPair(), NopPair(), NopPair(),
+		};
+		ops.insert(ops.end(), c.body.begin(), c.body.end());
+		const std::vector<u8> prog = EncodeVuProgram(ops);
+
+		for (const char* engine : {"microVU", "tape", "stepper"})
+		{
+			SCOPED_TRACE(std::string(c.name) + ", " + engine);
+			const bool jit = engine[0] == 'm';
+			if (jit && c.fbrst)
+				continue; // it has no D stop, and a T stop near a kick loses the packet
+			ScopedCachedEnable cachedScope(engine[0] == 't');
+			EmuConfig.Gamefixes.XgKickHack = c.hack;
+			EmuConfig.Cpu.Recompiler.EnableVU1 = jit;
+			CpuVU1 = jit ? static_cast<BaseVUmicroCPU*>(&CpuMicroVU1) : &CpuIntVU1;
+			gifUnit.Reset();
+			CpuVU1->Reset();
+
+			u8 stored[16];
+			WritePackedAdNopQword(stored, kNew, 0);
+			u8 packet[32];
+			WritePackedAdTag(packet, 1, /*eop=*/true);
+			WritePackedAdNopQword(packet + 16, kOld, 0);
+
+			vu1Thread.WriteMicroMem(0, prog.data(), static_cast<u32>(prog.size()));
+			vu1Thread.WriteDataMem(0, stored, sizeof(stored));
+			vu1Thread.WriteDataMem(0x100, packet, sizeof(packet));
+			vu1Thread.WriteDataMem(0x200, packet, sizeof(packet));
+			vu1Thread.ExecuteVU(0, 0, 0, c.fbrst);
+			vu1Thread.WaitVU();
+
+			Gif_Path& path1 = gifUnit.gifPath[GIF_PATH_1];
+			ASSERT_GE(path1.GetPendingGSPackets(), 1u);
+			const GS_Packet pack = path1.GetGSPacketMTVU();
+			path1.PopGSPacketMTVU();
+			std::vector<u32> sent;
+			for (u32 at = 16; at < static_cast<u32>(pack.size); at += sizeof(packet))
+			{
+				sent.emplace_back();
+				std::memcpy(&sent.back(), path1.buffer + pack.offset + at, sizeof(u32));
+			}
+			EXPECT_EQ(sent, c.sent);
+			vu1Thread.Get_MTVUChanges();
+		}
+	}
+}
+
 TEST_F(MtvuInterpTest, TBitAndDBitPropagateViaMtvuInterrupts)
 {
 	ASSERT_TRUE(THREAD_VU1);
