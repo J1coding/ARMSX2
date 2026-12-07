@@ -1235,6 +1235,24 @@ TEST(VuCachedInterp, BroadcastMultipliesSeeEveryWriteToFt)
 	}
 }
 
+// San Andreas spins R this way to skip values.
+TEST(VuCachedInterp, RnextIntoVf00MovesR)
+{
+	ASSERT_TRUE(RecompilerTestEnvironment::IsReady());
+	const auto run = [](int vuIdx, u32 ft, bool cached) {
+		const VuOp rnext = {BuildLowerT3(0x3C, 0x10, ft, 0, mask::xyzw), VNOP_U()};
+		const std::vector<VuOp> prog = {rnext, rnext, rnext, EBitNopPair(), NopPair()};
+		const ParityState got = RunSinglePass(vuIdx, prog, [&] { vuRegs[vuIdx].VI[REG_R].UL = 0x3F923456u; }, 20000, cached);
+		EXPECT_EQ(got.regs.VF[0].UL[0], 0u);
+		return got.regs.VI[REG_R].UL;
+	};
+	for (int vuIdx : {0, 1})
+	{
+		for (bool cached : {true, false})
+			EXPECT_EQ(run(vuIdx, vf::vf0, cached), run(vuIdx, vf::vf4, cached)) << "VU" << vuIdx << " cached=" << cached;
+	}
+}
+
 TEST(VuCachedInterp, RepeatedJumpStaysOnTheTape)
 {
 	ASSERT_TRUE(RecompilerTestEnvironment::IsReady());
