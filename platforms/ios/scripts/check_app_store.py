@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""Fail when an App Store app still holds JIT code, private calls or sideload settings.
+
+    python3 check_app_store.py <ARMSX2iOS.app> [<project.pbxproj>]
+
+A signed app is checked for its own entitlements. An unsigned one has none yet, so
+pass the generated project to check which entitlements file it would be signed with.
+"""
+
+import os
+import plistlib
+import re
+import subprocess
+import sys
+
+SYMBOLS = {
+    "_syscall", "_csops", "_vm_remap", "_bootstrap_port", "_xpc_dictionary_create_empty",
+    "_OBJC_CLASS_$_AVCaptureDevice", "_OBJC_CLASS_$_CBCentralManager",
+}
+# The full IOKit path, because SDL logs the plain word.
+STRINGS = (
+    "xpc_pipe_", "/var/jb", "IOKit.framework/IOKit", "pthread_jit_write_protect_np", "stikdebug", "stikjit",
+    "stosdebug", "StikDebug/StosDebug", "map_jit_probe", "JIT session expired",
+)
+ENTITLEMENTS = ("cs.allow-jit", "allow-unsigned-executable-memory", "dynamic-codesigning")
+PRIVACY = {"NSPrivacyAccessedAPICategory" + c for c in ("FileTimestamp", "SystemBootTime", "DiskSpace", "UserDefaults")}
+
+
+def run(*cmd):
+    return subprocess.run(cmd, capture_output=True, check=True).stdout
+
+
+def check_binary(path):
+    undefined = set(run("xcrun", "nm", "-u", path).decode().split())
+    if not undefined:
+        yield "nm lists no undefined symbols, so it cannot be checked"
+    yield from ("links " + s for s in sorted(undefined & SYMBOLS))
+    with open(path, "rb") as fh:
+        data = fh.read()
+    yield from ("holds the text %r" % s for s in STRINGS if s.encode() in data)
+    traps = set(re.findall(rb"\bbrk\s+#(0x69|0xf00d)\b", run("xcrun", "otool", "-tv", path)))
+    yield from ("has brk #" + t.decode() for t in sorted(traps))
+
+
+def check_bundle(app, info):
+    yield from ("Info.plist asks for the scheme " + s for s in info.get("LSApplicationQueriesSchemes", [])
+                if s.startswith("stik"))
+    icons = info.get("CFBundleIcons", {})
+    if not icons.get("CFBundlePrimaryIcon", {}).get("CFBundleIconName"):
+        yield "Info.plist has no CFBundleIconName"
+    if not icons.get("CFBundleAlternateIcons"):
+        yield "Info.plist lost the alternate icons"
+    version = info.get("CFBundleShortVersionString", "")
+    if not re.fullmatch(r"\d+(\.\d+){0,2}", version):
+        yield "version %r is not only numbers and dots" % version
+    if not os.path.exists(os.path.join(app, "Assets.car")):
+        yield "no Assets.car"
+    try:
+        with open(os.path.join(app, "PrivacyInfo.xcprivacy"), "rb") as fh:
+            declared = {t["NSPrivacyAccessedAPIType"] for t in plistlib.load(fh)["NSPrivacyAccessedAPITypes"]}
+        yield from ("PrivacyInfo.xcprivacy lacks " + c for c in sorted(PRIVACY - declared))
+    except FileNotFoundError:
+        yield "no PrivacyInfo.xcprivacy"
+
+
+def check_entitlements(app, project):
+    signed = subprocess.run(["codesign", "-d", "--entitlements", "-", "--xml", app], capture_output=True)
+    if signed.returncode == 0:
+        granted = plistlib.loads(signed.stdout) if signed.stdout else {}
+        yield from ("is signed with " + k for k in granted
+                    if k.endswith(ENTITLEMENTS) or (k.endswith("get-task-allow") and granted[k]))
+    elif project:
+        with open(project, encoding="utf-8") as fh:
+            if re.search(r"CODE_SIGN_ENTITLEMENTS = .*Entitlements\.plist", fh.read()):
+                yield "the project signs with Entitlements.plist"
+
+
+def main(argv):
+    if not 1 <= len(argv) <= 2:
+        print(__doc__.strip())
+        return 2
+    app = argv[0]
+    with open(os.path.join(app, "Info.plist"), "rb") as fh:
+        info = plistlib.load(fh)
+    problems = [
+        *check_binary(os.path.join(app, info["CFBundleExecutable"])),
+        *check_bundle(app, info),
+        *check_entitlements(app, argv[1] if len(argv) == 2 else None),
+    ]
+    for problem in problems:
+        print("error: App Store check: " + problem)
+    if not problems:
+        print("App Store check: passed")
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

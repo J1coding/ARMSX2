@@ -181,6 +181,10 @@ if [[ -n "$SIGN_IDENTITY" || "$AD_HOC_SIGN" == "1" ]]; then
 	codesign -d --entitlements :- "$STAGED_APP" 2>&1 | sed -n '1,80p'
 fi
 
+if [[ "${APP_STORE:-OFF}" == ON ]]; then
+	python3 "$ROOT_DIR/scripts/check_app_store.py" "$STAGED_APP" "$PROJECT/project.pbxproj"
+fi
+
 OUTPUT_IPA="$BUILD_DIR/$IPA_NAME"
 # zip updates an existing archive in place and preserves entries that no longer
 # exist in Payload. Always create the IPA from an empty output path so removed

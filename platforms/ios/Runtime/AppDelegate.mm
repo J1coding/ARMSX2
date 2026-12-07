@@ -162,6 +162,11 @@ static void SetupIOSDirectories(const std::string& dataRoot)
 
 @end
 
+#ifdef ARMSX2_APP_STORE
+NSString *ARMSX2SourceCommit(void) {
+    return @ARMSX2_GIT_HASH;
+}
+#endif
 
 int main(int argc, char * argv[]) {
 #ifdef ARMSX2_APP_STORE

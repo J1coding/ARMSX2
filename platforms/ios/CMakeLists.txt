@@ -382,6 +382,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
 			set(IOS_APP_STORE_FILES
 				"${CMAKE_SOURCE_DIR}/assets/Assets.xcassets"
 				"${CMAKE_SOURCE_DIR}/assets/PrivacyInfo.xcprivacy"
+				"${ARMSX2_ROOT}/bin/docs/GPL.html"
+				"${ARMSX2_ROOT}/bin/docs/ThirdPartyLicenses.html"
 			)
 			target_sources(ARMSX2iOS PRIVATE ${IOS_APP_STORE_FILES})
 			set_source_files_properties(${IOS_APP_STORE_FILES} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
