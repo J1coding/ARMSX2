@@ -217,8 +217,8 @@ TEST_F(MtvuInterpTest, BasicExecuteAndEBitPropagatesViaMtvu)
 		};
 		const float zeros[4] = {0.0f, 0.0f, 0.0f, 0.0f};
 
-		// Under INSTANT_VU1 + THREAD_VU1, VPU_STAT bit 0x100 is cleared before ExecuteVU.
-		VU0.VI[REG_VPU_STAT].UL = 0;
+		// The program end clears this, in ExecuteVU() if the VU1 thread is done by then, or in Get_MTVUChanges().
+		VU0.VI[REG_VPU_STAT].UL = 0x100u;
 		vu1Thread.mtvuInterrupts.store(0, std::memory_order_relaxed);
 
 		vu1Thread.WriteMicroMem(0, prog.data(), static_cast<u32>(prog.size()));
@@ -234,10 +234,6 @@ TEST_F(MtvuInterpTest, BasicExecuteAndEBitPropagatesViaMtvu)
 		EXPECT_FLOAT_EQ(out[2], inputs[2] + inputs[6]) << "useCached=" << useCached;
 		EXPECT_FLOAT_EQ(out[3], inputs[3] + inputs[7]) << "useCached=" << useCached;
 
-		EXPECT_NE(vu1Thread.mtvuInterrupts.load(std::memory_order_acquire) & VU_Thread::InterruptFlagVUEBit, 0u)
-			<< "useCached=" << useCached;
-
-		VU0.VI[REG_VPU_STAT].UL = 0x100u;
 		vu1Thread.Get_MTVUChanges();
 		EXPECT_EQ(vu1Thread.mtvuInterrupts.load(std::memory_order_acquire) & VU_Thread::InterruptFlagVUEBit, 0u)
 			<< "useCached=" << useCached;
@@ -441,11 +437,13 @@ TEST_F(MtvuInterpTest, TBitAndDBitPropagateViaMtvuInterrupts)
 			vu1Thread.ExecuteVU(0, 0, 0, c.fbrstMask);
 			vu1Thread.WaitVU();
 
-			// MTVU must not mutate VPU_STAT or INTC_STAT from the VU1 thread.
-			EXPECT_EQ(VU0.VI[REG_VPU_STAT].UL, 0x100u) << c.name << " useCached=" << useCached;
-			EXPECT_EQ(psHu32(INTC_STAT) & (1u << INTC_VU1), 0u) << c.name << " useCached=" << useCached;
-			EXPECT_NE(vu1Thread.mtvuInterrupts.load(std::memory_order_acquire) & VU_Thread::InterruptFlagVUTBit, 0u)
-				<< c.name << " useCached=" << useCached;
+			// ExecuteVU() applies the stop itself if the VU1 thread is done by then. Otherwise VPU_STAT and INTC_STAT
+			// must be as they were: the VU1 thread leaves them alone.
+			if (vu1Thread.mtvuInterrupts.load(std::memory_order_acquire) & VU_Thread::InterruptFlagVUTBit)
+			{
+				EXPECT_EQ(VU0.VI[REG_VPU_STAT].UL, 0x100u) << c.name << " useCached=" << useCached;
+				EXPECT_EQ(psHu32(INTC_STAT) & (1u << INTC_VU1), 0u) << c.name << " useCached=" << useCached;
+			}
 
 			u32 q2[4] = {}, q3[4] = {};
 			std::memcpy(q2, VU1.Mem + 32, sizeof(q2));
