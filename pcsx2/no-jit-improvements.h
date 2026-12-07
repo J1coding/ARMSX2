@@ -39,13 +39,16 @@ namespace NoJITImprovements
 
 	struct EeTapeOp;
 	struct EeExecCtx;
+	struct EEBlockHeader;
 
 #if EE_TAPE_DIRECT_THREADED
-	using EeTapeFn = void EE_TAPE_CC (*)(
-		const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx);
+#define EE_ARGS \
+	const EeTapeOp *op, GPR_reg *gpr, const vtlb_private::VTLBVirtual *vmap, EeExecCtx *ctx, EEBlockHeader *blk, u64 br, u32 rem
+	using EeTapeFn = void EE_TAPE_CC (*)(EE_ARGS);
 #else
-	using EeTapeFn = const EeTapeOp* (*)(
-		const EeTapeOp* op, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap, EeExecCtx* ctx);
+#define EE_ARGS \
+	const EeTapeOp *op, GPR_reg *gpr, const vtlb_private::VTLBVirtual *vmap, EeExecCtx *ctx, EEBlockHeader *&blk, u64 &br, u32 &rem
+	using EeTapeFn = const EeTapeOp* (*)(EE_ARGS);
 #endif
 
 	struct EeTapeOp
@@ -92,27 +95,22 @@ namespace NoJITImprovements
 		u32 taken_pc = 0;
 		u32 fallthrough_pc = 0;
 		u32 gpr_writes = 0;
-		u32 link_pad = 0;
+		u32 chain_pc = ~0u; // start_pc, or ~0 if no block may chain into this one
 	};
 	static_assert(sizeof(EEBlockHeader) == 64);
 
 	struct EeExecCtx
 	{
-		EEBlockHeader* curBlock = nullptr;
 		uptr eeMemBase = 0;
 		const u64* codePageBits = nullptr;
 		u32* cpuBlockCycles = nullptr;
-		EEBlockHeader* blockTable = nullptr;
 		const u32* pageGen = nullptr;
 		u32* lastBranchToPtr = nullptr;
 		u32 cacheGen = 0;
 		u32 eighths = 0;
-		u32 branchTarget = 0;
+		u32 exitEighths = 0; // eighths, or 0 to send every taken exit through the interpreter
 		u32 lastBranchTo = 0;
-		u8 branchTaken = 0;
-		u8 fastCycleScale = 0;
 		u8 waitLoopEnabled = 0;
-		u8 pad = 0;
 #ifdef PCSX2_RECOMPILER_TESTS
 		u32 parkPc = 0xFFFFFFFFu;
 		u32 chainBudget = 0xFFFFFFFFu;
