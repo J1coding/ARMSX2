@@ -68,35 +68,36 @@ struct VuVecs
 };
 
 #if VU_TAPE_DIRECT_THREADED
-#define VU_ARGS VuExecCtx *ctx, const VuTapeOp *op, VURegs *vu, VuVecs vec, FtParts parts
+#define VU_ARGS VuExecCtx *ctx, const VuTapeOp *op, VURegs *vu, u8 *mem, s64 left, u64 taken, VuVecs vec, FtParts parts
 using VuTapeFn = void VU_TAPE_CC (*)(VU_ARGS);
 #define VU_RET_TYPE void VU_TAPE_CC
 #define VU_NEXT() \
 	do \
 	{ \
 		const VuTapeOp* nextOp = op + 1; \
-		VU_TAPE_MUSTTAIL return nextOp->fn(ctx, nextOp, vu, vec, parts); \
+		VU_TAPE_MUSTTAIL return nextOp->fn(ctx, nextOp, vu, mem, left, taken, vec, parts); \
 	} while (0)
 #define VU_CHAIN(blk) \
 	do \
 	{ \
 		const VuTapeOp* nextOp = (blk)->ops; \
-		VU_TAPE_MUSTTAIL return nextOp->fn(ctx, nextOp, vu, vec, parts); \
+		VU_TAPE_MUSTTAIL return nextOp->fn(ctx, nextOp, vu, mem, left, taken, vec, parts); \
 	} while (0)
 #define VU_STOP() \
 	do \
 	{ \
 		SaveVecs(ctx, vu, vec); \
+		ctx->blockStartCycle = ctx->endCycle - left; \
 		return; \
 	} while (0)
-#define VU_TAIL(fn) VU_TAPE_MUSTTAIL return fn(ctx, op, vu, vec, parts)
+#define VU_TAIL(fn) VU_TAPE_MUSTTAIL return fn(ctx, op, vu, mem, left, taken, vec, parts)
 // A handler whose successor is known when it is built ends in a direct branch.
 #define VU_NEXT_TO(Next) \
 	do \
 	{ \
 		if constexpr (Next != nullptr) \
 		{ \
-			VU_TAPE_MUSTTAIL return Next(ctx, op + 1, vu, vec, parts); \
+			VU_TAPE_MUSTTAIL return Next(ctx, op + 1, vu, mem, left, taken, vec, parts); \
 		} \
 		else \
 		{ \
@@ -104,7 +105,7 @@ using VuTapeFn = void VU_TAPE_CC (*)(VU_ARGS);
 		} \
 	} while (0)
 #else
-#define VU_ARGS VuExecCtx *ctx, const VuTapeOp *op, VURegs *vu, VuVecs &vec, FtParts &parts
+#define VU_ARGS VuExecCtx *ctx, const VuTapeOp *op, VURegs *vu, u8 *&mem, s64 &left, u64 &taken, VuVecs &vec, FtParts &parts
 using VuTapeFn = const VuTapeOp* (*)(VU_ARGS);
 #define VU_RET_TYPE const VuTapeOp*
 #define VU_NEXT() return op + 1
@@ -113,9 +114,10 @@ using VuTapeFn = const VuTapeOp* (*)(VU_ARGS);
 	do \
 	{ \
 		SaveVecs(ctx, vu, vec); \
+		ctx->blockStartCycle = ctx->endCycle - left; \
 		return nullptr; \
 	} while (0)
-#define VU_TAIL(fn) return fn(ctx, op, vu, vec, parts)
+#define VU_TAIL(fn) return fn(ctx, op, vu, mem, left, taken, vec, parts)
 #define VU_NEXT_TO(Next) return op + 1
 #endif
 
@@ -226,10 +228,9 @@ struct alignas(16) VuExecCtx
 	u32 jumpTarget;
 	u32 nextPC;
 	u16 viBackup;
-	u8 branchTaken;
 	u8 stopReason;
 	u8 vuIndex;
-	u8 pad[3];
+	u8 pad[4];
 	u64 blockStartCycle;
 	u64 endCycle;
 	u32 prevResetGen;
@@ -279,11 +280,11 @@ static __fi void CommitFlags(VuExecCtx* ctx, VuVecs& vec, const VuTapeOp* op, co
 }
 
 template <bool IsVU1>
-static __fi u32* GetVuMemPtr(VURegs* vu, u32 addr)
+static __fi u32* GetVuMemPtr(u8* mem, u32 addr)
 {
 	if constexpr (IsVU1)
 	{
-		return reinterpret_cast<u32*>(vu->Mem + (addr & 0x3FFFu));
+		return reinterpret_cast<u32*>(mem + (addr & 0x3FFFu));
 	}
 	else
 	{
@@ -295,63 +296,48 @@ static __fi u32* GetVuMemPtr(VURegs* vu, u32 addr)
 				vuAotNoteOutsideStatusRead();
 			return reinterpret_cast<u32*>(reinterpret_cast<u8*>(vuRegs[1].VF) + (addr & 0x3FFu));
 		}
-		return reinterpret_cast<u32*>(vu->Mem + (addr & 0xFFFu));
+		return reinterpret_cast<u32*>(mem + (addr & 0xFFFu));
 	}
 }
 
-static __noinline void DrainXgKickForMemWrite(VuExecCtx* ctx, VURegs* vu, u16 pairCyc)
-{
-	const u64 curCycle = ctx->blockStartCycle + pairCyc;
-	_vuXGKICKTransfer(static_cast<s32>((curCycle - vu->xgkicklastcycle) - 1), false);
-}
-
-// Puts the flag rings in the order the next block expects. oldFlags is what that block reads: without older
-// instances only the newest, slot 3, has to move.
+// Puts the flag rings in the order the next block expects. oldFlags is what that block reads: of a ring whose older
+// instances it does not read only the newest, slot 3, has to move.
 static __fi void ApplyBlockRemap(VuExecCtx* ctx, const VuTapeBlock* blk, u8 oldFlags)
 {
-	const u8 rm = blk->remapMask;
-	if (!(rm & oldFlags))
+	const u8 all = blk->remapMask & oldFlags;
+	const StatusInst s3 = ctx->statusRing[blk->sOrder[3]];
+	const FlagLanes m3 = ctx->macRing[blk->mOrder[3]];
+	const u32 c3 = ctx->clipRing[blk->cOrder[3]];
+	if (all & 1u)
 	{
-		ctx->statusRing[3] = ctx->statusRing[blk->sOrder[3]];
-		ctx->macRing[3] = ctx->macRing[blk->mOrder[3]];
-		ctx->clipRing[3] = ctx->clipRing[blk->cOrder[3]];
+		const StatusInst s0 = ctx->statusRing[blk->sOrder[0]];
+		const StatusInst s1 = ctx->statusRing[blk->sOrder[1]];
+		const StatusInst s2 = ctx->statusRing[blk->sOrder[2]];
+		ctx->statusRing[0] = s0;
+		ctx->statusRing[1] = s1;
+		ctx->statusRing[2] = s2;
 	}
-	else
+	if (all & 2u)
 	{
-		if (rm & 1u)
-		{
-			const StatusInst s0 = ctx->statusRing[blk->sOrder[0]];
-			const StatusInst s1 = ctx->statusRing[blk->sOrder[1]];
-			const StatusInst s2 = ctx->statusRing[blk->sOrder[2]];
-			const StatusInst s3 = ctx->statusRing[blk->sOrder[3]];
-			ctx->statusRing[0] = s0;
-			ctx->statusRing[1] = s1;
-			ctx->statusRing[2] = s2;
-			ctx->statusRing[3] = s3;
-		}
-		if (rm & 2u)
-		{
-			const FlagLanes m0 = ctx->macRing[blk->mOrder[0]];
-			const FlagLanes m1 = ctx->macRing[blk->mOrder[1]];
-			const FlagLanes m2 = ctx->macRing[blk->mOrder[2]];
-			const FlagLanes m3 = ctx->macRing[blk->mOrder[3]];
-			ctx->macRing[0] = m0;
-			ctx->macRing[1] = m1;
-			ctx->macRing[2] = m2;
-			ctx->macRing[3] = m3;
-		}
-		if (rm & 4u)
-		{
-			const u32 c0 = ctx->clipRing[blk->cOrder[0]];
-			const u32 c1 = ctx->clipRing[blk->cOrder[1]];
-			const u32 c2 = ctx->clipRing[blk->cOrder[2]];
-			const u32 c3 = ctx->clipRing[blk->cOrder[3]];
-			ctx->clipRing[0] = c0;
-			ctx->clipRing[1] = c1;
-			ctx->clipRing[2] = c2;
-			ctx->clipRing[3] = c3;
-		}
+		const FlagLanes m0 = ctx->macRing[blk->mOrder[0]];
+		const FlagLanes m1 = ctx->macRing[blk->mOrder[1]];
+		const FlagLanes m2 = ctx->macRing[blk->mOrder[2]];
+		ctx->macRing[0] = m0;
+		ctx->macRing[1] = m1;
+		ctx->macRing[2] = m2;
 	}
+	if (all & 4u)
+	{
+		const u32 c0 = ctx->clipRing[blk->cOrder[0]];
+		const u32 c1 = ctx->clipRing[blk->cOrder[1]];
+		const u32 c2 = ctx->clipRing[blk->cOrder[2]];
+		ctx->clipRing[0] = c0;
+		ctx->clipRing[1] = c1;
+		ctx->clipRing[2] = c2;
+	}
+	ctx->statusRing[3] = s3;
+	ctx->macRing[3] = m3;
+	ctx->clipRing[3] = c3;
 	if (blk->qLane)
 		std::swap(ctx->qPipe[0], ctx->qPipe[1]);
 	if (blk->pLane)
@@ -704,12 +690,26 @@ static VU_RET_TYPE Op_RestoreBackupVF(VU_ARGS)
 //  Lower memory / vector / integer / flag / DIV / EFU / XGKICK handlers
 // ---------------------------------------------------------------------------
 
-template <bool IsVU1, VuTapeFn Next = nullptr>
+// A quadword address: the VI register at op->vi[0] plus op->vi[1].
+static __fi u32 QuadAddr(const VURegs* vu, const VuTapeOp* op)
+{
+	return static_cast<u16>((*reinterpret_cast<const u16*>(reinterpret_cast<const u8*>(vu) + op->vi[0]) + op->vi[1]) * 16u);
+}
+
+template <bool IsVU1, bool Full, VuTapeFn Next = nullptr>
 static VU_RET_TYPE Op_LQ(VU_ARGS)
 {
-	const u16 addr = static_cast<u16>((static_cast<s32>(op->imm) + vu->VI[op->fs].SS[0]) * 16);
-	VuNeonInterp::LoadQuad(&vu->VF[op->ft], GetVuMemPtr<IsVU1>(vu, addr), op->mask);
+	VuNeonInterp::LoadQuad(&vu->VF[op->ft], GetVuMemPtr<IsVU1>(mem, QuadAddr(vu, op)), Full ? 0xFu : op->mask);
 	VU_NEXT_TO(Next);
+}
+
+// Moves a kick that is under way on before a store. Out of line, so that the stores need no frame.
+template <VuTapeFn Store>
+static __noinline VU_RET_TYPE Op_StoreDrain(VU_ARGS)
+{
+	const u64 curCycle = ctx->endCycle - left + op->pairCyc;
+	_vuXGKICKTransfer(static_cast<s32>((curCycle - vu->xgkicklastcycle) - 1), false);
+	VU_TAIL(Store);
 }
 
 template <bool IsVU1>
@@ -719,7 +719,7 @@ static VU_RET_TYPE Op_LQI(VU_ARGS)
 	if (op->flags & kFlagBackupVI)
 		ctx->viBackup = cur;
 	if (op->ft)
-		VuNeonInterp::LoadQuad(&vu->VF[op->ft], GetVuMemPtr<IsVU1>(vu, static_cast<u32>(cur) * 16u), op->mask);
+		VuNeonInterp::LoadQuad(&vu->VF[op->ft], GetVuMemPtr<IsVU1>(mem, static_cast<u32>(cur) * 16u), op->mask);
 	if (op->fs)
 		vu->VI[op->fs].US[0] = static_cast<u16>(cur + 1u);
 	VU_NEXT();
@@ -735,47 +735,46 @@ static VU_RET_TYPE Op_LQD(VU_ARGS)
 	if (op->fs)
 		vu->VI[op->fs].US[0] = stepped;
 	if (op->ft)
-		VuNeonInterp::LoadQuad(&vu->VF[op->ft], GetVuMemPtr<IsVU1>(vu, static_cast<u32>(stepped) * 16u), op->mask);
+		VuNeonInterp::LoadQuad(&vu->VF[op->ft], GetVuMemPtr<IsVU1>(mem, static_cast<u32>(stepped) * 16u), op->mask);
 	VU_NEXT();
 }
 
-template <bool IsVU1, VuTapeFn Next = nullptr>
+template <bool IsVU1, bool Full, VuTapeFn Next = nullptr, bool MayDrain = IsVU1>
 static VU_RET_TYPE Op_SQ(VU_ARGS)
 {
-	if constexpr (IsVU1)
+	if constexpr (MayDrain)
 	{
 		if (vu->xgkickenable) [[unlikely]]
-			DrainXgKickForMemWrite(ctx, vu, op->pairCyc);
+			VU_TAIL((Op_StoreDrain<Op_SQ<IsVU1, Full, nullptr, false>>));
 	}
-	const u16 addr = static_cast<u16>((static_cast<s32>(op->imm) + vu->VI[op->ft].SS[0]) * 16);
-	VuNeonInterp::StoreQuad(GetVuMemPtr<IsVU1>(vu, addr), vu->VF[op->fs], op->mask);
+	VuNeonInterp::StoreQuad(GetVuMemPtr<IsVU1>(mem, QuadAddr(vu, op)), vu->VF[op->fs], Full ? 0xFu : op->mask);
 	VU_NEXT_TO(Next);
 }
 
-template <bool IsVU1>
+template <bool IsVU1, bool MayDrain = IsVU1>
 static VU_RET_TYPE Op_SQI(VU_ARGS)
 {
-	if constexpr (IsVU1)
+	if constexpr (MayDrain)
 	{
 		if (vu->xgkickenable) [[unlikely]]
-			DrainXgKickForMemWrite(ctx, vu, op->pairCyc);
+			VU_TAIL((Op_StoreDrain<Op_SQI<IsVU1, false>>));
 	}
 	const u16 cur = vu->VI[op->ft].US[0];
 	if (op->flags & kFlagBackupVI)
 		ctx->viBackup = cur;
-	VuNeonInterp::StoreQuad(GetVuMemPtr<IsVU1>(vu, static_cast<u32>(cur) * 16u), vu->VF[op->fs], op->mask);
+	VuNeonInterp::StoreQuad(GetVuMemPtr<IsVU1>(mem, static_cast<u32>(cur) * 16u), vu->VF[op->fs], op->mask);
 	if (op->ft)
 		vu->VI[op->ft].US[0] = static_cast<u16>(cur + 1u);
 	VU_NEXT();
 }
 
-template <bool IsVU1>
+template <bool IsVU1, bool MayDrain = IsVU1>
 static VU_RET_TYPE Op_SQD(VU_ARGS)
 {
-	if constexpr (IsVU1)
+	if constexpr (MayDrain)
 	{
 		if (vu->xgkickenable) [[unlikely]]
-			DrainXgKickForMemWrite(ctx, vu, op->pairCyc);
+			VU_TAIL((Op_StoreDrain<Op_SQD<IsVU1, false>>));
 	}
 	const u16 cur = vu->VI[op->ft].US[0];
 	if (op->flags & kFlagBackupVI)
@@ -783,7 +782,7 @@ static VU_RET_TYPE Op_SQD(VU_ARGS)
 	const u16 stepped = static_cast<u16>(cur - 1u);
 	if (op->ft)
 		vu->VI[op->ft].US[0] = stepped;
-	VuNeonInterp::StoreQuad(GetVuMemPtr<IsVU1>(vu, static_cast<u32>(stepped) * 16u), vu->VF[op->fs], op->mask);
+	VuNeonInterp::StoreQuad(GetVuMemPtr<IsVU1>(mem, static_cast<u32>(stepped) * 16u), vu->VF[op->fs], op->mask);
 	VU_NEXT();
 }
 
@@ -793,7 +792,7 @@ static VU_RET_TYPE Op_ILW(VU_ARGS)
 	if (op->flags & kFlagBackupVI)
 		ctx->viBackup = vu->VI[op->ft].US[0];
 	const u16 addr = static_cast<u16>((static_cast<s32>(op->imm) + vu->VI[op->fs].SS[0]) * 16);
-	const u32* ptr = GetVuMemPtr<IsVU1>(vu, addr);
+	const u32* ptr = GetVuMemPtr<IsVU1>(mem, addr);
 	vu->VI[op->ft].US[0] = static_cast<u16>(ptr[op->mask]);
 	VU_NEXT();
 }
@@ -804,21 +803,21 @@ static VU_RET_TYPE Op_ILWR(VU_ARGS)
 	if (op->flags & kFlagBackupVI)
 		ctx->viBackup = vu->VI[op->ft].US[0];
 	const u32 addr = static_cast<u32>(vu->VI[op->fs].US[0]) * 16u;
-	const u32* ptr = GetVuMemPtr<IsVU1>(vu, addr);
+	const u32* ptr = GetVuMemPtr<IsVU1>(mem, addr);
 	vu->VI[op->ft].US[0] = static_cast<u16>(ptr[op->mask]);
 	VU_NEXT();
 }
 
-template <bool IsVU1>
+template <bool IsVU1, bool MayDrain = IsVU1>
 static VU_RET_TYPE Op_ISW(VU_ARGS)
 {
-	if constexpr (IsVU1)
+	if constexpr (MayDrain)
 	{
 		if (vu->xgkickenable) [[unlikely]]
-			DrainXgKickForMemWrite(ctx, vu, op->pairCyc);
+			VU_TAIL((Op_StoreDrain<Op_ISW<IsVU1, false>>));
 	}
 	const u16 addr = static_cast<u16>((static_cast<s32>(op->imm) + vu->VI[op->fs].SS[0]) * 16);
-	u32* ptr = GetVuMemPtr<IsVU1>(vu, addr);
+	u32* ptr = GetVuMemPtr<IsVU1>(mem, addr);
 	const u32 val = vu->VI[op->ft].US[0];
 	if (op->mask & 8u) ptr[0] = val;
 	if (op->mask & 4u) ptr[1] = val;
@@ -827,16 +826,16 @@ static VU_RET_TYPE Op_ISW(VU_ARGS)
 	VU_NEXT();
 }
 
-template <bool IsVU1>
+template <bool IsVU1, bool MayDrain = IsVU1>
 static VU_RET_TYPE Op_ISWR(VU_ARGS)
 {
-	if constexpr (IsVU1)
+	if constexpr (MayDrain)
 	{
 		if (vu->xgkickenable) [[unlikely]]
-			DrainXgKickForMemWrite(ctx, vu, op->pairCyc);
+			VU_TAIL((Op_StoreDrain<Op_ISWR<IsVU1, false>>));
 	}
 	const u32 addr = static_cast<u32>(vu->VI[op->fs].US[0]) * 16u;
-	u32* ptr = GetVuMemPtr<IsVU1>(vu, addr);
+	u32* ptr = GetVuMemPtr<IsVU1>(mem, addr);
 	const u32 val = vu->VI[op->ft].US[0];
 	if (op->mask & 8u) ptr[0] = val;
 	if (op->mask & 4u) ptr[1] = val;
@@ -1149,13 +1148,15 @@ static VU_RET_TYPE Op_XgKick(VU_ARGS)
 		vu1KickLatch(vu->VI[op->fs].US[0]);
 		VU_NEXT();
 	}
-	const u64 curCycle = ctx->blockStartCycle + op->pairCyc;
+	u64 blockStart = ctx->endCycle - left;
+	const u64 curCycle = blockStart + op->pairCyc;
 	if (vu->xgkickenable) [[unlikely]]
 	{
 		_vuXGKICKTransfer(static_cast<s32>((curCycle - vu->xgkicklastcycle) - 1), false);
 		vu->cycle = curCycle;
 		_vuXGKICKTransfer(0, true);
-		ctx->blockStartCycle += vu->cycle - curCycle;
+		blockStart += vu->cycle - curCycle;
+		left -= static_cast<s64>(vu->cycle - curCycle);
 	}
 	const u32 addr = (vu->VI[op->fs].US[0] & 0x3FFu) * 16u;
 	vu->xgkickenable = true;
@@ -1163,7 +1164,7 @@ static VU_RET_TYPE Op_XgKick(VU_ARGS)
 	vu->xgkickdiff = 0x4000u - addr;
 	vu->xgkicksizeremaining = 0;
 	vu->xgkickendpacket = false;
-	vu->xgkicklastcycle = ctx->blockStartCycle + op->pairCyc;
+	vu->xgkicklastcycle = blockStart + op->pairCyc;
 	vu->xgkickcyclecount = 1;
 	if (!THREAD_VU1)
 		VU0.VI[REG_VPU_STAT].UL |= (1u << 12);
@@ -1203,50 +1204,40 @@ static VU_RET_TYPE Op_Jalr(VU_ARGS)
 	VU_NEXT();
 }
 
-template <VuTapeFn Next = nullptr>
-static VU_RET_TYPE Op_Ibeq(VU_ARGS)
+static __fi bool BranchCond(LOp kind, s16 s, s16 t)
 {
-	const s16 s = (op->flags & kFlagMemReadIs) ? static_cast<s16>(ctx->viBackup) : vu->VI[op->fs].SS[0];
-	const s16 t = (op->flags & kFlagMemReadIt) ? static_cast<s16>(ctx->viBackup) : vu->VI[op->ft].SS[0];
-	ctx->branchTaken = (s == t) ? 1u : 0u;
+	switch (kind)
+	{
+		case LOp::IBEQ:  return s == t;
+		case LOp::IBNE:  return s != t;
+		case LOp::IBLTZ: return s < 0;
+		case LOp::IBGTZ: return s > 0;
+		case LOp::IBLEZ: return s <= 0;
+		default:         return s >= 0;
+	}
+}
+
+template <LOp Kind, VuTapeFn Next = nullptr>
+static VU_RET_TYPE Op_Ib(VU_ARGS)
+{
+	const auto reg = [vu](u16 offset) { return *reinterpret_cast<const s16*>(reinterpret_cast<const u8*>(vu) + offset); };
+	taken = BranchCond(Kind, reg(op->vi[0]), (Kind == LOp::IBEQ || Kind == LOp::IBNE) ? reg(op->vi[1]) : s16(0));
 	VU_NEXT_TO(Next);
 }
 
-template <VuTapeFn Next = nullptr>
-static VU_RET_TYPE Op_Ibne(VU_ARGS)
+template <LOp Kind>
+static VU_RET_TYPE Op_IbBackup(VU_ARGS)
 {
 	const s16 s = (op->flags & kFlagMemReadIs) ? static_cast<s16>(ctx->viBackup) : vu->VI[op->fs].SS[0];
 	const s16 t = (op->flags & kFlagMemReadIt) ? static_cast<s16>(ctx->viBackup) : vu->VI[op->ft].SS[0];
-	ctx->branchTaken = (s != t) ? 1u : 0u;
-	VU_NEXT_TO(Next);
-}
-
-static VU_RET_TYPE Op_Ibltz(VU_ARGS)
-{
-	const s16 s = (op->flags & kFlagMemReadIs) ? static_cast<s16>(ctx->viBackup) : vu->VI[op->fs].SS[0];
-	ctx->branchTaken = (s < 0) ? 1u : 0u;
+	taken = BranchCond(Kind, s, t);
 	VU_NEXT();
 }
 
-static VU_RET_TYPE Op_Ibgtz(VU_ARGS)
+template <LOp Kind>
+static VuTapeFn PickIb(bool backup)
 {
-	const s16 s = (op->flags & kFlagMemReadIs) ? static_cast<s16>(ctx->viBackup) : vu->VI[op->fs].SS[0];
-	ctx->branchTaken = (s > 0) ? 1u : 0u;
-	VU_NEXT();
-}
-
-static VU_RET_TYPE Op_Iblez(VU_ARGS)
-{
-	const s16 s = (op->flags & kFlagMemReadIs) ? static_cast<s16>(ctx->viBackup) : vu->VI[op->fs].SS[0];
-	ctx->branchTaken = (s <= 0) ? 1u : 0u;
-	VU_NEXT();
-}
-
-static VU_RET_TYPE Op_Ibgez(VU_ARGS)
-{
-	const s16 s = (op->flags & kFlagMemReadIs) ? static_cast<s16>(ctx->viBackup) : vu->VI[op->fs].SS[0];
-	ctx->branchTaken = (s >= 0) ? 1u : 0u;
-	VU_NEXT();
+	return backup ? Op_IbBackup<Kind> : Op_Ib<Kind>;
 }
 
 // ---------------------------------------------------------------------------
@@ -1260,22 +1251,49 @@ static __fi VuTapeBlock* TermBlock(const VuTapeOp* op)
 	return blk;
 }
 
-// Ends blk. True if the tape goes on with next; otherwise everything a stop needs but nextPC is set.
-template <bool HasRemap>
-static __fi bool EndBlock(VuExecCtx* ctx, VuTapeBlock* blk, VuTapeBlock* next)
+// Ends blk where the tape cannot simply go on with next, or where next reads older flags. Out of line, so that the
+// short ends need no frame.
+static __noinline VU_RET_TYPE Op_EndBlockSlow(VU_ARGS)
 {
-	const u64 cycle = ctx->blockStartCycle + blk->cycles;
-	ctx->blockStartCycle = cycle;
-	const bool chain = next && cycle + next->cycles <= ctx->endCycle;
-	if constexpr (HasRemap)
-		ApplyBlockRemap(ctx, blk, chain ? next->oldFlags : 7u);
-	if (chain) [[likely]]
-		return true;
+	// taken: 0 fall, 1 branch, 2 jump. left already has the block's cycles off.
+	VuTapeBlock* blk = TermBlock(op);
+	VuTapeBlock* next = (taken == 1) ? blk->takenLink : blk->fallLink;
+	if (taken == 2)
+	{
+		next = blk->takenLink;
+		if (!next || next->startPC != ctx->jumpTarget)
+		{
+			next = blk->fallLink;
+			if (next && next->startPC != ctx->jumpTarget)
+				next = nullptr;
+		}
+	}
+	const bool chain = next && left >= static_cast<s64>(next->cycles);
+	ApplyBlockRemap(ctx, blk, chain ? next->oldFlags : 7u);
+	if (chain)
+		VU_CHAIN(next);
 
 	ctx->curBlock = blk;
 	ctx->prevBlock = blk;
 	ctx->stopReason = static_cast<u8>(next ? StopReason::Budget : StopReason::LinkMiss);
-	return false;
+	ctx->prevTaken = taken != 0;
+	ctx->nextPC = (taken == 2) ? ctx->jumpTarget : (taken ? blk->takenPC : blk->fallPC);
+	VU_STOP();
+}
+
+// True if the tape can go on with next right away.
+template <bool HasRemap>
+static __fi bool EndBlock(VuExecCtx* ctx, const VuTapeBlock* blk, const VuTapeBlock* next, s64 left)
+{
+	if (!next || left < static_cast<s64>(next->cycles)) [[unlikely]]
+		return false;
+	if constexpr (HasRemap)
+	{
+		if (blk->remapMask & next->oldFlags)
+			return false;
+		ApplyBlockRemap(ctx, blk, 0u);
+	}
+	return true;
 }
 
 template <bool HasRemap>
@@ -1283,52 +1301,41 @@ static VU_RET_TYPE Op_Term_Branch(VU_ARGS)
 {
 	VuTapeBlock* blk = TermBlock(op);
 	VuTapeBlock* next = blk->takenLink;
-	if (EndBlock<HasRemap>(ctx, blk, next)) [[likely]]
+	left -= blk->cycles;
+	if (EndBlock<HasRemap>(ctx, blk, next, left)) [[likely]]
 		VU_CHAIN(next);
-
-	ctx->prevTaken = true;
-	ctx->nextPC = blk->takenPC;
-	VU_STOP();
+	taken = 1;
+	VU_TAIL(Op_EndBlockSlow);
 }
 
 template <bool HasRemap>
 static VU_RET_TYPE Op_Term_CondBranch(VU_ARGS)
 {
 	VuTapeBlock* blk = TermBlock(op);
-	const bool taken = ctx->branchTaken != 0u;
 	VuTapeBlock* next = taken ? blk->takenLink : blk->fallLink;
-	if (EndBlock<HasRemap>(ctx, blk, next)) [[likely]]
+	left -= blk->cycles;
+	if (EndBlock<HasRemap>(ctx, blk, next, left)) [[likely]]
 		VU_CHAIN(next);
-
-	ctx->prevTaken = taken;
-	ctx->nextPC = taken ? blk->takenPC : blk->fallPC;
-	VU_STOP();
+	VU_TAIL(Op_EndBlockSlow);
 }
 
 static VU_RET_TYPE Op_Term_Jump(VU_ARGS)
 {
 	VuTapeBlock* blk = TermBlock(op);
 	VuTapeBlock* next = blk->takenLink;
-	if (!next || next->startPC != ctx->jumpTarget)
-	{
-		next = blk->fallLink;
-		if (next && next->startPC != ctx->jumpTarget)
-			next = nullptr;
-	}
-	if (EndBlock<true>(ctx, blk, next)) [[likely]]
+	left -= blk->cycles;
+	if (next && next->startPC == ctx->jumpTarget && EndBlock<true>(ctx, blk, next, left)) [[likely]]
 		VU_CHAIN(next);
-
-	ctx->nextPC = ctx->jumpTarget;
-	VU_STOP();
+	taken = 2;
+	VU_TAIL(Op_EndBlockSlow);
 }
 
 static VU_RET_TYPE Op_Term_EBit(VU_ARGS)
 {
 	VuTapeBlock* blk = TermBlock(op);
 	const u32 drainCyc = std::max<u32>(blk->ebitEndQRem, blk->ebitEndPRem);
-	const u64 finalCycle = ctx->blockStartCycle + blk->cycles + drainCyc;
-	vu->cycle = finalCycle;
-	ctx->blockStartCycle = finalCycle;
+	left -= static_cast<s64>(blk->cycles) + drainCyc;
+	vu->cycle = ctx->endCycle - left;
 
 	u32 finalStatus = StatusValue(ctx->statusRing[blk->ebitFS]);
 	if (blk->ebitDivFlush)
@@ -1458,10 +1465,12 @@ static VuTapeFn PickIAlu(bool backup)
 // Every first handler below gets a copy per second handler that branches to it
 // directly. The lists are the hottest neighbours on SotC's VU1 tapes.
 #define VU_PAIR_FIRST(X) \
-	X(Op_LQ, true) \
-	X(Op_SQ, true) \
-	X(Op_Ibne) \
-	X(Op_Ibeq) \
+	X(Op_LQ, true, true) \
+	X(Op_LQ, true, false) \
+	X(Op_SQ, true, true) \
+	X(Op_SQ, true, false) \
+	X(Op_Ib, LOp::IBNE) \
+	X(Op_Ib, LOp::IBEQ) \
 	X(Op_IAlu, LOp::IADDIU, false) \
 	X(Op_Clip) \
 	X(Op_Mr32) \
@@ -1483,8 +1492,9 @@ struct VuPairTable
 };
 #undef VU_PAIR_FIRST
 
-using VuPairs = VuPairTable<Op_LQ<true>, Op_SQ<true>, Op_Term_CondBranch<true>, Op_IAlu<LOp::IADDIU, false>, Op_Ibne<>,
-	Op_Mr32<>, Op_Clip<>, Op_Itof<12>, Op_MaxBc, Op_Fcand<>, Op_Move<>, Op_DivSet, Op_IAlu<LOp::IADD, false>, Op_Ftoi<4>,
+using VuPairs = VuPairTable<Op_LQ<true, true>, Op_LQ<true, false>, Op_SQ<true, true>, Op_SQ<true, false>,
+	Op_Term_CondBranch<true>, Op_IAlu<LOp::IADDIU, false>, Op_Ib<LOp::IBNE>, Op_Mr32<>, Op_Clip<>, Op_Itof<12>,
+	Op_MaxBc, Op_Fcand<>, Op_Move<>, Op_DivSet, Op_IAlu<LOp::IADD, false>, Op_Ftoi<4>,
 	Op_MiniI>;
 
 // Entries are only ever entered from the one before or from the block start,
@@ -1757,11 +1767,14 @@ static void EmitLower(std::vector<VuTapeOp>& tape, u32 vuIndex, const vuaot::Mvu
 		case LOp::LQ:
 			if (o.lOp.noWriteVF || l.ft == 0)
 				return;
-			op.fn = isVU1 ? Op_LQ<true> : Op_LQ<false>;
-			op.fs = l.is;
+			if (l.mask == 0xFu)
+				op.fn = isVU1 ? Op_LQ<true, true> : Op_LQ<false, true>;
+			else
+				op.fn = isVU1 ? Op_LQ<true, false> : Op_LQ<false, false>;
 			op.ft = l.ft;
 			op.mask = l.mask;
-			op.imm = static_cast<u32>(l.imm11);
+			op.vi[0] = viOffset(l.is);
+			op.vi[1] = static_cast<u16>(l.imm11);
 			tape.push_back(op);
 			return;
 		case LOp::LQI:
@@ -1781,11 +1794,15 @@ static void EmitLower(std::vector<VuTapeOp>& tape, u32 vuIndex, const vuaot::Mvu
 			tape.push_back(op);
 			return;
 		case LOp::SQ:
-			op.fn = isVU1 ? Op_SQ<true> : Op_SQ<false>;
+			if (l.mask == 0xFu)
+				op.fn = isVU1 ? Op_SQ<true, true> : Op_SQ<false, true>;
+			else
+				op.fn = isVU1 ? Op_SQ<true, false> : Op_SQ<false, false>;
 			op.fs = l.fs;
 			op.ft = l.it;
 			op.mask = l.mask;
-			op.imm = static_cast<u32>(l.imm11);
+			op.vi[0] = viOffset(l.it);
+			op.vi[1] = static_cast<u16>(l.imm11);
 			tape.push_back(op);
 			return;
 		case LOp::SQI:
@@ -2058,23 +2075,30 @@ static void EmitLower(std::vector<VuTapeOp>& tape, u32 vuIndex, const vuaot::Mvu
 			return;
 		case LOp::IBEQ:
 		case LOp::IBNE:
-			op.fn = (l.op == LOp::IBEQ) ? Op_Ibeq<> : Op_Ibne<>;
-			op.fs = l.is;
-			op.ft = l.it;
-			op.flags = (o.lOp.memReadIs ? kFlagMemReadIs : 0u) | (o.lOp.memReadIt ? kFlagMemReadIt : 0u);
-			tape.push_back(op);
-			return;
 		case LOp::IBLTZ:
 		case LOp::IBGTZ:
 		case LOp::IBLEZ:
 		case LOp::IBGEZ:
-			op.fn = (l.op == LOp::IBLTZ) ? Op_Ibltz :
-			        (l.op == LOp::IBGTZ) ? Op_Ibgtz :
-			        (l.op == LOp::IBLEZ) ? Op_Iblez : Op_Ibgez;
+		{
 			op.fs = l.is;
-			op.flags = o.lOp.memReadIs ? kFlagMemReadIs : 0u;
+			op.ft = l.it;
+			op.flags = (o.lOp.memReadIs ? kFlagMemReadIs : 0u) | (o.lOp.memReadIt ? kFlagMemReadIt : 0u);
+			op.vi[0] = viOffset(l.is);
+			op.vi[1] = viOffset(l.it);
+			const bool two = l.op == LOp::IBEQ || l.op == LOp::IBNE;
+			const bool backup = two ? op.flags != 0 : (op.flags & kFlagMemReadIs) != 0;
+			switch (l.op)
+			{
+				case LOp::IBEQ:  op.fn = PickIb<LOp::IBEQ>(backup); break;
+				case LOp::IBNE:  op.fn = PickIb<LOp::IBNE>(backup); break;
+				case LOp::IBLTZ: op.fn = PickIb<LOp::IBLTZ>(backup); break;
+				case LOp::IBGTZ: op.fn = PickIb<LOp::IBGTZ>(backup); break;
+				case LOp::IBLEZ: op.fn = PickIb<LOp::IBLEZ>(backup); break;
+				default:         op.fn = PickIb<LOp::IBGEZ>(backup); break;
+			}
 			tape.push_back(op);
 			return;
+		}
 		default:
 			return;
 	}
@@ -3141,11 +3165,14 @@ void Execute(u32 vuIndex, u32 maxCycles, u64 startCycles, bool* mtvuRunning)
 		VuVecs vec = {std::bit_cast<Vec>(vu->ACC), ctx.sticky, VuNeonInterp::SplatLanes(0x80000001u), VuNeonInterp::SplatLanes(0x4F000000u)};
 		FtParts parts = {};
 #if VU_TAPE_DIRECT_THREADED
-		blk->ops[0].fn(&ctx, blk->ops, vu, vec, parts);
+		blk->ops[0].fn(&ctx, blk->ops, vu, vu->Mem, static_cast<s64>(ctx.endCycle - ctx.blockStartCycle), 0, vec, parts);
 #else
 		const VuTapeOp* pc = blk->ops;
+		u8* mem = vu->Mem;
+		s64 left = static_cast<s64>(ctx.endCycle - ctx.blockStartCycle);
+		u64 taken = 0;
 		while (pc)
-			pc = pc->fn(&ctx, pc, vu, vec, parts);
+			pc = pc->fn(&ctx, pc, vu, mem, left, taken, vec, parts);
 #endif
 
 		if (ctx.stopReason == static_cast<u8>(StopReason::EBit))
