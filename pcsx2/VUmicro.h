@@ -181,13 +181,44 @@ extern void vu0Exec(VURegs* VU);
 extern void _vu0FinishMicro();
 extern void vu0SyncThin();
 extern void vu0Finish();
-extern bool g_vu0SyncOwed;
+// Register sets, VF in the low half and VI in the high half.
+struct Vu0Touched
+{
+	u64 read, write;
+	bool operator==(const Vu0Touched&) const = default;
+	Vu0Touched operator|(const Vu0Touched& o) const { return {read | o.read, write | o.write}; }
+	bool Clashes(u64 reg, bool ee_writes) const { return ((write | (ee_writes ? read : 0)) & reg) != 0; }
+};
+
+// The pairs VU0 runs next, as far as known. A pair takes a cycle or more, so as many pairs as cycles cover a slice.
+struct Vu0Ahead
+{
+	u64 pairs; // how many
+	u64 from; // the cycle the first one ends at the earliest
+	u64 index_mask; // 0 if they all count as regs[0]
+	const Vu0Touched* regs; // entry i is for the first i + 1
+	Vu0Touched before; // for the pairs VU0 runs before those
+	u64 owed_until;
+	bool owed; // VU0 has yet to run up to owed_until
+};
+extern Vu0Ahead g_vu0Ahead;
 extern bool g_vu0MemUsesHandler;
-extern void vu0SyncForTransfer(u64 reg, bool ee_writes);
+extern void vu0SyncForTransfer(u32 reg, bool ee_writes);
 extern void vu0PayOwedSync();
+// True if a transfer at this EE cycle goes ahead of VU0, which then owes a run up to there.
+static __fi bool vu0OweSync(u64 cycle, u64 reg, bool ee_writes)
+{
+	Vu0Ahead& a = g_vu0Ahead;
+	const u64 last = cycle - a.from;
+	if (last >= a.pairs || (a.before | a.regs[last & a.index_mask]).Clashes(reg, ee_writes))
+		return false;
+	a.owed = true;
+	a.owed_until = cycle;
+	return true;
+}
 static __fi void vu0CatchUp()
 {
-	if (g_vu0SyncOwed) [[unlikely]]
+	if (g_vu0Ahead.owed) [[unlikely]]
 		vu0PayOwedSync();
 }
 

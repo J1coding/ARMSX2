@@ -15,6 +15,7 @@
 
 #include "R5900OpcodeTables.h"
 #include "VUmicro.h"
+#include "VuCachedInterp.h"
 #include "Vif_Dma.h"
 #include "MTVU.h"
 
@@ -95,7 +96,7 @@ __fi void _vu0run(bool breakOnMbit, bool addCycles, bool sync_only) {
 	if (breakOnMbit)
 		vu0CatchUp();
 	else
-		g_vu0SyncOwed = false; // the run below covers it
+		g_vu0Ahead.owed = false; // the run below covers it
 
 	//VU0 is ahead of the EE and M-Bit is already encountered, so no need to wait for it, just catch up the EE
 	if ((VU0.flags & VUFLAG_MFLAGSET) && breakOnMbit && (s64)(cpuRegs.cycle - VU0.cycle) <= 0)
@@ -148,7 +149,7 @@ static __fi void vu0SyncFor(u32 reg, bool ee_writes)
 	if (!(VU0.VI[REG_VPU_STAT].UL & 1))
 		return;
 	intUpdateCPUCycles();
-	vu0SyncForTransfer(1ull << reg, ee_writes);
+	vu0SyncForTransfer(reg, ee_writes);
 }
 
 namespace R5900 {
@@ -258,6 +259,8 @@ void CTC2() {
 		vu0Sync();
 
 	if (_Fs_ == 0) return;
+	if (_Fs_ >= REG_STATUS_FLAG)
+		VuCachedInterp::ForgetVu0Run();
 
 	switch(_Fs_) {
 		case REG_MAC_FLAG: // read-only

@@ -12,6 +12,7 @@
 #include "R5900IssueModel.h"
 #include "R5900OpcodeTables.h"
 #include "VU.h"
+#include "VUmicro.h"
 #include "VuNeonInterp.h"
 #include "ee_divtrace.h"
 #include "vtlb.h"
@@ -1822,29 +1823,49 @@ namespace NoJITImprovements
 		}
 #endif
 
-		// The COP2 transfers below: with VU0 idle, vu0Sync returns at once, so each is its move alone. A read
-		// with the harness's read hook set goes to the interpreter, which calls it.
-		static __fi bool Cop2ReadNeedsInterpreter()
+		// The COP2 transfers below: with VU0 idle, vu0Sync returns at once, so each is its move alone. While VU0 runs,
+		// that holds if the sync can be put off. This charges the same cycles as intUpdateCPUCycles.
+		static __fi bool Cop2SkipsSync(const EeTapeOp* op, const EeExecCtx* ctx, const EEBlockHeader* blk, u32& rem, u32 reg, bool ee_writes)
+		{
+			if (!(VU0.VI[REG_VPU_STAT].UL & 1)) [[likely]]
+				return true;
+			const u32 eighths = ctx->exitEighths;
+			const u32 prefix = g_ee_pool_prefix[blk->pool_offset + op->meta] * eighths;
+			const u32 charge = rem + prefix;
+			const u64 cycle = cpuRegs.cycle + std::max(charge >> 3, 1u);
+			if (eighths == 0)
+				return false;
+			if (!vu0OweSync(cycle, 1ull << reg, ee_writes))
+				return false;
+			cpuRegs.cycle = cycle;
+			rem = (charge & 7u) - prefix;
+			return true;
+		}
+
+		// A read with the harness's read hook set goes to the interpreter, which calls it.
+		static __fi bool Cop2ReadIsHooked()
 		{
 #ifdef PCSX2_RECOMPILER_TESTS
-			if (g_cop2ReadHook) [[unlikely]]
-				return true;
+			return g_cop2ReadHook != nullptr;
+#else
+			return false;
 #endif
-			return (VU0.VI[REG_VPU_STAT].UL & 1) != 0;
 		}
 
 		static EE_RET_TYPE Op_QMFC2(EE_ARGS)
 		{
-			if (Cop2ReadNeedsInterpreter()) [[unlikely]]
+			if (Cop2ReadIsHooked() || !Cop2SkipsSync(op, ctx, blk, rem, op->rd, false)) [[unlikely]]
 				EE_TAIL(Op_Generic);
 			if (op->rt)
 				r128_store(&gpr[op->rt].UQ, r128_load(&VU0.VF[op->rd].UQ));
 			EE_NEXT();
 		}
 
+		template <bool IsVi>
 		static EE_RET_TYPE Op_CFC2(EE_ARGS)
 		{
-			if (Cop2ReadNeedsInterpreter()) [[unlikely]]
+			if (Cop2ReadIsHooked() || (IsVi ? !Cop2SkipsSync(op, ctx, blk, rem, 32u + op->rd, false) :
+											  (VU0.VI[REG_VPU_STAT].UL & 1) != 0)) [[unlikely]]
 				EE_TAIL(Op_Generic);
 			if (op->rt)
 			{
@@ -1858,7 +1879,7 @@ namespace NoJITImprovements
 
 		static EE_RET_TYPE Op_QMTC2(EE_ARGS)
 		{
-			if (VU0.VI[REG_VPU_STAT].UL & 1) [[unlikely]]
+			if (!Cop2SkipsSync(op, ctx, blk, rem, op->rd, true)) [[unlikely]]
 				EE_TAIL(Op_Generic);
 			if (op->rd)
 				r128_store(&VU0.VF[op->rd].UQ, r128_load(&gpr[op->rt].UQ));
@@ -1868,7 +1889,7 @@ namespace NoJITImprovements
 		// VI0 to VI15 only: the control registers have side effects.
 		static EE_RET_TYPE Op_CTC2Vi(EE_ARGS)
 		{
-			if (VU0.VI[REG_VPU_STAT].UL & 1) [[unlikely]]
+			if (!Cop2SkipsSync(op, ctx, blk, rem, 32u + op->rd, true)) [[unlikely]]
 				EE_TAIL(Op_Generic);
 			if (op->rd)
 				VU0.VI[op->rd].US[0] = gpr[op->rt].US[0];
@@ -1880,7 +1901,7 @@ namespace NoJITImprovements
 		{
 			const u32 addr = gpr[op->rs].UL[0] + op->imm;
 			const uptr p = vmap[addr >> 12].raw() + addr;
-			if ((VU0.VI[REG_VPU_STAT].UL & 1) || static_cast<sptr>(p) < 0) [[unlikely]]
+			if (static_cast<sptr>(p) < 0 || !Cop2SkipsSync(op, ctx, blk, rem, op->rt, true)) [[unlikely]]
 				EE_TAIL(Op_Generic);
 			if (op->rt)
 				r128_store(&VU0.VF[op->rt].UQ, r128_load(reinterpret_cast<const void*>(p)));
@@ -1891,7 +1912,7 @@ namespace NoJITImprovements
 		{
 			const u32 addr = gpr[op->rs].UL[0] + op->imm;
 			const uptr p = vmap[addr >> 12].raw() + addr;
-			if ((VU0.VI[REG_VPU_STAT].UL & 1) || static_cast<sptr>(p) < 0) [[unlikely]]
+			if (static_cast<sptr>(p) < 0 || !Cop2SkipsSync(op, ctx, blk, rem, op->rt, false)) [[unlikely]]
 				EE_TAIL(Op_Generic);
 			r128_store_unaligned(reinterpret_cast<void*>(p), r128_load(&VU0.VF[op->rt].UQ));
 			const uptr off = p - ctx->eeMemBase;
@@ -2326,7 +2347,7 @@ namespace NoJITImprovements
 						if (rs == 0x01u)
 							out.fn = Op_QMFC2;
 						else if (rs == 0x02u)
-							out.fn = Op_CFC2;
+							out.fn = rd < REG_STATUS_FLAG ? Op_CFC2<true> : Op_CFC2<false>;
 						else if (rs == 0x05u)
 							out.fn = Op_QMTC2;
 						else if (rs == 0x06u && rd < REG_STATUS_FLAG)

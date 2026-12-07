@@ -166,8 +166,6 @@ enum class StopReason : u8
 {
 	None = 0,
 	EBit,
-	Budget,
-	LinkMiss,
 };
 
 // What a block leaves in the FMAC and integer load pipes: entry d - 1 is done d cycles after the block.
@@ -217,10 +215,10 @@ struct VuTapeBlock
 	bool hasDTBit = false;
 	bool scalarFallback = false;
 	bool invalid = false;
-	// VU0: the block's first pairs alone, for a slice too short for all of it. See FitBlock.
+	// VU0: the block's first pairs alone, by length, for a slice too short for all of it. See FitBlock.
 	u8 refusals = 0;
 	u32 pairs = 0;
-	VuTapeBlock* cuts[4] = {};
+	std::vector<VuTapeBlock*> cuts;
 	// The readMask lines as compiled, in line order: a cleared block comes back only if these match.
 	std::unique_ptr<u8[]> src;
 };
@@ -255,6 +253,7 @@ struct alignas(16) VuExecCtx
 	u32 prevResetGen;
 	VuTapeBlock* curBlock;
 	VuTapeBlock* prevBlock;
+	VuTapeBlock* nextBlock; // what runs at nextPC, if known
 	bool prevTaken;
 };
 
@@ -1294,7 +1293,7 @@ static __noinline VU_RET_TYPE Op_EndBlockSlow(VU_ARGS)
 
 	ctx->curBlock = blk;
 	ctx->prevBlock = blk;
-	ctx->stopReason = static_cast<u8>(next ? StopReason::Budget : StopReason::LinkMiss);
+	ctx->nextBlock = next;
 	ctx->prevTaken = taken != 0;
 	ctx->nextPC = (taken == 2) ? ctx->jumpTarget : (taken ? blk->takenPC : blk->fallPC);
 	VU_STOP();
@@ -2279,6 +2278,7 @@ static EndPipes FindEndPipes(const vuaot::PipeState& end)
 // ---------------------------------------------------------------------------
 
 constexpr u8 kRefusalsBeforeCut = 8;
+constexpr s64 kMaxCutPairs = 32;
 constexpr size_t kVu1ArenaBytes = 4u * 1024u * 1024u;
 constexpr size_t kVu0ArenaBytes = 1u * 1024u * 1024u;
 
@@ -2303,7 +2303,7 @@ public:
 		std::fill(m_buckets.begin(), m_buckets.end(), nullptr);
 		std::fill(m_retired.begin(), m_retired.end(), nullptr);
 		m_live.clear();
-		m_blocks.clear();
+		m_oldBlocks = std::exchange(m_blocks, {}); // a run still looks at the end of its last block
 		m_opCursor = 0;
 		m_resetGen++;
 		m_analyzer.reset();
@@ -2372,6 +2372,11 @@ public:
 				bp->takenLink = nullptr;
 			if (bp->fallLink && bp->fallLink->invalid)
 				bp->fallLink = nullptr;
+			for (VuTapeBlock* cut : bp->cuts)
+			{
+				if (cut && cut->takenLink && cut->takenLink->invalid)
+					cut->takenLink = nullptr;
+			}
 		}
 		m_analyzer.reset();
 	}
@@ -2406,6 +2411,11 @@ public:
 			b->invalid = false;
 			b->takenLink = nullptr;
 			b->fallLink = nullptr;
+			for (VuTapeBlock* cut : b->cuts)
+			{
+				if (cut)
+					cut->takenLink = nullptr;
+			}
 			b->nextInBucket = m_buckets[slot];
 			m_buckets[slot] = b;
 			m_live.push_back(b);
@@ -2414,34 +2424,34 @@ public:
 		return Compile(pc, entry, stickySet, micro);
 	}
 
-	// The block itself if it ends within the budget, else its longest cut that does, or null. A cut only goes on
-	// through LookupOrCompile, so it needs no place in the buckets: it lives and dies with the block's source.
+	// The block itself if it ends within the budget, else its longest cut that does, or null. A cut is only found
+	// through its block and lives and dies with that one's source, so it has no place in the buckets.
 	VuTapeBlock* FitBlock(VuTapeBlock* blk, s64 budget, const u8* micro)
 	{
 		if (blk->cycles <= budget)
 			return blk;
-		if (m_vuIndex != 0 || budget < 4)
+		if (m_vuIndex != 0 || budget < 1)
 			return nullptr;
 		if (blk->refusals < kRefusalsBeforeCut)
 		{
 			blk->refusals++;
 			return nullptr;
 		}
-		for (u32 i = std::size(blk->cuts); i-- > 0;)
+		if (blk->cuts.empty())
+			blk->cuts.resize(kMaxCutPairs);
+		for (u32 len = static_cast<u32>(std::min<s64>({budget, blk->pairs - 1, kMaxCutPairs})); len > 0; len--)
 		{
-			const u32 len = 4u << i;
-			if (len > budget || len >= blk->pairs)
-				continue;
-			if (!blk->cuts[i])
+			VuTapeBlock*& cut = blk->cuts[len - 1];
+			if (!cut)
 			{
 				const u32 gen = m_resetGen;
-				VuTapeBlock* const cut = Compile(blk->startPC, blk->entry, blk->stickySet, micro, len);
+				VuTapeBlock* const made = Compile(blk->startPC, blk->entry, blk->stickySet, micro, len);
 				if (gen != m_resetGen) // the arena was full, and blk is gone
 					return nullptr;
-				blk->cuts[i] = cut;
+				cut = made;
 			}
-			if (!blk->cuts[i]->scalarFallback && blk->cuts[i]->cycles <= budget)
-				return blk->cuts[i];
+			if (!cut->scalarFallback && cut->cycles <= budget)
+				return cut;
 		}
 		return nullptr;
 	}
@@ -2832,6 +2842,7 @@ private:
 	std::vector<VuTapeBlock*> m_retired; // per slot, chained through nextInBucket
 	std::vector<VuTapeBlock*> m_live;
 	std::vector<std::unique_ptr<VuTapeBlock>> m_blocks;
+	std::vector<std::unique_ptr<VuTapeBlock>> m_oldBlocks;
 	std::vector<VuTapeOp> m_scratchTape;
 	std::vector<FlagFmac> m_scratchFmacs;
 	Stats m_stats{};
@@ -3174,6 +3185,21 @@ static bool InitCtxFromVuRegs(VuExecCtx& ctx, vuaot::PipeState& entryState, cons
 	return true;
 }
 
+// VU0's last run, where the tape stopped. VURegs holds the same state, but rebuilding the rings and the pipe state from
+// that costs more than a short slice.
+static struct
+{
+	VuExecCtx ctx;
+	u32 resetGen;
+	bool valid;
+} s_vu0Run;
+
+// For a change to VU0's flags or Q, or a new program: the next run starts from VURegs.
+void ForgetVu0Run()
+{
+	s_vu0Run.valid = false;
+}
+
 void Execute(u32 vuIndex, u32 maxCycles, u64 startCycles, bool* mtvuRunning)
 {
 	if (!g_enabled)
@@ -3201,28 +3227,42 @@ void Execute(u32 vuIndex, u32 maxCycles, u64 startCycles, bool* mtvuRunning)
 	if (initialBudget <= 0)
 		return;
 
-	VuExecCtx ctx;
-	vuaot::PipeState curState;
-	if (!InitCtxFromVuRegs(ctx, curState, vu, vuIndex, initialBudget))
-		return;
-	curState.xgkick = mtvu && vu1Thread.kickAddr >= 0;
-
 	VuCache& cache = GetCache(vuIndex);
+	VuExecCtx vu1Ctx;
+	VuExecCtx& ctx = vuIndex ? vu1Ctx : s_vu0Run.ctx;
+	vuaot::PipeState initState;
+	const vuaot::PipeState* curState = &initState;
+	bool stickySet;
+	if (vuIndex == 0 && s_vu0Run.valid && s_vu0Run.resetGen == cache.ResetGen() && ctx.blockStartCycle == vu->cycle &&
+		ctx.nextPC == vu->VI[REG_TPC].UL)
+	{
+		ctx.endCycle = vu->cycle + initialBudget;
+		curState = &ctx.curBlock->end;
+		stickySet = ctx.curBlock->endStickySet;
+	}
+	else
+	{
+		if (vuIndex == 0)
+			s_vu0Run.valid = false;
+		if (!InitCtxFromVuRegs(ctx, initState, vu, vuIndex, initialBudget))
+			return;
+		initState.xgkick = mtvu && vu1Thread.kickAddr >= 0;
+		stickySet = std::all_of(std::begin(ctx.statusRing), std::end(ctx.statusRing),
+			[](const StatusInst& s) { return (StatusValue(s) & 0xC0u) == 0xC0u; });
+	}
+
 	const u32 dtMask = vuIndex ? 0xC00u : 0xCu;
-	EndPipes endPipes = {};
 	bool executedAny = false;
-	bool stickySet = std::all_of(std::begin(ctx.statusRing), std::end(ctx.statusRing),
-		[](const StatusInst& s) { return (StatusValue(s) & 0xC0u) == 0xC0u; });
 
 	for (;;)
 	{
-		const u32 prevGen = ctx.prevResetGen;
-		VuTapeBlock* blk = cache.LookupOrCompile(ctx.nextPC, curState, stickySet, vu->Micro);
-		if (ctx.prevBlock)
+		VuTapeBlock* blk = ctx.nextBlock;
+		if (!blk || blk->invalid)
 		{
-			if (cache.ResetGen() == prevGen && ctx.stopReason == static_cast<u8>(StopReason::LinkMiss) &&
-				ctx.prevBlock->endKind != static_cast<u8>(vuaot::BlockEnd::Cut) &&
-				!blk->scalarFallback && !blk->hasDTBit)
+			const u32 prevGen = ctx.prevResetGen;
+			blk = cache.LookupOrCompile(ctx.nextPC, *curState, stickySet, vu->Micro);
+			ctx.nextBlock = blk;
+			if (ctx.prevBlock && cache.ResetGen() == prevGen && !blk->scalarFallback && !blk->hasDTBit)
 			{
 				VuTapeBlock* prev = ctx.prevBlock;
 				if (prev->endKind == static_cast<u8>(vuaot::BlockEnd::Jump))
@@ -3266,21 +3306,27 @@ void Execute(u32 vuIndex, u32 maxCycles, u64 startCycles, bool* mtvuRunning)
 
 		if (ctx.stopReason == static_cast<u8>(StopReason::EBit))
 		{
+			if (vuIndex == 0)
+				s_vu0Run.valid = false;
 			if (mtvu && mtvuRunning)
 				*mtvuRunning = false;
 			return;
 		}
 
-		// Copies: compiling the next block can reset the cache.
-		curState = ctx.curBlock->end;
-		endPipes = ctx.curBlock->endPipes;
+		curState = &ctx.curBlock->end;
 		stickySet = ctx.curBlock->endStickySet;
 		if (ctx.blockStartCycle >= ctx.endCycle)
 			break;
 	}
 
-	if (executedAny)
-		SyncCtxToVuRegs(vu, ctx, curState, endPipes);
+	if (!executedAny)
+		return;
+	SyncCtxToVuRegs(vu, ctx, *curState, ctx.curBlock->endPipes);
+	if (vuIndex == 0)
+	{
+		s_vu0Run.resetGen = ctx.prevResetGen;
+		s_vu0Run.valid = true;
+	}
 }
 
 Stats GetStats(u32 vuIndex)

@@ -12,7 +12,7 @@
 #include <atomic>
 #include <cfenv>
 #include <cstring>
-#include <limits>
+#include <optional>
 
 extern void _vuFlushAll(VURegs* VU);
 
@@ -32,9 +32,8 @@ u64 InterpVU0TapeReentriesForTest() { return s_tape_reentries; }
 // does that every cycle or two. When no pair VU0 would run touches the register, the transfer goes first and the
 // run is owed. Only EE instructions that stay in registers and plain memory may go by while it is.
 
-bool g_vu0SyncOwed = false;
 bool g_vu0MemUsesHandler = false;
-static u64 s_owed_until;
+Vu0Ahead g_vu0Ahead;
 
 constexpr u32 VU0_PAIR_MASK = VU0_PROGSIZE / 8 - 1;
 
@@ -42,7 +41,6 @@ namespace
 {
 	enum class Flow : u8
 	{
-		Unknown,
 		Next,
 		Stop,
 		B,
@@ -54,46 +52,39 @@ namespace
 		Ibgez,
 	};
 
-	// Register sets, VF in the low half and VI in the high half.
-	struct Touched
-	{
-		u64 read, write;
-		bool Clashes(u64 reg, bool ee_writes) const { return ((write | (ee_writes ? read : 0)) & reg) != 0; }
-	};
-
 	struct PairInfo
 	{
-		Touched regs;
-		u16 target;
+		Vu0Touched regs;
+		u32 target;
 		Flow flow;
 		u8 is, it;
 	};
 
-	// Follows the pairs VU0 runs next. A pair takes a cycle or more, so as many pairs as cycles cover a slice.
-	struct Lookahead
+	// Pairs that always run one after the other: up to a conditional branch and its delay slot, or as many as fit.
+	struct Segment
 	{
-		Touched regs;
-		s64 pairs;
-		u64 loop_write;
-		s32 loop_pc;
-		s32 delay_target; // where the pair at pc, a delay slot, goes on to, or -1
-		u32 pc;
+		Vu0Touched regs[32]; // entry i is for the first i + 1 pairs
+		u32 gen; // s_segment_gen when found
+		u32 pairs;
+		u32 next; // the pair after it
+		bool stops; // what follows cannot be told
+		PairInfo branch; // the conditional branch, if that is the end
+		u64 written_before_branch;
 	};
 } // namespace
 
-static PairInfo s_pairs[VU0_PROGSIZE / 8];
-static Lookahead s_ahead;
-static bool s_ahead_valid;
+static Segment s_segments[VU0_PROGSIZE / 8];
+static u32 s_segment_gen = 1;
+static const Segment* s_ahead; // the one g_vu0Ahead is in, or null
 
-static void DecodePair(PairInfo& p, u32 pc)
+static PairInfo DecodePair(u32 pc)
 {
 	const u32* const ptr = reinterpret_cast<const u32*>(&VU0.Micro[pc * 8]);
 	const u32 saved_code = VU0.code;
 	_VURegsNum upper = {}, lower = {};
 	VU0.code = ptr[1];
 	VU0regs_UPPER_OPCODE[ptr[1] & 0x3f](&upper);
-	p = {};
-	p.flow = Flow::Next;
+	PairInfo p = {};
 	if (!(ptr[1] & 0x80000000)) // without the I bit the lower word is an instruction
 	{
 		VU0.code = ptr[0];
@@ -129,82 +120,137 @@ static void DecodePair(PairInfo& p, u32 pc)
 	// VF00 and VI00 never change.
 	p.regs.read &= ~0x100000001ull;
 	p.regs.write &= ~0x100000001ull;
+	return p;
 }
 
-// pc is the pair VU0 is at. False in a state the lookahead does not follow.
-static bool StartLookahead(Lookahead& a, u32 pc)
+static const Segment& FindSegment(u32 pc)
 {
-	if (VU0.ebit || VU0.takedelaybranch || VU0.branch > 1)
-		return false;
-	a = {};
-	a.pc = pc & VU0_PAIR_MASK;
-	a.delay_target = VU0.branch ? static_cast<s32>((VU0.branchpc & VU0_PROGMASK) >> 3) : -1;
-	a.loop_pc = -1;
-	// A branch may still see the old value of this one.
-	if (VU0.VIBackupCycles)
-		a.regs.write = (1ull << 32) << (VU0.VIRegNumber & 0xF);
-	return true;
-}
-
-// False where the next pair cannot be told.
-static bool LookPastPair(Lookahead& a)
-{
-	PairInfo& p = s_pairs[a.pc];
-	if (p.flow == Flow::Unknown)
-		DecodePair(p, a.pc);
-
-	bool taken = false;
-	if (p.flow != Flow::Next)
+	Segment& s = s_segments[pc];
+	if (s.gen == s_segment_gen)
+		return s;
+	s.gen = s_segment_gen;
+	s.pairs = 0;
+	s.stops = false;
+	s.branch = {};
+	Vu0Touched sum = {};
+	const auto add = [&s, &sum](const PairInfo& p) {
+		sum = sum | p.regs;
+		s.regs[s.pairs++] = sum;
+	};
+	while (s.pairs + 2 <= std::size(s.regs))
 	{
-		if (p.flow == Flow::Stop || a.delay_target >= 0 || (p.flow != Flow::B && (p.regs.read & a.regs.write) >> 32))
-			return false;
-		const s16 s = VU0.VI[p.is].SS[0];
-		const s16 t = VU0.VI[p.it].SS[0];
-		switch (p.flow)
+		const PairInfo p = DecodePair(pc);
+		if (p.flow == Flow::Next)
 		{
-			case Flow::Ibeq: taken = t == s; break;
-			case Flow::Ibne: taken = t != s; break;
-			case Flow::Ibltz: taken = s < 0; break;
-			case Flow::Ibgtz: taken = s > 0; break;
-			case Flow::Iblez: taken = s <= 0; break;
-			case Flow::Ibgez: taken = s >= 0; break;
-			default: taken = true; break;
+			add(p);
+			pc = (pc + 1) & VU0_PAIR_MASK;
+			continue;
 		}
+		const PairInfo slot = DecodePair((pc + 1) & VU0_PAIR_MASK);
+		if (p.flow == Flow::Stop || slot.flow != Flow::Next)
+		{
+			s.stops = true;
+			break;
+		}
+		s.written_before_branch = sum.write;
+		add(p);
+		add(slot);
+		if (p.flow != Flow::B)
+		{
+			s.branch = p;
+			pc = (pc + 2) & VU0_PAIR_MASK;
+			break;
+		}
+		pc = p.target;
 	}
+	s.next = pc;
+	return s;
+}
 
-	a.regs.read |= p.regs.read;
-	a.regs.write |= p.regs.write;
-	a.pairs++;
-	const u32 from = a.pc;
-	const bool jumps = a.delay_target >= 0;
-	a.pc = jumps ? a.delay_target : (from + 1) & VU0_PAIR_MASK;
-	a.delay_target = taken ? p.target : -1;
-	if (jumps && a.pc <= from)
+static bool IsTaken(const PairInfo& branch)
+{
+	const s16 s = VU0.VI[branch.is].SS[0];
+	const s16 t = VU0.VI[branch.it].SS[0];
+	switch (branch.flow)
 	{
-		// A loop on VI registers it does not write runs on until the EE changes one, and that is a clash.
-		if (a.loop_pc == static_cast<s32>(a.pc) && a.loop_write == a.regs.write)
-			a.pairs = std::numeric_limits<s64>::max();
-		a.loop_pc = a.pc;
-		a.loop_write = a.regs.write;
+		case Flow::Ibeq: return t == s;
+		case Flow::Ibne: return t != s;
+		case Flow::Ibltz: return s < 0;
+		case Flow::Ibgtz: return s > 0;
+		case Flow::Iblez: return s <= 0;
+		case Flow::Ibgez: return s >= 0;
+		default: return false;
+	}
+}
+
+static void EnterSegment(const Segment& s)
+{
+	s_ahead = &s;
+	g_vu0Ahead.regs = s.regs;
+	g_vu0Ahead.pairs = s.pairs;
+	g_vu0Ahead.index_mask = ~0ull;
+}
+
+static void ForgetAhead()
+{
+	s_ahead = nullptr;
+	g_vu0Ahead.pairs = 0;
+}
+
+static void ForgetSegments()
+{
+	s_segment_gen++;
+	ForgetAhead();
+}
+
+// pc is the pair VU0 is at. Does nothing in a state the lookahead does not follow.
+static void StartAhead(u32 pc)
+{
+	if (VU0.ebit || VU0.takedelaybranch || VU0.branch)
+		return;
+	// A branch may still see the old value of this one.
+	g_vu0Ahead.before = {0, VU0.VIBackupCycles ? (1ull << 32) << (VU0.VIRegNumber & 0xF) : 0};
+	g_vu0Ahead.from = VU0.cycle + 1;
+	EnterSegment(FindSegment(pc & VU0_PAIR_MASK));
+}
+
+// False if the pairs after this segment cannot be told. An EE write to a register the branch reads would have been a
+// clash, so it still holds what the branch sees.
+static bool NextSegment()
+{
+	Vu0Ahead& a = g_vu0Ahead;
+	const Segment& s = *s_ahead;
+	if (s.stops || ((a.before.write | s.written_before_branch) & s.branch.regs.read) >> 32)
+		return false;
+	const Segment& next = FindSegment(IsTaken(s.branch) ? s.branch.target : s.next);
+	const Vu0Touched sum = a.before | s.regs[s.pairs - 1];
+	// A loop on VI registers it does not write runs on until the EE changes one, and that is a clash.
+	const bool endless = &next == &s && sum == a.before;
+	a.before = sum;
+	a.from += s.pairs;
+	EnterSegment(next);
+	if (endless)
+	{
+		a.pairs = ~0ull;
+		a.index_mask = 0;
 	}
 	return true;
 }
 
-// False only if none of the next pairs touches the register.
-static bool TouchedWithin(u32 pc, u64 pairs, u64 reg, bool ee_writes)
+// vu0OweSync, with as many segments as it takes.
+static bool OweSync(u32 pc, u64 cycle, u64 reg, bool ee_writes)
 {
-	Lookahead a;
-	if (!StartLookahead(a, pc))
-		return true;
-	while (a.pairs < static_cast<s64>(pairs))
+	if (!s_ahead)
+		StartAhead(pc);
+	while (s_ahead && !vu0OweSync(cycle, reg, ee_writes))
 	{
-		if (!LookPastPair(a))
-			return true;
+		if (cycle - g_vu0Ahead.from < g_vu0Ahead.pairs || !NextSegment())
+			return false;
 	}
-	return a.regs.Clashes(reg, ee_writes);
+	return s_ahead != nullptr;
 }
 
-void vu0SyncForTransfer(u64 reg, bool ee_writes)
+static void SyncForTransfer(u64 reg, bool ee_writes)
 {
 	const s64 run = static_cast<s64>(cpuRegs.cycle - VU0.cycle);
 	if (run < 0)
@@ -215,32 +261,29 @@ void vu0SyncForTransfer(u64 reg, bool ee_writes)
 		vu0SyncThin();
 		return;
 	}
-
-	if (!g_vu0SyncOwed || !s_ahead_valid)
-		s_ahead_valid = StartLookahead(s_ahead, VU0.VI[REG_TPC].UL);
-	while (s_ahead_valid && s_ahead.pairs < run)
-		s_ahead_valid = LookPastPair(s_ahead);
-	if (s_ahead_valid && !s_ahead.regs.Clashes(reg, ee_writes))
-	{
-		g_vu0SyncOwed = true;
-		s_owed_until = cpuRegs.cycle;
+	if (OweSync(VU0.VI[REG_TPC].UL, cpuRegs.cycle, reg, ee_writes))
 		return;
-	}
 
-	g_vu0SyncOwed = false;
-	s_ahead_valid = false;
+	g_vu0Ahead.owed = false;
 	CpuIntVU0.ExecuteForTransfer(static_cast<u32>(run), reg, ee_writes);
-	if (!g_vu0SyncOwed && (VU0.flags & VUFLAG_MFLAGSET) && (VU0.VI[REG_VPU_STAT].UL & 1) &&
+	if (!g_vu0Ahead.owed && (VU0.flags & VUFLAG_MFLAGSET) && (VU0.VI[REG_VPU_STAT].UL & 1) &&
 		static_cast<s64>(cpuRegs.cycle - VU0.cycle) > 0)
 	{
 		vu0SyncThin();
 	}
+	if (!s_ahead)
+		StartAhead(VU0.VI[REG_TPC].UL);
+}
+
+void vu0SyncForTransfer(u32 reg, bool ee_writes)
+{
+	SyncForTransfer(1ull << reg, ee_writes);
 }
 
 void vu0PayOwedSync()
 {
-	g_vu0SyncOwed = false;
-	CpuVU0->Execute(static_cast<u32>(s_owed_until - VU0.cycle));
+	g_vu0Ahead.owed = false;
+	CpuVU0->Execute(static_cast<u32>(g_vu0Ahead.owed_until - VU0.cycle));
 }
 
 static void _vu0ExecUpper(VURegs* VU, u32* ptr)
@@ -478,19 +521,20 @@ void InterpVU0::Reset()
 	VU0.ialucount = 0;
 	VuCachedInterp::Reset(0);
 	std::memset(s_retry_refused, 0, sizeof(s_retry_refused));
-	std::memset(s_pairs, 0, sizeof(s_pairs));
-	g_vu0SyncOwed = false;
+	ForgetSegments();
+	g_vu0Ahead.owed = false;
 }
 
 void InterpVU0::Clear(u32 addr, u32 size)
 {
 	VuCachedInterp::Clear(0, addr, size);
 	std::memset(s_retry_refused, 0, sizeof(s_retry_refused));
-	std::memset(s_pairs, 0, sizeof(s_pairs));
+	ForgetSegments();
 }
 void InterpVU0::SetStartPC(u32 startPC)
 {
 	VU0.start_pc = startPC;
+	VuCachedInterp::ForgetVu0Run();
 }
 
 void InterpVU0::Step()
@@ -507,8 +551,13 @@ void InterpVU0::Execute(u32 cycles)
 void InterpVU0::ExecuteForTransfer(u32 cycles, u64 reg, bool ee_writes)
 {
 	// The VU rounds toward zero. The round modes in the game database are for the recompilers.
-	const FPControlRegisterBackup fpcr_backup(FPControlRegister(EmuConfig.Cpu.VU0FPCR).SetRoundMode(FPRoundMode::ChopZero));
+	const FPControlRegister fpcr = FPControlRegister(EmuConfig.Cpu.VU0FPCR).SetRoundMode(FPRoundMode::ChopZero);
+	// Each FPCR change stalls the core, and the EE's mode is most often the same.
+	std::optional<FPControlRegisterBackup> fpcr_backup;
+	if (FPControlRegister::GetCurrent() != fpcr)
+		fpcr_backup.emplace(fpcr);
 
+	ForgetAhead();
 	VU0.VI[REG_TPC].UL <<= 3;
 	VU0.flags &= ~VUFLAG_MFLAGSET;
 
@@ -545,12 +594,11 @@ void InterpVU0::ExecuteForTransfer(u32 cycles, u64 reg, bool ee_writes)
 			break;
 		// A short tail the tape left can wait for the next slice.
 		if (reg && startcycles + cycles - VU0.cycle < 8 &&
-			!TouchedWithin(VU0.VI[REG_TPC].UL >> 3, startcycles + cycles - VU0.cycle, reg, ee_writes))
+			OweSync(VU0.VI[REG_TPC].UL >> 3, startcycles + cycles, reg, ee_writes))
 		{
-			g_vu0SyncOwed = true;
-			s_owed_until = startcycles + cycles;
 			break;
 		}
+		ForgetAhead();
 
 #ifdef PCSX2_RECOMPILER_TESTS
 		// REG_TPC was shifted to byte-PC at function entry; already a byte addr.
