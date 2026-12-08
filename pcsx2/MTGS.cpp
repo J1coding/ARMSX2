@@ -293,6 +293,10 @@ void MTGS::PostVsyncStart(bool registers_written)
 /// GS thread only: the last packet it served answered a GS-to-EE read, so it may spin for the next one.
 static bool s_read_fifo_served = false;
 
+/// GS thread only: the GS-to-EE reads served since the last vsync, and whether to nap for a VU1 program (see MTVUGSPacket).
+static u32 s_frame_fifo_reads = 0;
+static bool s_nap_for_vu1 = false;
+
 namespace
 {
 	/// Whether spinning for the other side of a GS-to-EE read is paying, learnt from what it has
@@ -559,8 +563,19 @@ void MTGS::MainLoop()
 					if (!vu1Thread.semaXGkick.TryWait())
 					{
 						mtvu_lock.unlock();
-						// Wait for MTVU to complete vu1 program
-						vu1Thread.semaXGkick.WaitWithSpin();
+						// Wait for MTVU to complete vu1 program. An interpreted VU1 is slower than this thread, which
+						// would spin for most of the frame on a core the EE or VU1 thread could use: nap and look
+						// again. Blocking instead would cost the VU1 thread a wake-up per program.
+						if (s_nap_for_vu1)
+						{
+							do
+								Threading::SleepUntil(GetCPUTicks() + GetTickFrequency() / 4000); // 250 us
+							while (!vu1Thread.semaXGkick.TryWait());
+						}
+						else
+						{
+							vu1Thread.semaXGkick.WaitWithSpin();
+						}
 						mtvu_lock.lock();
 					}
 					Gif_Path& path = gifUnit.gifPath[GIF_PATH_1];
@@ -597,6 +612,10 @@ void MTGS::MainLoop()
 
 							// CSR & 0x2000; is the pageflip id.
 							GSvsync((((u32&)RingBuffer.Regs[0x1000]) & 0x2000) ? 0 : 1, remainder[4] != 0);
+
+							// The EE waits out a nap that a read runs into.
+							s_nap_for_vu1 = !REC_VU1 && s_frame_fifo_reads <= 4;
+							s_frame_fifo_reads = 0;
 
 							s_QueuedFrameCount.fetch_sub(1);
 							if (s_VsyncSignalListener.exchange(false))
@@ -641,6 +660,7 @@ void MTGS::MainLoop()
 							MTGS_LOG("(MTGS Packet Read) ringtype=Fifo2, size=%d", tag.data[0]);
 							GSInitAndReadFIFO((u8*)tag.pointer, tag.data[0]);
 							s_read_fifo_served = true;
+							s_frame_fifo_reads++;
 							break;
 
 						case Command::AsyncReadFIFO:
