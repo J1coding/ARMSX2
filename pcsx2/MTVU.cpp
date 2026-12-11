@@ -5,6 +5,7 @@
 #include "EECycleRateSampler.h"
 #include "Gif_Unit.h"
 #include "MTVU.h"
+#include "PerformanceMetrics.h"
 #include "Placement/ThreadObserver.h"
 #include "Placement/WaitPolicy.h"
 #include "VMManager.h"
@@ -261,6 +262,7 @@ __ri void VU_Thread::WaitOnSize(s32 size, bool before_wrap)
 	// Hit on every VIF1 push, and almost always answered by one of the two breaks below,
 	// so the clock is not read until the first yield actually happens.
 	u64 wait_begin = 0;
+	u64 ring_begin = 0;
 	std::optional<Threading::SpinTimer> spin;
 	bool fresh = false;
 
@@ -292,6 +294,8 @@ __ri void VU_Thread::WaitOnSize(s32 size, bool before_wrap)
 			continue;
 		}
 		{          // Let MTVU run to free up buffer space
+			if (ring_begin == 0)
+				ring_begin = GetCPUTicks();
 			if (wait_begin == 0)
 				wait_begin = EECycleRateSampler::BeginWait();
 			if (!spin)
@@ -306,6 +310,8 @@ __ri void VU_Thread::WaitOnSize(s32 size, bool before_wrap)
 		}
 	}
 
+	if (ring_begin != 0)
+		PerformanceMetrics::g_ee_wait_ring_ticks.fetch_add(GetCPUTicks() - ring_begin, std::memory_order_relaxed);
 	if (wait_begin != 0)
 		EECycleRateSampler::EndVU1Wait(wait_begin);
 	if (spin)
@@ -520,7 +526,9 @@ void VU_Thread::WaitVU()
 	// everything written.
 	FlushKick();
 	const u64 wait_begin = EECycleRateSampler::BeginWait();
+	const u64 begin = GetCPUTicks();
 	semaEvent.WaitForEmpty();
+	PerformanceMetrics::g_ee_wait_vu_ticks.fetch_add(GetCPUTicks() - begin, std::memory_order_relaxed);
 	EECycleRateSampler::EndVU1Wait(wait_begin);
 }
 

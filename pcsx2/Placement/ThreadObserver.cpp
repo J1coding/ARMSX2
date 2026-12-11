@@ -30,6 +30,10 @@
 #include <thread>
 #include <vector>
 
+#if defined(__APPLE__)
+#include <pthread.h>
+#endif
+
 #if defined(__linux__)
 #include <time.h>
 #endif
@@ -738,6 +742,12 @@ namespace ThreadObserver
 			s_threads[i].spin = Threading::GetSpinCounterOfCallingThread();
 			s_threads[i].group_spin = Threading::GetGroupSpinCountersOfCallingThread();
 		}
+#if defined(__APPLE__)
+		qos_class_t qos = QOS_CLASS_UNSPECIFIED;
+		int relative = 0;
+		pthread_get_qos_class_np(pthread_self(), &qos, &relative);
+		Console.WriteLn("PerfLog thread: %s qos 0x%x", RoleName(role), static_cast<unsigned>(qos));
+#endif
 		// The thread inherited its creator's mask: it gets its own now, or before a plan the whole cpuset.
 		const u64 forced = s_forced[i].load(std::memory_order_relaxed);
 		Placement::SetAffinity(tid, forced != 0 ? forced : AppMask(role));

@@ -7,6 +7,7 @@
 #include "MTGS.h"
 #include "MTVU.h"
 #include "Host.h"
+#include "PerformanceMetrics.h"
 #include "IconsFontAwesome.h"
 #include "Placement/ThreadObserver.h"
 #include "Placement/WaitPolicy.h"
@@ -581,8 +582,12 @@ void MTGS::MainLoop()
 						if (s_nap_for_vu1)
 						{
 							do
-								Threading::SleepUntil(GetCPUTicks() + GetTickFrequency() / 4000); // 250 us
-							while (!vu1Thread.semaXGkick.TryWait());
+							{
+								const u64 nap_begin = GetCPUTicks();
+								Threading::SleepUntil(nap_begin + GetTickFrequency() / 4000); // 250 us
+								PerformanceMetrics::g_gs_naps.fetch_add(1, std::memory_order_relaxed);
+								PerformanceMetrics::g_gs_nap_ticks.fetch_add(GetCPUTicks() - nap_begin, std::memory_order_relaxed);
+							} while (!vu1Thread.semaXGkick.TryWait());
 						}
 						else if (Placement::WaitSpins(Placement::WaitGroup::GSForWork))
 						{
@@ -764,8 +769,10 @@ void MTGS::WaitGS(bool syncRegs)
 
 	// Sleeps until the ring drains, so it is timed.
 	const u64 wait_begin = EECycleRateSampler::BeginWait();
+	const u64 begin = GetCPUTicks();
 	if (!s_sem_event.WaitForEmpty())
 		pxFailRel("MTGS Thread Died");
+	PerformanceMetrics::g_ee_wait_gs_ticks.fetch_add(GetCPUTicks() - begin, std::memory_order_relaxed);
 	EECycleRateSampler::EndGSWait(wait_begin);
 
 	if (syncRegs)

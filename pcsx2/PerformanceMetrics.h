@@ -4,12 +4,16 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <vector>
 #include "common/Threading.h"
 
 namespace PerformanceMetrics
 {
+	/// Tester build: EE waits and GS thread naps in GetCPUTicks() units, logged and cleared by the 1 Hz line.
+	extern std::atomic<u64> g_ee_wait_vu_ticks, g_ee_wait_ring_ticks, g_ee_wait_gs_ticks, g_gs_naps, g_gs_nap_ticks;
+
 	enum class InternalFPSMethod
 	{
 		None,
