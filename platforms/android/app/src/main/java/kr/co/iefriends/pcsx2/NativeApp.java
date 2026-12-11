@@ -433,6 +433,12 @@ public class NativeApp {
 	 *  call off the UI thread. */
 	public static native String getAchievementsHashForPath(String imagePath);
 
+	/** The achievement sets RetroAchievements loads for the signed-in player with the disc of this
+	 *  hash ({@link #getAchievementsHashForPath}), each with the game id its achievements are listed
+	 *  under on the site: {"sets":[{"id","gameId","type","title"}]}, type 0 the game's own set, 1 a
+	 *  bonus set. Empty when signed out or on a failure. Waits on the network: off the UI thread. */
+	public static native String getAchievementSetsForHash(String hash);
+
 	/** Live RetroAchievements rich-presence string. Recomputed every
 	 *  second on the native side from the game's RAM. Empty when no game,
 	 *  no client, or RP not supported by the loaded set. */
@@ -1132,16 +1138,7 @@ public class NativeApp {
 	 *  installed. Pushed with the per-game driver pick before each boot. The core's malisx2 notice
 	 *  says "installed but not selected" instead of "get it" when this is not empty. */
 	public static native void setMaliSX2InstalledPack(String name);
-	/** Affinity Control Mode: 0 off (scheduler decides), 1-6 EE/VU/GS priority orders,
-	 *  7 Performance Cores. Read when the VM boots — set it before runVMThread. */
-	public static native void setAffinityMode(int mode);
 
-	/**
-	 * Whether the IOP thread setting should start on for this device (IopThread::DefaultOnForHost in the core): the
-	 * performance tier is two or three cores and the core would run the thread. mtvu is the MTVU setting, which counts
-	 * one more thread. Callable before the VM exists.
-	 */
-	public static native boolean iopThreadDefaultOn(boolean mtvu);
 	public static native void renderPreloading(int value);
 
 	/** Flip texture dumping on/off live (PCSX2's ToggleTextureDumping hotkey).
@@ -1214,6 +1211,10 @@ public class NativeApp {
 	 *  lsfgAvailability() re-reads it. The import always writes to the same path, so nothing
 	 *  else can notice. */
 	public static native void lsfgDllChanged();
+
+	/** The user switched frame generation back on: forget that it made this GPU fail, so the
+	 *  next device tries it again. Safe to call with no game running. */
+	public static native void lsfgRetry();
 
 	public static native void flushShaderCache();
 

@@ -68,6 +68,7 @@ namespace
 #include "common/Error.h"
 #include "common/FileSystem.h"
 #include "common/HostSys.h"
+#include "common/SpinTime.h"
 #include "common/ModuleMap.h"
 #include "common/Path.h"
 #include "common/ScopedGuard.h"
@@ -2406,10 +2407,16 @@ void GSDeviceVK::ExecuteCommandBuffer(WaitType wait_for_completion)
 		// Calibrate while we wait
 		if (m_wants_new_timestamp_calibration)
 			CalibrateSpinTimestamp();
-		if (wait_for_completion == WaitType::Spin)
+		if (wait_for_completion == WaitType::Spin &&
+			vkGetFenceStatus(m_device, m_frame_resources[current_frame].fence) == VK_NOT_READY)
 		{
-			while (vkGetFenceStatus(m_device, m_frame_resources[current_frame].fence) == VK_NOT_READY)
+			Threading::SpinTimer spin;
+			do
+			{
 				ShortSpin();
+				spin.Check();
+			} while (vkGetFenceStatus(m_device, m_frame_resources[current_frame].fence) == VK_NOT_READY);
+			Threading::AddSpinTime(spin.End());
 		}
 		WaitForCommandBufferCompletion(current_frame);
 	}
@@ -3616,7 +3623,7 @@ void GSDeviceVK::UpdateFrameGeneration()
 bool GSDeviceVK::RebuildSwapChainForFrameGeneration()
 {
 	// The swap chain asks for frame generation's extra images, and SelectPresentMode forces FIFO,
-	// only when GSConfig.LsfgEnabled is on as the chain is built. Turned on later (the pause menu, a
+	// only when GSLsfg::SwapChainWanted() as the chain is built. Turned on later (the pause menu, a
 	// per-game setting) the chain is MAILBOX when vsync is off, where the real frame replaces each
 	// generated one, and may have no image to spare, where no generation runs. Either way it reports
 	// "active" and displays only real frames.
@@ -4161,6 +4168,7 @@ bool GSDeviceVK::CreateDeviceAndSwapChain()
 	// Attempt to create the device.
 	if (!CreateDevice(surface, enable_validation_layer))
 		return false;
+	NoteFrameGenerationCapability();
 
 	// And critical resources.
 	if (!CreateAllocator() || !CreateGlobalDescriptorPool() || !CreateCommandBuffers())
@@ -4223,6 +4231,37 @@ bool GSDeviceVK::CheckFeatures()
 	return CheckFormatSupport();
 }
 
+// Tell frame generation whether this GPU and driver may run it: Adreno 7xx or newer, a 6xx on
+// Turnip, or a Mali on malisx2. Done here rather than asked for on demand so the settings
+// screen can still say WHY the row is unavailable after the game stops and the device is gone.
+// Either way Initialize() still checks the features the shaders need, which is what turns
+// away a malisx2 arch without nullDescriptor. Called as soon as the device exists, before the
+// first swap chain, which asks GSLsfg whether to build for frame generation.
+void GSDeviceVK::NoteFrameGenerationCapability()
+{
+#if defined(__ANDROID__)
+	const GpuProfileSelection& mobile_profile = m_gpu_profile;
+	bool gpu_supported = IsDeviceMaliSX2();
+	switch (mobile_profile.gpu.architecture)
+	{
+		// Adreno 6xx only under Turnip, which is where frame generation already runs on these
+		// GPUs (Winlator, GameHub). Nothing shows the Qualcomm driver on 6xx doing it (#626).
+		case MobileGpuArchitecture::Adreno6xx:
+			gpu_supported = mobile_profile.driver.driver == MobileGpuDriver::MesaTurnip;
+			break;
+		case MobileGpuArchitecture::Adreno7xx:
+		case MobileGpuArchitecture::Adreno8xx:
+		// Adreno X (X1-85 and up) postdates 7xx and carries the same feature set.
+		case MobileGpuArchitecture::AdrenoX:
+			gpu_supported = true;
+			break;
+		default: break;
+	}
+	GSLsfg::NoteRendererCapability(true, gpu_supported,
+		fmt::format("{} {}", m_device_properties.deviceName, m_device_driver_properties.driverInfo));
+#endif
+}
+
 void GSDeviceVK::PublishGPUProfile()
 {
 	// The runtime profile does not raise blending accuracy on Mali: without dualSrcBlend, GSRendererHW
@@ -4249,30 +4288,6 @@ void GSDeviceVK::PublishGPUProfile()
 	SetMobileGPUIdentity(mobile_profile.gpu);
 	SetMobileGSTuning(mobile_profile.gs_tuning);
 
-	// Tell frame generation whether this GPU and driver may run it: Adreno 7xx or newer, a 6xx on
-	// Turnip, or a Mali on malisx2. Done here rather than asked for on demand so the settings
-	// screen can still say WHY the row is unavailable after the game stops and the device is gone.
-	// Either way Initialize() still checks the features the shaders need, which is what turns
-	// away a malisx2 arch without nullDescriptor.
-	{
-		bool gpu_supported = IsDeviceMaliSX2();
-		switch (mobile_profile.gpu.architecture)
-		{
-			// Adreno 6xx only under Turnip, which is where frame generation already runs on these
-			// GPUs (Winlator, GameHub). Nothing shows the Qualcomm driver on 6xx doing it (#626).
-			case MobileGpuArchitecture::Adreno6xx:
-				gpu_supported = mobile_profile.driver.driver == MobileGpuDriver::MesaTurnip;
-				break;
-			case MobileGpuArchitecture::Adreno7xx:
-			case MobileGpuArchitecture::Adreno8xx:
-			// Adreno X (X1-85 and up) postdates 7xx and carries the same feature set.
-			case MobileGpuArchitecture::AdrenoX:
-				gpu_supported = true;
-				break;
-			default: break;
-		}
-		GSLsfg::NoteRendererCapability(true, gpu_supported);
-	}
 #endif
 	Console.WriteLn("VK: GPU profile override='%s' resolved='%s' driver='%s' version=%u.%u.%u "
 					"raw=%08x rules=%u bugs=%016llx workarounds=%016llx.",
@@ -8652,10 +8667,11 @@ bool GSDeviceVK::BindDrawPipeline(const PipelineSelector& p)
 // Whether the next TFX draw can join the driver's run, from its pipeline selector: no vertex expansion (those
 // draws take push constants), no storage-image slots, and the sampled slots the fragment shader declares
 // (tfx.glsl: Texture and Palette under NEEDS_TEX, RtSampler and DepthSampler under the feedback conditions,
-// PrimMinTexture under PS_DATE).
+// PrimMinTexture under PS_DATE). The driver writes each slot as the texture set layout declares it, so on Mali
+// the feedback reads go to the run as input attachments.
 bool GSDeviceVK::RunGroupFits(const PipelineSelector& p, u32& mask) const
 {
-	if (!m_cmd_draw_run || !m_use_push_descriptors || UseInputAttachmentDescriptors() ||
+	if (!m_cmd_draw_run || !m_use_push_descriptors ||
 		p.vs.expand != GSHWDrawConfig::VSExpand::None || p.ps.HasColorROV() || p.ps.HasDepthROV())
 		return false;
 	// A draw that declares its feedback loop after its pipeline bind (DeclareDrawFeedbackLoop) records that call

@@ -76,27 +76,30 @@ struct LicenseView: View {
 #if ARMSX2_APP_STORE
         let licenses = licenses + appStoreLicenses
 #endif
-        List(licenses) { entry in
-            VStack(alignment: .leading, spacing: 4) {
-                Text(entry.name)
-                    .font(.headline)
-                Text(entry.license)
-                    .font(.subheadline)
-                    .foregroundStyle(accentColour)
-                Text(entry.copyright)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+        SettingsForm(order: licenses.map(Self.targetID)) {
+            SettingsGroup {
+                ForEach(licenses) { entry in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(entry.name)
+                            .font(.headline)
+                        Text(entry.license)
+                            .font(.subheadline)
+                            .foregroundStyle(accentColour)
+                        Text(entry.copyright)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, 2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .controllerAccessibilityActionTarget(
+                        label: entry.name,
+                        activationFeedback: .boundary
+                    ) {}
+                    .settingsRow(Self.targetID(entry))
+                }
             }
-            .padding(.vertical, 2)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-            .controllerAccessibilityActionTarget(
-                id: Self.targetID(entry),
-                label: entry.name,
-                activationFeedback: .boundary
-            ) {}
         }
-        .controllerAccessibilityTargetOrder(licenses.map(Self.targetID))
         .navigationTitle("Licenses")
         .navigationBarTitleDisplayMode(.inline)
 #if ARMSX2_APP_STORE

@@ -560,6 +560,8 @@ open class MainActivityRuntime : ComponentActivity() {
 
         private val vmLifecycleLock = Any()
         @Volatile private var vmStopInProgress = false
+        /** Stop tasks queued on vmStopControl and not finished yet. Guarded by vmLifecycleLock. */
+        private var vmStopTasks = 0
         @Volatile private var vmRestartAfterStop = false
         @Volatile private var vmRunLoopActive = false
 
@@ -846,29 +848,9 @@ open class MainActivityRuntime : ComponentActivity() {
                     // which the app cannot do any other way — HOME never reaches us (#425).
                     instance?.let { com.armsx2.ui.ScreenPinning.start(it) }
                     applyRendererPrefs()
-                    // Both of these are consumed by native when the VM boots, so they must be
-                    // pushed BEFORE runVMThread (which blocks until the VM exits). One resolve,
-                    // per-game ∘ global.
+                    // The game's settings, per-game ∘ global.
                     val bootCfg = com.armsx2.config.ConfigStore
                         .resolveForGame(currentGame.value?.settingsKey)
-                    // Read by VMManager::SetEmuThreadAffinities during boot.
-                    //
-                    // Sustained Performance WINS over Performance Cores. The two settings pull in
-                    // opposite directions: sustained mode asks the platform to hold a cooler,
-                    // steady clock, while confining the emu threads to the big cluster keeps them
-                    // on the hottest cores and stops the scheduler shedding work onto the little
-                    // ones as temperature climbs. Reported on an S22+ (8 Gen 1, four big cores and
-                    // four A510s it could no longer reach): sustained mode stopped doing anything
-                    // and the device ran hot. Someone who opted into thermal headroom did not ask
-                    // for that, so their choice is the one we keep.
-                    //
-                    // Only the tier-confining mode is overridden. Modes 1-6 are explicit per-core
-                    // placements the user went looking for, so they are left alone.
-                    val sustained = prefs.getBoolean("ui.sustainedPerf", false)
-                    val affinity = if (sustained && bootCfg.output.affinityMode == 7) 0 else bootCfg.output.affinityMode
-                    if (affinity != bootCfg.output.affinityMode)
-                        println("@@ANDROID_AFFINITY@@ sustained performance on -> affinity forced to Disabled")
-                    runCatching { NativeApp.setAffinityMode(affinity) }
                     // The hold itself waits for the VM to come up. BIOS boots skip it, and so do
                     // arcade games, where Triangle+Cross are two of the cabinet's buttons.
                     val arcadeLaunch = com.armsx2.arcade.Arcade.isArcadeLaunch(m_szGamefile, currentGame.value)
@@ -1578,22 +1560,36 @@ open class MainActivityRuntime : ComponentActivity() {
             slowDownToggleActive = false
             gyroActive.value = true
             val nativeActive = runCatching { NativeApp.hasActiveVM() }.getOrDefault(false)
+            var repeat = false
             val shouldStop = synchronized(vmLifecycleLock) {
                 if (restartAfterStop)
                     vmRestartAfterStop = true
                 else
                     vmRestartAfterStop = false
 
-                if (vmStopInProgress) {
-                    nativeActive
+                val go = if (vmStopInProgress) {
+                    // A stop is under way already, and this request only says whether it restarts.
+                    // While that stop's own work runs (the autosave, the shutdown) it is left to
+                    // finish: queued behind it, a second press of Save State & Exit ran a whole stop
+                    // again, autosave included, kept from writing only by the autosave's own check
+                    // for a VM. Only a stop whose work is over with the VM still up is tried again.
+                    repeat = true
+                    vmStopTasks == 0 && nativeActive
                 } else if (eState.value == EmuState.STOPPED && !vmRunLoopActive && !nativeActive) {
                     false
                 } else {
                     vmStopInProgress = true
                     true
                 }
+                if (go) vmStopTasks++
+                go
             }
             if (!shouldStop) {
+                if (repeat) {
+                    // The stop under way returns to the library (or restarts) when it is done.
+                    println("@@ANDROID_STOP_JAVA@@ repeat dropped: a stop is under way")
+                    return
+                }
                 // Nothing left to stop (the VM self-terminated). Still reconcile the library
                 // state — this early return also used to leak a stale per-game rotation.
                 if (!vmRestartAfterStop) failPendingFileLoadOnBoot()
@@ -1606,40 +1602,49 @@ open class MainActivityRuntime : ComponentActivity() {
             // Auto-save-on-exit: any normal close (not a reset/restart) writes the
             // autosave state when the user has the toggle on, so the next boot can
             // auto-load it. An explicit Save-and-Exit still forces it via saveAutosave.
-            val doAutosave = saveAutosave ||
+            // A stop tried again never saves: its first try did, from the game as it was.
+            val doAutosave = !repeat && (saveAutosave ||
                 (!restartAfterStop &&
-                    runCatching { prefs.getBoolean("autoSaveOnExit", false) }.getOrDefault(false))
+                    runCatching { prefs.getBoolean("autoSaveOnExit", false) }.getOrDefault(false)))
             vmStopControl.execute {
-                println("@@ANDROID_STOP_JAVA@@ begin saveAutosave=$doAutosave forced=$saveAutosave restart=$restartAfterStop")
-                if (doAutosave)
-                    NativeApp.saveAutosaveState(autosaveKeep())
-                NativeApp.shutdown()
-                println("@@ANDROID_STOP_JAVA@@ shutdown_return active=${NativeApp.hasActiveVM()} runLoop=$vmRunLoopActive state=${eState.value}")
-                if (!vmRunLoopActive && (eState.value == EmuState.STOPPED || !NativeApp.hasActiveVM())) {
-                    eState.value = EmuState.STOPPED
-                    val restartNow = synchronized(vmLifecycleLock) {
-                        vmStopInProgress = false
-                        if (vmRestartAfterStop) {
-                            vmRestartAfterStop = false
-                            true
-                        } else {
-                            false
-                        }
-                    }
-                    if (restartNow) {
-                        start()
+                try {
+                    stopOnStopThread(doAutosave, saveAutosave, restartAfterStop)
+                } finally {
+                    synchronized(vmLifecycleLock) { vmStopTasks-- }
+                }
+            }
+        }
+
+        private fun stopOnStopThread(doAutosave: Boolean, saveAutosave: Boolean, restartAfterStop: Boolean) {
+            println("@@ANDROID_STOP_JAVA@@ begin saveAutosave=$doAutosave forced=$saveAutosave restart=$restartAfterStop")
+            if (doAutosave)
+                NativeApp.saveAutosaveState(autosaveKeep())
+            NativeApp.shutdown()
+            println("@@ANDROID_STOP_JAVA@@ shutdown_return active=${NativeApp.hasActiveVM()} runLoop=$vmRunLoopActive state=${eState.value}")
+            if (!vmRunLoopActive && (eState.value == EmuState.STOPPED || !NativeApp.hasActiveVM())) {
+                eState.value = EmuState.STOPPED
+                val restartNow = synchronized(vmLifecycleLock) {
+                    vmStopInProgress = false
+                    if (vmRestartAfterStop) {
+                        vmRestartAfterStop = false
+                        true
                     } else {
-                        failPendingFileLoadOnBoot()
-                        synchronized(vmLifecycleLock) {
-                            WindowImpl.toolbarVisible.value = true
-                            WindowImpl.showLibrary.value = false
-                            WindowImpl.overlayVisible.value = false
-                        }
-                        // Clear the current-game pointer (so Settings reverts to Global scope) and
-                        // hand rotation back to the launcher. Shared with the other terminal paths.
-                        onReturnedToLibrary()
-                        finishToLauncherIfRequested()
+                        false
                     }
+                }
+                if (restartNow) {
+                    start()
+                } else {
+                    failPendingFileLoadOnBoot()
+                    synchronized(vmLifecycleLock) {
+                        WindowImpl.toolbarVisible.value = true
+                        WindowImpl.showLibrary.value = false
+                        WindowImpl.overlayVisible.value = false
+                    }
+                    // Clear the current-game pointer (so Settings reverts to Global scope) and
+                    // hand rotation back to the launcher. Shared with the other terminal paths.
+                    onReturnedToLibrary()
+                    finishToLauncherIfRequested()
                 }
             }
         }
@@ -1736,10 +1741,11 @@ open class MainActivityRuntime : ComponentActivity() {
             val libDir = context.applicationInfo.nativeLibraryDir
             val egl = File(libDir, "libEGL_angle.so")
             val gles = File(libDir, "libGLESv2_angle.so")
-            // gsBackThread rides on every line: GV7's back thread is the OTHER ANGLE suspect
+            // The GS split choice rides on every line: the back thread is the OTHER ANGLE suspect
             // (ANGLE binds an EGL context to a single thread far more strictly than the native
-            // GLES drivers do), so the log has to say whether it was engaged.
-            val ctx = "renderer=${settings.output.renderer} useAngle=${settings.display.useAngleOpenGL} gsBackThread=${settings.display.gsBackThreadMode}"
+            // GLES drivers do). This is the player's choice (0 Auto, 1 On, 2 Off); under Auto the
+            // core decides later.
+            val ctx = "renderer=${settings.output.renderer} useAngle=${settings.display.useAngleOpenGL} gsSplitChoice=${settings.display.gsSplitChoice}"
             try {
                 if (eligible && egl.exists() && gles.exists()) {
                     android.system.Os.setenv("ARMSX2_ANGLE_EGL_LIBRARY", egl.absolutePath, true)
@@ -2492,9 +2498,8 @@ open class MainActivityRuntime : ComponentActivity() {
         runCatching { com.armsx2.config.ConfigStore.seedFreshInstallDefaults(applicationContext) }
         // One-time: existing capable devices also get the Low Latency default (matches fresh installs).
         runCatching { com.armsx2.config.ConfigStore.migrateLowLatencyOff(applicationContext) }
-        runCatching { com.armsx2.config.ConfigStore.migrateAffinityPerfCores(applicationContext) }
         runCatching { com.armsx2.config.ConfigStore.migrateIopThreadLag() }
-        runCatching { com.armsx2.config.ConfigStore.migrateIopThreadNarrowTier() }
+        runCatching { com.armsx2.config.ConfigStore.migrateGameThreadChoices() }
         runCatching { com.armsx2.config.ConfigStore.migrateAchievementsToSettings() }
         // Steer the renderer's Auto resolution. Vulkan HW on Adreno (tile-memory framebuffer-fetch
         // fast path), on any device whose GL driver cannot read the render target in-tile (OpenGL then
@@ -6299,6 +6304,11 @@ open class MainActivityRuntime : ComponentActivity() {
         val raw = triggerTravel(event, left)
         if (raw < 0f) return
         if (raw > TRIGGER_DEAD) triggerAxisKeys.axisMoved(event.deviceId, left)
+        // An axis that has never moved isn't this trigger's signal either: the pad sends L2/R2 as
+        // keys (an AYN pad in digital trigger mode declares the axes and leaves them at rest).
+        // Its resting zero, written below on every motion event, released a held trigger
+        // whenever a stick moved. The key path drives it until the axis moves.
+        if (!triggerAxisKeys.axisDrives(event.deviceId, left)) return
         val code = triggerKeyCode(left)
         val held = triggerHotkeyHeld[port]
         // Hysteresis: a held trigger stays held until it falls well below the press threshold.

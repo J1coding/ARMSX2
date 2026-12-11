@@ -192,14 +192,7 @@ final class SettingsStore {
     // ── Advanced Speedhacks ──
     var eeCycleRate: Int = 0 { didSet { commit(Self._eeCycleRateConfig, eeCycleRate) } }
     var vu1Instant: Bool = true { didSet { commit(Self._vu1InstantConfig, vu1Instant) } }
-    var mtvu: Bool {
-        didSet {
-            guard !suppressINIWrites else { return }
-            ARMSX2Bridge.setINIBool("ARMSX2iOS/Speedhacks", key: "ManualMTVU", value: true)
-            ARMSX2Bridge.setINIInt("ARMSX2iOS/Speedhacks", key: "ManualMTVUVersion", value: 3)
-            ARMSX2Bridge.setINIBool("EmuCore/Speedhacks", key: "vuThread", value: mtvu)
-        }
-    }
+    var vu1ThreadChoice: Int = 0 { didSet { commit(Self._vu1ThreadChoiceConfig, vu1ThreadChoice) } }
     var waitLoop: Bool = true { didSet { commit(Self._waitLoopConfig, waitLoop) } }
     var intcStat: Bool = true { didSet { commit(Self._intcStatConfig, intcStat) } }
     var eeCycleSkip: Int = 0 { didSet { commit(Self._eeCycleSkipConfig, eeCycleSkip) } }
@@ -231,7 +224,7 @@ final class SettingsStore {
         if vsyncQueueSize != oldValue { markFramePacingCustom() }
     }}
     var textureFiltering: Int = 2 { didSet { commit(Self._textureFilteringConfig, textureFiltering) } }
-    var backThreadMode: Int = 0 { didSet { commit(Self._backThreadModeConfig, backThreadMode) } }
+    var gsSplitChoice: Int = 0 { didSet { commit(Self._gsSplitChoiceConfig, gsSplitChoice) } }
     var hardwareMipmapping: Bool = true { didSet { commit(Self._hardwareMipmappingConfig, hardwareMipmapping) } }
     var fxaa: Bool = false { didSet { commit(Self._fxaaConfig, fxaa) } }
     var casMode: Int = 0 { didSet { commit(Self._casModeConfig, casMode) } }
@@ -322,6 +315,7 @@ final class SettingsStore {
 
     // ── GS Hardware Fixes (EmuCore/GS) ──
     var hwAccurateAlphaTest: Bool = false { didSet { commit(Self._hwAccurateAlphaTestConfig, hwAccurateAlphaTest) } }
+    var hwAA1: Bool = false { didSet { commit(Self._hwAA1Config, hwAA1) } }
     var textureInsideRt: Int = 0 { didSet { commit(Self._textureInsideRtConfig, textureInsideRt) } }
     var limit24BitDepth: Int = 0 { didSet { commit(Self._limit24BitDepthConfig, limit24BitDepth) } }
     var nativeScaling: Int = 0 { didSet { commit(Self._nativeScalingConfig, nativeScaling) } }
@@ -334,6 +328,7 @@ final class SettingsStore {
     var hardwareDownloadMode: Int = 0 { didSet { commit(Self._hardwareDownloadModeConfig, hardwareDownloadMode) } }
     var tvShader: Int = 0 { didSet { commit(Self._tvShaderConfig, tvShader) } }
     var upscaler: Int = 0 { didSet { commit(Self._upscalerConfig, upscaler) } }
+    var metalFXQuality: Int = 1 { didSet { commit(Self._metalFXQualityConfig, metalFXQuality) } }
 
     /// What the running game really has, keyed by INI key. The INI is what the player
     /// asked for; between the two sit the two mask passes and the GameDB, and only the
@@ -558,7 +553,7 @@ final class SettingsStore {
         fastCDVD = Self._fastCDVDConfig.load()
         eeCycleRate = Self._eeCycleRateConfig.load()
         vu1Instant = Self._vu1InstantConfig.load()
-        mtvu = ARMSX2Bridge.getINIBool("EmuCore/Speedhacks", key: "vuThread", defaultValue: true)
+        vu1ThreadChoice = Self._vu1ThreadChoiceConfig.load()
         waitLoop = Self._waitLoopConfig.load()
         intcStat = Self._intcStatConfig.load()
         eeCycleSkip = Self._eeCycleSkipConfig.load()
@@ -584,7 +579,7 @@ final class SettingsStore {
         upscaleMultiplier = Self._upscaleMultiplierConfig.load()
         vsyncQueueSize = Self._vsyncQueueSizeConfig.load()
         textureFiltering = Self._textureFilteringConfig.load()
-        backThreadMode = Self._backThreadModeConfig.load()
+        gsSplitChoice = Self._gsSplitChoiceConfig.load()
         hardwareMipmapping = Self._hardwareMipmappingConfig.load()
         fxaa = Self._fxaaConfig.load()
         casMode = Self._casModeConfig.load()
@@ -619,6 +614,7 @@ final class SettingsStore {
         dumpDirectTextures = Self._dumpDirectTexturesConfig.load()
         dumpPaletteTextures = Self._dumpPaletteTexturesConfig.load()
         hwAccurateAlphaTest = Self._hwAccurateAlphaTestConfig.load()
+        hwAA1 = Self._hwAA1Config.load()
         textureInsideRt = Self._textureInsideRtConfig.load()
         limit24BitDepth = Self._limit24BitDepthConfig.load()
         nativeScaling = Self._nativeScalingConfig.load()
@@ -631,6 +627,7 @@ final class SettingsStore {
         hardwareDownloadMode = Self._hardwareDownloadModeConfig.load()
         tvShader = Self._tvShaderConfig.load()
         upscaler = Self._upscalerConfig.load()
+        metalFXQuality = Self._metalFXQualityConfig.load()
         gsBoolHacks = Self.loadGSBoolHacks()
         pcrtcOffsets = Self._pcrtcOffsetsConfig.load()
         pcrtcOverscan = Self._pcrtcOverscanConfig.load()

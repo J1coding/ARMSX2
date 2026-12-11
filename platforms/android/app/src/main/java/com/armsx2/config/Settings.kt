@@ -63,6 +63,10 @@ data class AchievementsSettings(
     val encoreMode: Boolean = false,
     val spectatorMode: Boolean = false,
     val unofficialTestMode: Boolean = false,
+    /** Achievements/BonusSets, off by default: a game loads with its base set only, as when the
+     *  player opts out of its bonus sets on the RetroAchievements site. On, the site's choice
+     *  stands. The core's Android default matches. */
+    val bonusSets: Boolean = false,
     val notificationsDuration: Int = 5,
     val leaderboardsDuration: Int = 10,
     /** The positions are the core's enum values: OsdOverlayPos (TopLeft = 1) for notifications,
@@ -114,18 +118,15 @@ data class CpuSettings(
      *  ladder but for the vu1 keys alone. Keep any bound in the pickers in
      *  sync with this list. */
     val vu1ClampMode: Int = -1,
-    /** EmuCore/Speedhacks/vuThread — Multi-Threaded VU1 (MTVU).
-     *  Kept on by default for the mac ARM64 backend, but persisted normally
-     *  so testers can A/B games which dislike MTVU. */
-    val mtvu: Boolean = true,
-    /** EmuCore/Speedhacks/iopThread — runs the IOP (the PS2's I/O processor: sound, disc, controllers
-     *  and memory cards) on its own thread beside the EE. This plain default is off; a new install and a Reset take
-     *  the device's (DeviceTier.iopThreadDefault: on where the performance tier is two or three cores), and an older
-     *  install is moved once (ConfigStore.migrateIopThreadNarrowTier). The game database turns it on for a few games
-     *  that need it (God of War, God of War II, Shadow of the Colossus). The core turns it off by itself on a device
-     *  with fewer than two performance cores or too few cores in total, for PS1 games, arcade games and while an IOP
-     *  breakpoint is set, so the switch can stay on everywhere. */
-    val iopThread: Boolean = false,
+    /** EmuCore/Speedhacks/VU1ThreadChoice — VU1 on its own thread (MTVU). One of [Settings.THREAD_AUTO],
+     *  [Settings.THREAD_ON], [Settings.THREAD_OFF]. Auto leaves it to the core's thread placement, which
+     *  decides per game by measuring; On and Off force it. A game database mtvu entry also forces it. */
+    val vu1ThreadChoice: Int = Settings.THREAD_AUTO,
+    /** EmuCore/Speedhacks/IOPThreadChoice — the IOP (the PS2's I/O processor: sound, disc, controllers
+     *  and memory cards) on its own thread beside the EE. Auto, On or Off, as for [vu1ThreadChoice]. The
+     *  core still keeps the thread off on a device without the cores for it, for PS1 and arcade games
+     *  and while an IOP breakpoint is set. */
+    val iopThreadChoice: Int = Settings.THREAD_AUTO,
     /** EmuCore/Speedhacks/iopThreadLag — how many EE cycles the EE may run ahead of the IOP thread before
      *  it waits for it. Advanced. The core clamps it to 4096..9830400 (two frames); keep the pickers inside that.
      *  The default is one frame, 4915200 cycles (IopThread::kDefaultSettingLag in IopThreadMode.h); the core pulls
@@ -448,10 +449,10 @@ data class DisplaySettings(
     val useAngleOpenGL: Boolean = false,
     /** EmuCore/GS/OverrideTextureBarriers — -1 Auto / 0 Off / 1 On. */
     val overrideTextureBarriers: Int = -1,
-    /** EmuCore/GS/GSBackThreadMode — GS Multi-threading (the GS front/back thread split).
-     * 0 off (single-threaded); any other value on. Written as 1; older builds wrote 3.
-     * Defaults to off (opt-in); a per-game override can turn it on. Restart-required. */
-    val gsBackThreadMode: Int = 0,
+    /** EmuCore/GS/GSSplitChoice — GS Multi-threading (the GS front/back thread split).
+     * [Settings.THREAD_AUTO], [Settings.THREAD_ON] or [Settings.THREAD_OFF], as for
+     * [CpuSettings.vu1ThreadChoice]. */
+    val gsSplitChoice: Int = Settings.THREAD_AUTO,
     /** EmuCore/GS/DisableVertexShaderExpand — force CPU vertex expansion. Renderer-init; restart to apply. */
     val disableVertexShaderExpand: Boolean = false,
     /** EmuCore/GS/UseBlitSwapChain — blit present model instead of flip. Renderer-init; restart to apply. */
@@ -643,19 +644,6 @@ data class OutputSettings(
      *  only does anything on games that implement the prompt. Per-game because the same combo is
      *  a normal input elsewhere, and titles that ignore the prompt gain nothing from holding it. */
     val autoProgressiveScan: Boolean = false,
-    /** Affinity Control Mode (default 7 = Performance Cores). 0 Disabled · 1 EE>VU>GS ·
-     *  2 EE>GS>VU · 3 VU>EE>GS · 4 VU>GS>EE · 5 GS>EE>VU · 6 GS>VU>EE · 7 Performance Cores.
-     *  Pushed to native via NativeApp.setAffinityMode before runVMThread and consumed by
-     *  VMManager::SetEmuThreadAffinities, so it applies on the next boot. Per-game because the
-     *  best placement is workload-dependent: GS-bound titles want the GS thread on the prime
-     *  core, VU-bound ones want VU left free to float there.
-     *
-     *  Modes 1-6 hand out INDIVIDUAL cores and remain experimental — pinning VU to a mid-tier
-     *  big core measured ~1.4x slower than letting it float to the prime. Mode 7 is a different
-     *  thing: it confines the emu threads to the big/prime TIER and leaves EAS free to place
-     *  them within it, and it self-disables (unpinned) on any device where that tier can't be
-     *  read or is too narrow to hold them. That safety is why it can be the default. */
-    val affinityMode: Int = 7,
     /** EmuCore/GS FramerateNTSC — the emulated PS2 vsync rate for NTSC games
      *  (PCSX2 default 59.94). Lowering it slows the game's target rate; raising it
      *  speeds it up. Mirrors NetherSX2's "Framerate For NTSC". */
@@ -830,6 +818,11 @@ data class GraphicsSettings(
      *  because it lets a user flip between two tweaked presets without losing either set.
      *  No EmuCore key mirrors this — see applyTo. */
     val shaderChainParams: Map<String, Map<String, Float>> = emptyMap(),
+    /** RetroArch overlay artwork (OverlayRepo): the image drawn over the game, empty for none,
+     *  and how strongly, in percent. Settings like the shader chain, so a game can have its own.
+     *  No EmuCore key mirrors these: the app draws the overlay, not the core. */
+    val overlayArt: String = "",
+    val overlayOpacity: Int = 100,
     /** EmuCore/GS/CASMode — GSCASMode: 0 Off / 1 Sharpen Only / 2 Sharpen + Resize. */
     val casMode: Int = 0,
     /** EmuCore/GS/CASSharpness — sharpening strength 0..100 (%). */
@@ -998,8 +991,8 @@ data class Settings(
             // ExactMode without SignOverflow back to defaults on load.
             put("EmuCore/CPU/Recompiler", "${vu}ExactMode", "bool", (mode >= 4).toString())
         }
-        put("EmuCore/Speedhacks", "vuThread", "bool", cpu.mtvu.toString())
-        put("EmuCore/Speedhacks", "iopThread", "bool", cpu.iopThread.toString())
+        put("EmuCore/Speedhacks", "VU1ThreadChoice", "int", threadChoice(cpu.vu1ThreadChoice).toString())
+        put("EmuCore/Speedhacks", "IOPThreadChoice", "int", threadChoice(cpu.iopThreadChoice).toString())
         put("EmuCore/Speedhacks", "iopThreadLag", "int", cpu.iopThreadLag.toString())
         put("EmuCore/CPU/Recompiler", "EnableVUAot", "bool", cpu.vuAot.toString())
         put("EmuCore/Speedhacks", "vu1Instant", "bool", cpu.vu1Instant.toString())
@@ -1098,6 +1091,7 @@ data class Settings(
         put("Achievements", "EncoreMode", "bool", emuCore.achievements.encoreMode.toString())
         put("Achievements", "SpectatorMode", "bool", emuCore.achievements.spectatorMode.toString())
         put("Achievements", "UnofficialTestMode", "bool", emuCore.achievements.unofficialTestMode.toString())
+        put("Achievements", "BonusSets", "bool", emuCore.achievements.bonusSets.toString())
         put("Achievements", "NotificationsDuration", "int", emuCore.achievements.notificationsDuration.coerceIn(3, 30).toString())
         put("Achievements", "LeaderboardsDuration", "int", emuCore.achievements.leaderboardsDuration.coerceIn(3, 30).toString())
         put("Achievements", "NotificationPosition", "int", emuCore.achievements.notificationPosition.toString())
@@ -1337,8 +1331,8 @@ data class Settings(
                 eeClampMode = eeClamp,
                 vuClampMode = vuClamp,
                 vu1ClampMode = vu1Clamp,
-                mtvu = boolAt("EmuCore/Speedhacks/vuThread") ?: this.cpu.mtvu,
-                iopThread = boolAt("EmuCore/Speedhacks/iopThread") ?: this.cpu.iopThread,
+                vu1ThreadChoice = intAt("EmuCore/Speedhacks/VU1ThreadChoice")?.let { threadChoice(it) } ?: this.cpu.vu1ThreadChoice,
+                iopThreadChoice = intAt("EmuCore/Speedhacks/IOPThreadChoice")?.let { threadChoice(it) } ?: this.cpu.iopThreadChoice,
                 iopThreadLag = intAt("EmuCore/Speedhacks/iopThreadLag") ?: this.cpu.iopThreadLag,
                 vuAot = boolAt("EmuCore/CPU/Recompiler/EnableVUAot") ?: this.cpu.vuAot,
                 vu1Instant = boolAt("EmuCore/Speedhacks/vu1Instant") ?: this.cpu.vu1Instant,
@@ -1427,6 +1421,7 @@ data class Settings(
                 encoreMode = boolAt("Achievements/EncoreMode") ?: this.emuCore.achievements.encoreMode,
                 spectatorMode = boolAt("Achievements/SpectatorMode") ?: this.emuCore.achievements.spectatorMode,
                 unofficialTestMode = boolAt("Achievements/UnofficialTestMode") ?: this.emuCore.achievements.unofficialTestMode,
+                bonusSets = boolAt("Achievements/BonusSets") ?: this.emuCore.achievements.bonusSets,
                 notificationsDuration = intAt("Achievements/NotificationsDuration") ?: this.emuCore.achievements.notificationsDuration,
                 leaderboardsDuration = intAt("Achievements/LeaderboardsDuration") ?: this.emuCore.achievements.leaderboardsDuration,
                 notificationPosition = intAt("Achievements/NotificationPosition") ?: this.emuCore.achievements.notificationPosition,
@@ -1473,7 +1468,7 @@ data class Settings(
                 forceMaliFbFetch = boolAt("EmuCore/GS/ForceMaliFramebufferFetch") ?: this.display.forceMaliFbFetch,
                 useAngleOpenGL = boolAt("EmuCore/GS/AndroidUseAngleOpenGL") ?: this.display.useAngleOpenGL,
                 overrideTextureBarriers = intAt("EmuCore/GS/OverrideTextureBarriers") ?: this.display.overrideTextureBarriers,
-                gsBackThreadMode = intAt("EmuCore/GS/GSBackThreadMode") ?: this.display.gsBackThreadMode,
+                gsSplitChoice = intAt("EmuCore/GS/GSSplitChoice")?.let { threadChoice(it) } ?: this.display.gsSplitChoice,
                 disableVertexShaderExpand = boolAt("EmuCore/GS/DisableVertexShaderExpand") ?: this.display.disableVertexShaderExpand,
                 useBlitSwapChain = boolAt("EmuCore/GS/UseBlitSwapChain") ?: this.display.useBlitSwapChain,
                 disableShaderCache = boolAt("EmuCore/GS/DisableShaderCache") ?: this.display.disableShaderCache,
@@ -1894,7 +1889,7 @@ data class Settings(
         // reflects the toggle.
         put("EmuCore/GS", "AndroidUseAngleOpenGL", "bool", display.useAngleOpenGL.toString())
         put("EmuCore/GS", "OverrideTextureBarriers", "int", display.overrideTextureBarriers.coerceIn(-1, 1).toString())
-        put("EmuCore/GS", "GSBackThreadMode", "int", (if (display.gsBackThreadMode != 0) 1 else 0).toString())
+        put("EmuCore/GS", "GSSplitChoice", "int", threadChoice(display.gsSplitChoice).toString())
         put("EmuCore/GS", "DisableVertexShaderExpand", "bool", display.disableVertexShaderExpand.toString())
         put("EmuCore/GS", "UseBlitSwapChain", "bool", display.useBlitSwapChain.toString())
         put("EmuCore/GS", "DisableShaderCache", "bool", display.disableShaderCache.toString())
@@ -1993,8 +1988,8 @@ data class Settings(
         put("eeClampMode", cpu.eeClampMode)
         put("vuClampMode", cpu.vuClampMode)
         put("vu1ClampMode", cpu.vu1ClampMode)
-        put("mtvu", cpu.mtvu)
-        put("iopThread", cpu.iopThread)
+        put("vu1ThreadChoice", cpu.vu1ThreadChoice)
+        put("iopThreadChoice", cpu.iopThreadChoice)
         put("iopThreadLag", cpu.iopThreadLag)
         put("vuAot", cpu.vuAot)
         put("vu1Instant", cpu.vu1Instant)
@@ -2035,7 +2030,6 @@ data class Settings(
         put("vrDistance", output.vrDistance)
         put("vrHeight", output.vrHeight)
         put("autoProgressiveScan", output.autoProgressiveScan)
-        put("affinityMode", output.affinityMode)
         put("framerateNtsc", output.framerateNtsc.toDouble())
         put("frameratePal", output.frameratePal.toDouble())
         put("enablePatches", emuCore.enablePatches)
@@ -2055,6 +2049,7 @@ data class Settings(
         put("achievementsEncoreMode", emuCore.achievements.encoreMode)
         put("achievementsSpectatorMode", emuCore.achievements.spectatorMode)
         put("achievementsUnofficialTestMode", emuCore.achievements.unofficialTestMode)
+        put("achievementsBonusSets", emuCore.achievements.bonusSets)
         put("achievementsNotificationsDuration", emuCore.achievements.notificationsDuration)
         put("achievementsLeaderboardsDuration", emuCore.achievements.leaderboardsDuration)
         put("achievementsNotificationPosition", emuCore.achievements.notificationPosition)
@@ -2096,7 +2091,7 @@ data class Settings(
         put("forceMaliFbFetch", display.forceMaliFbFetch)
         put("useAngleOpenGL", display.useAngleOpenGL)
         put("overrideTextureBarriers", display.overrideTextureBarriers)
-        put("gsBackThreadMode", display.gsBackThreadMode)
+        put("gsSplitChoice", display.gsSplitChoice)
         put("disableVertexShaderExpand", display.disableVertexShaderExpand)
         put("useBlitSwapChain", display.useBlitSwapChain)
         put("disableShaderCache", display.disableShaderCache)
@@ -2189,6 +2184,8 @@ data class Settings(
         put("shaderChainPreset", graphics.shaderChainPreset)
         put("shaderChainScale", graphics.shaderChainScale)
         put("shaderChainParams", shaderChainParamsToJson(graphics.shaderChainParams))
+        put("overlayArt", graphics.overlayArt)
+        put("overlayOpacity", graphics.overlayOpacity)
         // These five were missing from the JSON round-trip entirely, which IS the persistence
         // format — so every LSFG choice, the imported DLL path included, was thrown away the
         // moment the app was restarted.
@@ -2274,7 +2271,7 @@ data class Settings(
 
         /** Every RetroAchievements field, by JSON key: what the RetroAchievements screen clears to
          *  put one game back on the global settings. */
-        val ACHIEVEMENTS_KEYS: List<String> = listOf("achievementsEnabled", "achievementsHardcore", "achievementsNotifications", "achievementsLeaderboardNotifications", "achievementsOverlays", "achievementsLbOverlays", "achievementsSoundEffects", "achievementsEncoreMode", "achievementsSpectatorMode", "achievementsUnofficialTestMode", "achievementsNotificationsDuration", "achievementsLeaderboardsDuration", "achievementsNotificationPosition", "achievementsOverlayPosition", "achievementsNotificationScale")
+        val ACHIEVEMENTS_KEYS: List<String> = listOf("achievementsEnabled", "achievementsHardcore", "achievementsNotifications", "achievementsLeaderboardNotifications", "achievementsOverlays", "achievementsLbOverlays", "achievementsSoundEffects", "achievementsEncoreMode", "achievementsSpectatorMode", "achievementsUnofficialTestMode", "achievementsBonusSets", "achievementsNotificationsDuration", "achievementsLeaderboardsDuration", "achievementsNotificationPosition", "achievementsOverlayPosition", "achievementsNotificationScale")
 
         /** Fields the whole process shares, so no game has its own: [merge] always takes the global
          *  value and [diff] never writes them. */
@@ -2289,6 +2286,15 @@ data class Settings(
         internal var emitSink: ((String, String, String, String) -> Unit)?
             get() = emitSinkLocal.get()
             set(value) = emitSinkLocal.set(value)
+
+        /** Values of the thread choices ([CpuSettings.vu1ThreadChoice], [CpuSettings.iopThreadChoice],
+         *  [DisplaySettings.gsSplitChoice]), as the core reads them. */
+        const val THREAD_AUTO = 0
+        const val THREAD_ON = 1
+        const val THREAD_OFF = 2
+
+        /** [value] when it is one of the three choices, else Auto: the core reads any other value as Auto. */
+        fun threadChoice(value: Int): Int = if (value in THREAD_AUTO..THREAD_OFF) value else THREAD_AUTO
 
         /** [upscaler] values, straight from the core's GSUpscaler. Named because 1 is Apple's
          *  MetalFX and never appears in this UI, so FSR1's value (2) does NOT line up with its
@@ -2306,15 +2312,12 @@ data class Settings(
          *    - texture preloading    = Partial (1)      — lower upload stalls
          *    - HW ROV off                                — never a win on tilers
          *    - EE cycle skip         = 1                 — mild CPU headroom
-         *    - MTVU                   = device-aware      — only when >= 6 cores
-         *  [mtvu] is passed in (from [com.armsx2.DeviceTier.mtvuDefault]) rather
-         *  than read here so config/ stays free of Android context deps.
+         *  The thread choices are left alone: the core's thread placement owns them.
          *  NOTE: intentionally does NOT touch CAS — there is no CAS Settings
          *  field wired in this build. */
-        fun lowEndPreset(base: Settings, mtvu: Boolean): Settings = base.copy(
+        fun lowEndPreset(base: Settings): Settings = base.copy(
             cpu = base.cpu.copy(
                 eeCycleSkip = 1,
-                mtvu = mtvu,
             ),
             display = base.display.copy(
                 hwRov = false,              // ROV off
@@ -2344,8 +2347,8 @@ data class Settings(
                     eeClampMode = json.optInt("eeClampMode", def.cpu.eeClampMode),
                     vuClampMode = json.optInt("vuClampMode", def.cpu.vuClampMode),
                     vu1ClampMode = json.optInt("vu1ClampMode", def.cpu.vu1ClampMode),
-                    mtvu = json.optBoolean("mtvu", def.cpu.mtvu),
-                    iopThread = json.optBoolean("iopThread", def.cpu.iopThread),
+                    vu1ThreadChoice = threadChoice(json.optInt("vu1ThreadChoice", def.cpu.vu1ThreadChoice)),
+                    iopThreadChoice = threadChoice(json.optInt("iopThreadChoice", def.cpu.iopThreadChoice)),
                     iopThreadLag = json.optInt("iopThreadLag", def.cpu.iopThreadLag),
                     vuAot = json.optBoolean("vuAot", def.cpu.vuAot),
                     vu1Instant = json.optBoolean("vu1Instant", def.cpu.vu1Instant),
@@ -2413,6 +2416,7 @@ data class Settings(
                     encoreMode = json.optBoolean("achievementsEncoreMode", def.emuCore.achievements.encoreMode),
                     spectatorMode = json.optBoolean("achievementsSpectatorMode", def.emuCore.achievements.spectatorMode),
                     unofficialTestMode = json.optBoolean("achievementsUnofficialTestMode", def.emuCore.achievements.unofficialTestMode),
+                    bonusSets = json.optBoolean("achievementsBonusSets", def.emuCore.achievements.bonusSets),
                     notificationsDuration = json.optInt("achievementsNotificationsDuration", def.emuCore.achievements.notificationsDuration),
                     leaderboardsDuration = json.optInt("achievementsLeaderboardsDuration", def.emuCore.achievements.leaderboardsDuration),
                     notificationPosition = json.optInt("achievementsNotificationPosition", def.emuCore.achievements.notificationPosition),
@@ -2458,7 +2462,7 @@ data class Settings(
                     forceMaliFbFetch = json.optBoolean("forceMaliFbFetch", def.display.forceMaliFbFetch),
                     useAngleOpenGL = json.optBoolean("useAngleOpenGL", def.display.useAngleOpenGL),
                     overrideTextureBarriers = json.optInt("overrideTextureBarriers", def.display.overrideTextureBarriers),
-                    gsBackThreadMode = json.optInt("gsBackThreadMode", def.display.gsBackThreadMode),
+                    gsSplitChoice = threadChoice(json.optInt("gsSplitChoice", def.display.gsSplitChoice)),
                     disableVertexShaderExpand = json.optBoolean("disableVertexShaderExpand", def.display.disableVertexShaderExpand),
                     useBlitSwapChain = json.optBoolean("useBlitSwapChain", def.display.useBlitSwapChain),
                     disableShaderCache = json.optBoolean("disableShaderCache", def.display.disableShaderCache),
@@ -2525,7 +2529,6 @@ data class Settings(
                     vrDistance = json.optInt("vrDistance", def.output.vrDistance).coerceIn(-100, 100),
                     vrHeight = json.optInt("vrHeight", def.output.vrHeight).coerceIn(-100, 100),
                     autoProgressiveScan = json.optBoolean("autoProgressiveScan", def.output.autoProgressiveScan),
-                    affinityMode = json.optInt("affinityMode", def.output.affinityMode),
                     framerateNtsc = json.optDouble("framerateNtsc", def.output.framerateNtsc.toDouble()).toFloat(),
                     frameratePal = json.optDouble("frameratePal", def.output.frameratePal.toDouble()).toFloat(),
                     hwScaler = json.optInt("hwScaler", def.output.hwScaler),
@@ -2603,6 +2606,8 @@ data class Settings(
                     shaderChainScale = json.optInt("shaderChainScale", def.graphics.shaderChainScale),
                     shaderChainParams = json.optJSONObject("shaderChainParams")
                     ?.let { shaderChainParamsFromJson(it) } ?: def.graphics.shaderChainParams,
+                    overlayArt = json.optString("overlayArt", def.graphics.overlayArt),
+                    overlayOpacity = json.optInt("overlayOpacity", def.graphics.overlayOpacity).coerceIn(5, 100),
                     lsfgEnabled = json.optBoolean("lsfgEnabled", def.graphics.lsfgEnabled),
                     lsfgMultiplier = json.optInt("lsfgMultiplier", def.graphics.lsfgMultiplier),
                     lsfgDllPath = json.optString("lsfgDllPath", def.graphics.lsfgDllPath),
@@ -2661,8 +2666,8 @@ data class Settings(
             if (current.cpu.eeClampMode         != base.cpu.eeClampMode)         j.put("eeClampMode", current.cpu.eeClampMode)
             if (current.cpu.vuClampMode         != base.cpu.vuClampMode)         j.put("vuClampMode", current.cpu.vuClampMode)
             if (current.cpu.vu1ClampMode        != base.cpu.vu1ClampMode)        j.put("vu1ClampMode", current.cpu.vu1ClampMode)
-            if (current.cpu.mtvu                != base.cpu.mtvu)                j.put("mtvu", current.cpu.mtvu)
-            if (current.cpu.iopThread           != base.cpu.iopThread)           j.put("iopThread", current.cpu.iopThread)
+            if (current.cpu.vu1ThreadChoice     != base.cpu.vu1ThreadChoice)     j.put("vu1ThreadChoice", current.cpu.vu1ThreadChoice)
+            if (current.cpu.iopThreadChoice     != base.cpu.iopThreadChoice)     j.put("iopThreadChoice", current.cpu.iopThreadChoice)
             if (current.cpu.iopThreadLag        != base.cpu.iopThreadLag)        j.put("iopThreadLag", current.cpu.iopThreadLag)
             if (current.cpu.vuAot               != base.cpu.vuAot)               j.put("vuAot", current.cpu.vuAot)
             if (current.cpu.vu1Instant          != base.cpu.vu1Instant)          j.put("vu1Instant", current.cpu.vu1Instant)
@@ -2703,7 +2708,6 @@ data class Settings(
             if (current.output.vrDistance != base.output.vrDistance) j.put("vrDistance", current.output.vrDistance)
             if (current.output.vrHeight != base.output.vrHeight) j.put("vrHeight", current.output.vrHeight)
             if (current.output.autoProgressiveScan != base.output.autoProgressiveScan) j.put("autoProgressiveScan", current.output.autoProgressiveScan)
-            if (current.output.affinityMode != base.output.affinityMode) j.put("affinityMode", current.output.affinityMode)
             if (current.output.framerateNtsc != base.output.framerateNtsc) j.put("framerateNtsc", current.output.framerateNtsc.toDouble())
             if (current.output.frameratePal != base.output.frameratePal) j.put("frameratePal", current.output.frameratePal.toDouble())
             if (current.emuCore.enablePatches != base.emuCore.enablePatches) j.put("enablePatches", current.emuCore.enablePatches)
@@ -2723,6 +2727,7 @@ data class Settings(
             if (current.emuCore.achievements.encoreMode != base.emuCore.achievements.encoreMode) j.put("achievementsEncoreMode", current.emuCore.achievements.encoreMode)
             if (current.emuCore.achievements.spectatorMode != base.emuCore.achievements.spectatorMode) j.put("achievementsSpectatorMode", current.emuCore.achievements.spectatorMode)
             if (current.emuCore.achievements.unofficialTestMode != base.emuCore.achievements.unofficialTestMode) j.put("achievementsUnofficialTestMode", current.emuCore.achievements.unofficialTestMode)
+            if (current.emuCore.achievements.bonusSets != base.emuCore.achievements.bonusSets) j.put("achievementsBonusSets", current.emuCore.achievements.bonusSets)
             if (current.emuCore.achievements.notificationsDuration != base.emuCore.achievements.notificationsDuration) j.put("achievementsNotificationsDuration", current.emuCore.achievements.notificationsDuration)
             if (current.emuCore.achievements.leaderboardsDuration != base.emuCore.achievements.leaderboardsDuration) j.put("achievementsLeaderboardsDuration", current.emuCore.achievements.leaderboardsDuration)
             if (current.emuCore.achievements.notificationPosition != base.emuCore.achievements.notificationPosition) j.put("achievementsNotificationPosition", current.emuCore.achievements.notificationPosition)
@@ -2762,7 +2767,7 @@ data class Settings(
             if (current.display.forceMaliFbFetch != base.display.forceMaliFbFetch) j.put("forceMaliFbFetch", current.display.forceMaliFbFetch)
             if (current.display.useAngleOpenGL != base.display.useAngleOpenGL) j.put("useAngleOpenGL", current.display.useAngleOpenGL)
             if (current.display.overrideTextureBarriers != base.display.overrideTextureBarriers) j.put("overrideTextureBarriers", current.display.overrideTextureBarriers)
-            if (current.display.gsBackThreadMode != base.display.gsBackThreadMode) j.put("gsBackThreadMode", current.display.gsBackThreadMode)
+            if (current.display.gsSplitChoice != base.display.gsSplitChoice) j.put("gsSplitChoice", current.display.gsSplitChoice)
             if (current.display.disableVertexShaderExpand != base.display.disableVertexShaderExpand) j.put("disableVertexShaderExpand", current.display.disableVertexShaderExpand)
             if (current.display.useBlitSwapChain     != base.display.useBlitSwapChain)     j.put("useBlitSwapChain", current.display.useBlitSwapChain)
             if (current.display.disableShaderCache   != base.display.disableShaderCache)   j.put("disableShaderCache", current.display.disableShaderCache)
@@ -2857,6 +2862,8 @@ data class Settings(
             if (current.graphics.shaderChainPreset   != base.graphics.shaderChainPreset)   j.put("shaderChainPreset", current.graphics.shaderChainPreset)
             if (current.graphics.shaderChainScale    != base.graphics.shaderChainScale)    j.put("shaderChainScale", current.graphics.shaderChainScale)
             if (current.graphics.shaderChainParams   != base.graphics.shaderChainParams)   j.put("shaderChainParams", shaderChainParamsToJson(current.graphics.shaderChainParams))
+            if (current.graphics.overlayArt          != base.graphics.overlayArt)          j.put("overlayArt", current.graphics.overlayArt)
+            if (current.graphics.overlayOpacity      != base.graphics.overlayOpacity)      j.put("overlayOpacity", current.graphics.overlayOpacity)
             if (current.graphics.lsfgEnabled         != base.graphics.lsfgEnabled)         j.put("lsfgEnabled", current.graphics.lsfgEnabled)
             if (current.graphics.lsfgMultiplier      != base.graphics.lsfgMultiplier)      j.put("lsfgMultiplier", current.graphics.lsfgMultiplier)
             if (current.graphics.lsfgDllPath         != base.graphics.lsfgDllPath)         j.put("lsfgDllPath", current.graphics.lsfgDllPath)
@@ -2935,8 +2942,8 @@ data class Settings(
                 eeClampMode = if (overrides.has("eeClampMode")) overrides.getInt("eeClampMode") else base.cpu.eeClampMode,
                 vuClampMode = if (overrides.has("vuClampMode")) overrides.getInt("vuClampMode") else base.cpu.vuClampMode,
                 vu1ClampMode = if (overrides.has("vu1ClampMode")) overrides.getInt("vu1ClampMode") else base.cpu.vu1ClampMode,
-                mtvu = if (overrides.has("mtvu")) overrides.getBoolean("mtvu") else base.cpu.mtvu,
-                iopThread = if (overrides.has("iopThread")) overrides.getBoolean("iopThread") else base.cpu.iopThread,
+                vu1ThreadChoice = if (overrides.has("vu1ThreadChoice")) threadChoice(overrides.getInt("vu1ThreadChoice")) else base.cpu.vu1ThreadChoice,
+                iopThreadChoice = if (overrides.has("iopThreadChoice")) threadChoice(overrides.getInt("iopThreadChoice")) else base.cpu.iopThreadChoice,
                 iopThreadLag = if (overrides.has("iopThreadLag")) overrides.getInt("iopThreadLag") else base.cpu.iopThreadLag,
                 vuAot = if (overrides.has("vuAot")) overrides.getBoolean("vuAot") else base.cpu.vuAot,
                 vu1Instant = if (overrides.has("vu1Instant")) overrides.getBoolean("vu1Instant") else base.cpu.vu1Instant,
@@ -3004,6 +3011,7 @@ data class Settings(
                 encoreMode = if (overrides.has("achievementsEncoreMode")) overrides.getBoolean("achievementsEncoreMode") else base.emuCore.achievements.encoreMode,
                 spectatorMode = if (overrides.has("achievementsSpectatorMode")) overrides.getBoolean("achievementsSpectatorMode") else base.emuCore.achievements.spectatorMode,
                 unofficialTestMode = if (overrides.has("achievementsUnofficialTestMode")) overrides.getBoolean("achievementsUnofficialTestMode") else base.emuCore.achievements.unofficialTestMode,
+                bonusSets = if (overrides.has("achievementsBonusSets")) overrides.getBoolean("achievementsBonusSets") else base.emuCore.achievements.bonusSets,
                 notificationsDuration = if (overrides.has("achievementsNotificationsDuration")) overrides.getInt("achievementsNotificationsDuration") else base.emuCore.achievements.notificationsDuration,
                 leaderboardsDuration = if (overrides.has("achievementsLeaderboardsDuration")) overrides.getInt("achievementsLeaderboardsDuration") else base.emuCore.achievements.leaderboardsDuration,
                 notificationPosition = if (overrides.has("achievementsNotificationPosition")) overrides.getInt("achievementsNotificationPosition") else base.emuCore.achievements.notificationPosition,
@@ -3054,7 +3062,7 @@ data class Settings(
                 forceMaliFbFetch = if (overrides.has("forceMaliFbFetch")) overrides.getBoolean("forceMaliFbFetch") else base.display.forceMaliFbFetch,
                 useAngleOpenGL = if (overrides.has("useAngleOpenGL")) overrides.getBoolean("useAngleOpenGL") else base.display.useAngleOpenGL,
                 overrideTextureBarriers = if (overrides.has("overrideTextureBarriers")) overrides.getInt("overrideTextureBarriers") else base.display.overrideTextureBarriers,
-                gsBackThreadMode = if (overrides.has("gsBackThreadMode")) overrides.getInt("gsBackThreadMode") else base.display.gsBackThreadMode,
+                gsSplitChoice = if (overrides.has("gsSplitChoice")) threadChoice(overrides.getInt("gsSplitChoice")) else base.display.gsSplitChoice,
                 disableVertexShaderExpand = if (overrides.has("disableVertexShaderExpand")) overrides.getBoolean("disableVertexShaderExpand") else base.display.disableVertexShaderExpand,
                 useBlitSwapChain = if (overrides.has("useBlitSwapChain")) overrides.getBoolean("useBlitSwapChain") else base.display.useBlitSwapChain,
                 disableShaderCache = if (overrides.has("disableShaderCache")) overrides.getBoolean("disableShaderCache") else base.display.disableShaderCache,
@@ -3122,7 +3130,6 @@ data class Settings(
                 vrDistance = if (overrides.has("vrDistance")) overrides.getInt("vrDistance").coerceIn(-100, 100) else base.output.vrDistance,
                 vrHeight = if (overrides.has("vrHeight")) overrides.getInt("vrHeight").coerceIn(-100, 100) else base.output.vrHeight,
                 autoProgressiveScan = if (overrides.has("autoProgressiveScan")) overrides.getBoolean("autoProgressiveScan") else base.output.autoProgressiveScan,
-                affinityMode = if (overrides.has("affinityMode")) overrides.getInt("affinityMode") else base.output.affinityMode,
                 framerateNtsc = if (overrides.has("framerateNtsc")) overrides.getDouble("framerateNtsc").toFloat() else base.output.framerateNtsc,
                 frameratePal = if (overrides.has("frameratePal")) overrides.getDouble("frameratePal").toFloat() else base.output.frameratePal,
                 hwScaler = if (overrides.has("hwScaler")) overrides.getInt("hwScaler") else base.output.hwScaler,
@@ -3210,6 +3217,8 @@ data class Settings(
             shaderChainParams = if (overrides.has("shaderChainParams")) {
                 shaderChainParamsFromJson(overrides.optJSONObject("shaderChainParams"))
             } else base.graphics.shaderChainParams,
+                overlayArt = if (overrides.has("overlayArt")) overrides.getString("overlayArt") else base.graphics.overlayArt,
+                overlayOpacity = if (overrides.has("overlayOpacity")) overrides.getInt("overlayOpacity").coerceIn(5, 100) else base.graphics.overlayOpacity,
                 lsfgEnabled = if (overrides.has("lsfgEnabled")) overrides.getBoolean("lsfgEnabled") else base.graphics.lsfgEnabled,
                 lsfgMultiplier = if (overrides.has("lsfgMultiplier")) overrides.getInt("lsfgMultiplier") else base.graphics.lsfgMultiplier,
                 lsfgDllPath = if (overrides.has("lsfgDllPath")) overrides.getString("lsfgDllPath") else base.graphics.lsfgDllPath,

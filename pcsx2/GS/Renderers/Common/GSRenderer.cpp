@@ -17,6 +17,7 @@
 #include "GS/GSUtil.h"
 #include "GSDumpReplayer.h"
 #ifdef ENABLE_VULKAN
+#include "GS/Renderers/Vulkan/GSLsfg.h"
 #include "GS/Renderers/Vulkan/VKLibretro.h"
 #endif
 #include "Host.h"
@@ -657,8 +658,7 @@ static GSVector4 CalculateDrawDstRect(s32 window_width, s32 window_height, const
 
 	if (GSConfig.IntegerScaling)
 	{
-		// make target width/height an integer multiple of the texture width/height
-		float t_width = static_cast<double>(src_rect.width());
+		// make the target height a whole multiple of the picture's height
 		float t_height = static_cast<double>(src_rect.height());
 
 		// If using Bilinear (Shape) the image will be prescaled to larger than the window, so we need to unscale it.
@@ -670,19 +670,16 @@ static GSVector4 CalculateDrawDstRect(s32 window_width, s32 window_height, const
 
 			const GSVector2i pres_size = g_gs_device->GetPresentationSize();
 			if (pres_size.x > fs.x || pres_size.y > fs.y)
-			{
-				t_width *=static_cast<float>(fs.x) / src_rect.width();
 				t_height *= static_cast<float>(fs.y) / src_rect.height();
-			}
 		}
 
-		float scale;
-		if ((t_width / t_height) >= 1.0)
-			scale = target_width / t_width;
-		else
-			scale = target_height / t_height;
-
-		if (scale > 1.0)
+		// A whole number of screen rows for each line of the picture, with the width following
+		// the aspect ratio. PS2 pixels are not square and the picture's width differs from game
+		// to game (512, 640, 704...) while it is shown at one aspect ratio, so a factor taken
+		// from the width gives two games with the same number of lines different sizes, and
+		// lines of uneven height.
+		const float scale = (t_height > 0.0f) ? (target_height / t_height) : 0.0f;
+		if (scale > 1.0f)
 		{
 			const float adjust = std::floor(scale) / scale;
 			target_width = target_width * adjust;
@@ -799,10 +796,10 @@ static void CalculateSideBySideRects(s32 window_width, s32 window_height, const 
 
 /// Draws [current] at [draw_rect], or at both eye rects while side-by-side VR is on.
 static void PresentFrameRects(GSTexture* current, const GSVector4i& src_rect, const GSVector4& src_uv,
-	const GSVector4& draw_rect, bool is_progressive, float shader_time)
+	const GSVector4& draw_rect, bool is_progressive, float shader_time, bool force_linear = false)
 {
 	const PresentShader shader = s_tv_shader_indices[GSConfig.TVShader];
-	const Filter filter = BilnIf(GSConfig.LinearPresent != GSPostBilinearMode::Off);
+	const Filter filter = BilnIf(force_linear || GSConfig.LinearPresent != GSPostBilinearMode::Off);
 	if (!s_sbs_vr)
 	{
 		g_gs_device->PresentRect(current, src_uv, nullptr, draw_rect, shader, shader_time, filter);
@@ -978,6 +975,20 @@ bool GSRenderer::BeginPresentFrame(bool frame_skip)
 	const std::string device_description = DescribeDeviceForLossReport();
 	Console.Error(fmt::format("Host GPU device lost. Configuration in use at the time:\n{}", device_description));
 
+	// Frame generation's compute passes are the likeliest cause when they were running: drivers that
+	// run the renderer fine have faulted in them. They stay off on this GPU and driver from here on,
+	// so the reopen below and the next game start run without them instead of losing the device
+	// again. Recorded before the abort check, so the next start is clean even if this one aborts.
+	// Such a loss is exempt from that check: turning frame generation off already breaks the loop,
+	// and a user who switches it back on soon after an earlier loss should get the same fallback.
+#ifdef ENABLE_VULKAN
+	const bool frame_generation_was_running = GSLsfg::IsActive();
+	if (frame_generation_was_running)
+		GSLsfg::NoteDeviceLost();
+#else
+	constexpr bool frame_generation_was_running = false;
+#endif
+
 	// If we're constantly crashing on something in particular, we don't want to end up in an
 	// endless reset loop.. that'd probably end up leaking memory and/or crashing us for other
 	// reasons. So just abort in such case.
@@ -988,7 +999,7 @@ bool GSRenderer::BeginPresentFrame(bool frame_skip)
 	// before the OSD warning further down -- so from the user's side it is an unexplained crash and
 	// this message is the whole bug report. Say what died.
 	const Common::Timer::Value current_time = Common::Timer::GetCurrentValue();
-	if (s_last_gpu_reset_time != 0 &&
+	if (!frame_generation_was_running && s_last_gpu_reset_time != 0 &&
 		Common::Timer::ConvertValueToSeconds(current_time - s_last_gpu_reset_time) < 15.0f)
 	{
 		pxFailRel(fmt::format("Host GPU lost too many times, device is probably completely wedged.\n{}",
@@ -1008,7 +1019,9 @@ bool GSRenderer::BeginPresentFrame(bool frame_skip)
 
 	// First frame after reopening is definitely going to be trash, so skip it.
 	Host::AddIconOSDMessage("GSDeviceLost", ICON_FA_TRIANGLE_EXCLAMATION,
-		TRANSLATE_SV("GS", "Host GPU device encountered an error and was recovered. This may have broken rendering."),
+		frame_generation_was_running ?
+			TRANSLATE_SV("GS", "Frame generation made the GPU fail and has been turned off. The game continues without it. To try it again, switch it off and on in the settings.") :
+			TRANSLATE_SV("GS", "Host GPU device encountered an error and was recovered. This may have broken rendering."),
 		Host::OSD_CRITICAL_ERROR_DURATION);
 	return false;
 }
@@ -1279,6 +1292,7 @@ void GSRenderer::VSync(u32 field, bool registers_written, bool idle_frame)
 		GSVector4i src_rect;
 		GSVector4 src_uv, draw_rect;
 		GSTexture* current = g_gs_device->GetCurrent();
+		bool metalfx_ran = false;
 		if (current && !blank_frame)
 		{
 #ifdef ENABLE_VULKAN
@@ -1319,22 +1333,18 @@ void GSRenderer::VSync(u32 field, bool registers_written, bool idle_frame)
 				GetVideoMode() == GSVideoMode::SDTV_480P);
 			s_last_draw_rect = draw_rect;
 
-			// MetalFX spatial upscale runs before CAS/present, and only when actually upscaling
-			// (source smaller than the on-screen draw rect). CAS can still sharpen afterward.
+			// MetalFX spatial upscale runs before CAS/present. CAS can still sharpen afterward.
 			if (GSConfig.Upscaler == GSUpscaler::MetalFXSpatial)
 			{
 				static bool mfx_log_once = false;
 				if (g_gs_device->Features().metalfx_spatial)
 				{
-					const int draw_w = static_cast<int>(std::ceil(draw_rect.z - draw_rect.x));
-					const int draw_h = static_cast<int>(std::ceil(draw_rect.w - draw_rect.y));
-					if (current->GetWidth() < draw_w && current->GetHeight() < draw_h)
-						g_gs_device->MetalFXUpscale(current, src_rect, src_uv, draw_rect);
+					metalfx_ran = g_gs_device->MetalFXUpscale(current, src_rect, draw_rect);
 				}
 				else if (!mfx_log_once)
 				{
 					Host::AddIconOSDMessage("MetalFXUnsupported", ICON_FA_TRIANGLE_EXCLAMATION,
-						TRANSLATE_SV("GS", "MetalFX upscaling is not available on this system (requires a Metal GPU on macOS 13 or newer)."),
+						TRANSLATE_SV("GS", "MetalFX upscaling is not available on this system (requires a supported GPU and macOS 13 or iOS 16 or newer)."),
 						10.0f);
 					mfx_log_once = true;
 				}
@@ -1391,8 +1401,8 @@ void GSRenderer::VSync(u32 field, bool registers_written, bool idle_frame)
 				static bool cas_log_once = false;
 				if (g_gs_device->Features().cas_sharpening)
 				{
-					// sharpen only if the IR is higher than the display resolution
-					const bool sharpen_only = (GSConfig.CASMode == GSCASMode::SharpenOnly ||
+					// sharpen only if the IR is higher than the display resolution, or MetalFX did the resize
+					const bool sharpen_only = (metalfx_ran || GSConfig.CASMode == GSCASMode::SharpenOnly ||
 					                           (current->GetWidth() > pres_size.x &&
 					                            current->GetHeight() > pres_size.y));
 					g_gs_device->CAS(current, src_rect, src_uv, draw_rect, sharpen_only);
@@ -1423,7 +1433,8 @@ void GSRenderer::VSync(u32 field, bool registers_written, bool idle_frame)
 				const u64 current_time = Common::Timer::GetCurrentValue();
 				const float shader_time = static_cast<float>(Common::Timer::ConvertValueToSeconds(current_time - m_shader_time_start));
 
-				PresentFrameRects(current, src_rect, src_uv, draw_rect, GetVideoMode() == GSVideoMode::SDTV_480P, shader_time);
+				PresentFrameRects(current, src_rect, src_uv, draw_rect, GetVideoMode() == GSVideoMode::SDTV_480P, shader_time,
+					metalfx_ran && GSConfig.MetalFXQuality != GSMetalFXQuality::Sharpest);
 				// This condition IS "the GS produced a frame this vsync" — every other present
 				// path either has no output to draw or redraws the previous one. Frame generation
 				// reads it so it does not interpolate motion into frames the game never drew.

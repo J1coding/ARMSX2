@@ -881,6 +881,7 @@ private:
 	bool CheckFeatures();
 	/// Publishes the GPU and driver profile to the device.
 	void PublishGPUProfile();
+	void NoteFrameGenerationCapability();
 	/// Framebuffer fetch, texture barriers and the declared-loop spelling: the self-read road.
 	GSSelfReadRoadDecision ResolveSelfReadRoad();
 	/// Feature bits that depend on the device alone, plus the road bits already set.
@@ -1279,10 +1280,11 @@ private:
 		VkCommandBuffer commandBuffer, uint32_t firstIndex, uint32_t indexCount, uint32_t minIndex, uint32_t maxIndex);
 	PFN_vkCmdSetIndexRangeMALISX2 m_cmd_set_index_range = nullptr;
 
-	// armsx2-turnip's run entry: a run of TFX draws recorded in one call, defined as the ordinary binds and the
-	// indexed draw for each group in order. The layouts must match the driver's tu_run, tu_run_group,
-	// tu_run_state and tu_run_texture. Null on every other driver. Draws wait in m_run_groups from ApplyTFXState
-	// to the next use of the command buffer (GetCurrentCommandBuffer), and go to the driver in one call there.
+	// The run entry of armsx2-turnip and malisx2 (v9 and later): a run of TFX draws recorded in one call, defined
+	// as the ordinary binds and the indexed draw for each group in order. The layouts must match the drivers'
+	// (Turnip: tu_run, tu_run_group, tu_run_state, tu_run_texture; malisx2: mali_draw_run and its parts). Null on
+	// every other driver. Draws wait in m_run_groups from ApplyTFXState to the next use of the command buffer
+	// (GetCurrentCommandBuffer), and go to the driver in one call there.
 	struct DrawRunState
 	{
 		VkPipeline pipeline;
