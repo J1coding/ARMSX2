@@ -75,14 +75,8 @@ bool ARMSX2RepairIOSARM64JITSettings(SettingsInterface* si, const char* reason)
     if (!si)
         return false;
 #ifdef ARMSX2_APP_STORE
-    // Only MTVU matters here. ManualMTVUVersion 3 marks an off the user chose.
-    const bool chosenMTVU = si->GetBoolValue("ARMSX2iOS/Speedhacks", "ManualMTVU", false) &&
-        si->GetIntValue("ARMSX2iOS/Speedhacks", "ManualMTVUVersion", 0) >= 3;
-    if (chosenMTVU || si->GetBoolValue("EmuCore/Speedhacks", "vuThread", false) || !ARMSX2ShouldEnableMTVUByDefault(nullptr))
-        return false;
-    si->SetBoolValue("EmuCore/Speedhacks", "vuThread", true);
-    si->Save();
-    return true;
+    // No recompilers to repair, and the VU1 thread's Auto turns it on by itself.
+    return false;
 #endif
     if (DarwinMisc::iPSX2_FORCE_EE_INTERP) {
         std::fprintf(stderr,
