@@ -890,6 +890,7 @@ static void intReset()
 	NoJITImprovements::g_deferred = {};
 	NoJITImprovements::g_branch_handled = false;
 	R5900::Issue::Reset(s_issue);
+	cpuBlockCycles = 0;
 	cpuRegs.branch = 0;
 	branch2 = 0;
 	NoJITImprovements::ClearActiveBlock();
@@ -1118,6 +1119,8 @@ static void intClear(u32 Addr, u32 Size)
 static void intShutdown() {
 	NoJITImprovements::g_deferred = {};
 	NoJITImprovements::g_branch_handled = false;
+	R5900::Issue::Reset(s_issue);
+	cpuBlockCycles = 0;
 	NoJITImprovements::ClearActiveBlock();
 	NoJITImprovements::ResetEEBlockCache();
 }
