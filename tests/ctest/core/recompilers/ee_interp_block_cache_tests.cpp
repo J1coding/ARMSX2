@@ -4694,6 +4694,76 @@ TEST(EeInterpBlockCache, Cop2ReadWaitsForAVfResultInThePipe)
 	vuRegs[0] = *vu0_saved;
 }
 
+TEST(EeInterpBlockCache, Cop2ReadSyncsAcrossWaitForVfResultWindow)
+{
+	const ScopedInterpCacheEnv env;
+	const auto vu0_saved = std::make_unique<VURegs>(vuRegs[0]);
+	const bool saved_uses_handler = g_vu0MemUsesHandler;
+	BaseVUmicroCPU* const saved_vu0_cpu = CpuVU0;
+	CpuVU0 = &CpuIntVU0;
+
+	// Pair 0 writes vf11 via FMAC (ready = sCycle + 4). Pair 2 overwrites vf11
+	// inside the +1..+3 cycle WaitForVfResult window via VMOVE (no FMAC stall).
+	const std::vector<vu::VuOp> micro = {
+		vu::VuOp{vu::NopPair().lower, vu::VADD_U(vu::mask::xyzw, 11, 2, 2)},
+		vu::NopPair(),
+		vu::VuOp{vu::VMOVE_L(vu::mask::xyzw, 11, 3), vu::VNOP_U()},
+		vu::NopPair(),
+		vu::NopPair(),
+		vu::EBitNopPair(),
+		vu::NopPair(),
+	};
+	for (size_t i = 0; i < micro.size(); ++i)
+	{
+		std::memcpy(vuRegs[0].Micro + i * 8, &micro[i].lower, 4);
+		std::memcpy(vuRegs[0].Micro + i * 8 + 4, &micro[i].upper, 4);
+	}
+
+	auto seed_vu0_running = [&]() {
+		CpuIntVU0.Reset();
+		CpuIntVU0.Clear(0, static_cast<u32>(micro.size() * 8));
+		vuRegs[0].VI[REG_TPC].UL = 0;
+		vuRegs[0].VI[REG_VPU_STAT].UL = 1;
+		vuRegs[0].flags = 0;
+		vuRegs[0].ebit = 0;
+		vuRegs[0].branch = 0;
+		vuRegs[0].takedelaybranch = false;
+		vuRegs[0].cycle = 100;
+		for (u32 k = 0; k < 4; ++k)
+		{
+			vuRegs[0].VF[2].F[k] = 1.0f;  // vf2 + vf2 = 2.0f (0x40000000)
+			vuRegs[0].VF[3].F[k] = 7.0f;  // clashing overwrite = 7.0f (0x40E00000)
+			vuRegs[0].VF[11].F[k] = 0.0f;
+		}
+	};
+
+	// Plain vu0Exec stepped to ready (100 + 1 + 4 = 105) sees Pair 2's 7.0f.
+	seed_vu0_running();
+	while (vuRegs[0].cycle < 105)
+		vu0Exec(&vuRegs[0]);
+	const u32 oracle_vf11_x = vuRegs[0].VF[11].UL[0];
+	ASSERT_EQ(oracle_vf11_x, 0x40E00000u);
+
+	for (const bool defer : {false, true})
+	{
+		g_vu0MemUsesHandler = defer;
+		for (const u64 old_cycle : {u64{101}, u64{102}})
+		{
+			seed_vu0_running();
+			cpuRegs.cycle = old_cycle;
+			vu0SyncForTransfer(11, false);
+			EXPECT_EQ(cpuRegs.cycle, 105u) << "defer=" << defer << " old_cycle=" << old_cycle;
+			EXPECT_EQ(vuRegs[0].VF[11].UL[0], oracle_vf11_x)
+				<< "missed clashing pair inside WaitForVfResult window (defer=" << defer
+				<< ", old_cycle=" << old_cycle << ")";
+		}
+	}
+
+	CpuVU0 = saved_vu0_cpu;
+	g_vu0MemUsesHandler = saved_uses_handler;
+	vuRegs[0] = *vu0_saved;
+}
+
 // One block kicks VU0 twice and reads it back three times, with a counter read
 // between: every sync charges the words run so far and the block stays on the tape.
 TEST(EeInterpBlockCache, TapeCop2SyncKeepsTapeExact)
