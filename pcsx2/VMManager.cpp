@@ -2380,7 +2380,7 @@ VMBootResult VMManager::Initialize(const VMBootParameters& boot_params, Error* e
 	EECycleRate::SyncToConfigured();
 	EECycleRateSampler::OnVMStart();
 	Internal::ClearCPUExecutionCaches();
-	FPControlRegister::SetCurrent(EmuConfig.Cpu.FPUFPCR);
+	Internal::ApplyEEThreadFPCR();
 	memBindConditionalHandlers();
 	SysMemory::Reset();
 	cpuReset();
@@ -3974,6 +3974,11 @@ void VMManager::Internal::DisableFastBoot()
 		UpdateTargetSpeed();
 }
 
+void VMManager::Internal::ApplyEEThreadFPCR()
+{
+	FPControlRegister::SetCurrent(EmuConfig.Cpu.FPUFPCR);
+}
+
 bool VMManager::Internal::HasBootedELF()
 {
 	return VMManager::HasBootedELF();
@@ -4154,7 +4159,7 @@ void VMManager::CheckForCPUConfigChanges(const Pcsx2Config& old_config)
 	}
 
 	Console.WriteLn("Updating CPU configuration...");
-	FPControlRegister::SetCurrent(EmuConfig.Cpu.FPUFPCR);
+	Internal::ApplyEEThreadFPCR();
 
 	// Before the code cache is thrown away below, so no emitted code and the
 	// file it works on can disagree about what a slot holds.

@@ -21,6 +21,7 @@
 #include "Memory.h"
 #include "R3000A.h"
 #include "R5900.h"
+#include "VMManager.h"
 #include "VU.h"
 #include "VUmicro.h"
 #include "common/FPControl.h"
@@ -5290,4 +5291,46 @@ TEST(EeInterpBlockCache, IntResetAndShutdownZeroBlockCycles)
 	const u64 shutdown_start = cpuRegs.cycle;
 	intCpu.Step();
 	EXPECT_EQ(cpuRegs.cycle - shutdown_start, clean_delta) << "intShutdown leaked stale cpuBlockCycles";
+}
+
+TEST(EeInterpBlockCache, NonChopFpuConfigForcesChopZeroOnInterpreterThread)
+{
+	const ScopedInterpCacheEnv env;
+	const FPControlRegister saved_cfg_fpcr = EmuConfig.Cpu.FPUFPCR;
+	const FPControlRegister saved_host_fpcr = FPControlRegister::GetCurrent();
+	const bool saved_ee_rec = EmuConfig.Cpu.Recompiler.EnableEE;
+
+	FPControlRegister nearest_no_ftz = FPControlRegister::GetDefault();
+	nearest_no_ftz = nearest_no_ftz.SetDenormalsAreZero(false);
+	nearest_no_ftz = nearest_no_ftz.SetFlushToZero(false);
+	nearest_no_ftz.SetRoundMode(FPRoundMode::Nearest);
+
+	EmuConfig.Cpu.Recompiler.EnableEE = false;
+	EmuConfig.Cpu.FPUFPCR = nearest_no_ftz;
+	VMManager::Internal::ApplyEEThreadFPCR();
+
+	const FPControlRegister host_now = FPControlRegister::GetCurrent();
+	EXPECT_EQ(host_now.GetRoundMode(), FPRoundMode::ChopZero);
+	EXPECT_TRUE(host_now.GetFlushToZero());
+	// EmuConfig.Cpu.FPUFPCR itself must stay intact for GameDB/recompiler parity.
+	EXPECT_EQ(EmuConfig.Cpu.FPUFPCR.bitmask, nearest_no_ftz.bitmask);
+
+	// CVT.S.W on |w| > 2^24 (2^30 + 127 = 0x4000007F): Nearest rounds up to 0x4E800001;
+	// PS2 hardware and ChopZero truncate to 0x4E800000.
+	const std::vector<u32> prog = {
+		LUI(reg::t0, 0x4000),
+		ORI(reg::t0, reg::t0, 0x007Fu),
+		MTC1(reg::t0, 2),
+		CVT_S_W(4, 2),
+		MFC1(reg::v0, 4),
+		JR(reg::ra),
+		NOP,
+	};
+	const RunResult res = RunAndCompare(kProgPc, prog);
+	EXPECT_EQ(res.oracle.regs.GPR.n.v0.UL[0], 0x4E800000u);
+	EXPECT_EQ(res.cached_warm.regs.GPR.n.v0.UL[0], 0x4E800000u);
+
+	EmuConfig.Cpu.Recompiler.EnableEE = saved_ee_rec;
+	EmuConfig.Cpu.FPUFPCR = saved_cfg_fpcr;
+	FPControlRegister::SetCurrent(saved_host_fpcr);
 }
