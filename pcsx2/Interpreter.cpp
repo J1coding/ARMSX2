@@ -342,6 +342,25 @@ static void execI()
 	// interprete instruction
 	cpuRegs.code = memRead32( pc );
 
+	if (CHECK_SKIPMPEGHACK && cpuRegs.branch == 0 && (cpuRegs.code & 0xffe0ffffu) == 0x8c800040u) [[unlikely]]
+	{
+		u32 tail[2];
+		if (vtlb_memSafeReadBytes(pc + 4, tail, sizeof(tail)) &&
+			NoJITImprovements::IsSceMpegIsEndPattern(cpuRegs.code, tail[0], tail[1]))
+		{
+			cpuRegs.GPR.n.v0.UD[0] = 1;
+			const u32 target = cpuRegs.GPR.n.ra.UL[0];
+			if (s_issue.steps != 0)
+				intIssueEndPath(R5900::Issue::Exit::None);
+			cpuBlockCycles += intIssueEighths();
+			intLastBranchTo = target;
+			cpuRegs.pc = target;
+			intUpdateCPUCycles();
+			intBranchEventTest();
+			return;
+		}
+	}
+
 	const OPCODE& opcode = GetCurrentInstruction();
 #if 0
 	static long int runs = 0;
@@ -413,7 +432,8 @@ static u32 execEEBlock(
 	const bool ends_with_branch = (flags & NoJITImprovements::BLOCK_FLAG_ENDS_WITH_BRANCH) != 0;
 	const bool ends_issue_path = (flags & NoJITImprovements::BLOCK_FLAG_ENDS_ISSUE_PATH) != 0;
 
-	if (s_issue.complete || (s_issue.steps != 0 && !s_issue.branch_pending && (start_pc & 0xFFF) == 0))
+	if (s_issue.complete ||
+		(s_issue.steps != 0 && (block.skip_mpeg != 0 || (!s_issue.branch_pending && (start_pc & 0xFFF) == 0))))
 	{
 		intIssueEndPath(
 			s_issue.complete ? R5900::Issue::ExitFor(s_issue, s_issue.branch_pc + 8) : R5900::Issue::Exit::None);

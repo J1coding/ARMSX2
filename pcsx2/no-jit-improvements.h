@@ -92,7 +92,7 @@ namespace NoJITImprovements
 		u8 instruction_count = 0;
 		u8 flags = 0;
 		u8 spin_misses = 0;
-		u8 pad = 0;
+		u8 skip_mpeg = 0;
 		EEBlockHeader* taken_link = nullptr;
 		EEBlockHeader* fallthrough_link = nullptr;
 		u32 taken_pc = 0;
@@ -157,6 +157,12 @@ namespace NoJITImprovements
 	void IntMaterializeIssue();
 	void IntIssueEndPathForTarget(u32 target);
 	void IntFinishTakenBranch(u32 target);
+
+	static __fi bool IsSceMpegIsEndPattern(u32 w0, u32 w1, u32 w2)
+	{
+		return w1 == 0x03e00008u && (w0 & 0xffe0ffffu) == 0x8c800040u &&
+			   w2 == (0x8c020000u | ((w0 & 0x1f0000u) << 5));
+	}
 
 	static __fi void NotifyHostWrite(uptr host_ptr)
 	{

@@ -66,6 +66,7 @@ namespace NoJITImprovements
 		static u32 s_cache_gen = 1;
 		static std::array<u32, 4> s_chain_barriers{~0u, ~0u, ~0u, ~0u};
 		static u32 s_pool_cursor = 0;
+		static bool s_last_skip_mpeg = false;
 
 #ifdef PCSX2_RECOMPILER_TESTS
 		static u64 s_tape_specialized_ops = 0;
@@ -1464,6 +1465,13 @@ namespace NoJITImprovements
 			if (IsChainable(blk->fallthrough_link, blk->fallthrough_pc, ctx)) [[likely]]
 				EE_CHAIN_TO(blk->fallthrough_link);
 			EE_TAIL(Slow_Chain<false>);
+		}
+
+		static EE_RET_TYPE Op_SkipMpeg(EE_ARGS)
+		{
+			gpr[2].UD[0] = 1;
+			br = kTaken | gpr[31].UL[0];
+			EE_TAIL(BranchExit<Exit::Plain>);
 		}
 
 #define EE_BRANCH_NEXT() \
@@ -2921,6 +2929,53 @@ namespace NoJITImprovements
 			const u32 words_to_page_edge = (0x1000u - (pc & 0xFFFu)) >> 2;
 			const u32 max_body = std::min(BLOCK_INSTRUCTION_CAPACITY, words_to_page_edge);
 
+			if (CHECK_SKIPMPEGHACK && words_to_page_edge >= 3 &&
+				IsSceMpegIsEndPattern(host_words[0], host_words[1], host_words[2])) [[unlikely]]
+			{
+				for (u32 i = 0; i < 3; ++i)
+				{
+					dst_code[i] = host_words[i];
+					dst_fn[i] = R5900::GetInstruction(dst_code[i]).interpret;
+					g_ee_pool_prefix[pool_offset + i] = 0;
+				}
+				dst_tape[0] = EeTapeOp{Op_SkipMpeg};
+				s_pool_cursor = pool_offset + 3;
+
+				u8 flags = BLOCK_FLAG_ENDS_ISSUE_PATH;
+				if (std::find(s_chain_barriers.begin(), s_chain_barriers.end(), pc) != s_chain_barriers.end())
+					flags |= BLOCK_FLAG_NO_CHAIN_IN;
+
+				hdr.start_pc = pc;
+				hdr.chain_pc = ChainPc(pc, flags);
+				hdr.phys_page = phys_page;
+				hdr.pool_offset = pool_offset;
+				hdr.taken_total = 1;
+				hdr.not_taken_total = 1;
+				hdr.instruction_count = 3;
+				hdr.flags = flags;
+				hdr.spin_misses = 0;
+				hdr.skip_mpeg = 1;
+				hdr.taken_link = &hdr;
+				hdr.fallthrough_link = &hdr;
+				hdr.taken_pc = 0;
+				hdr.fallthrough_pc = pc + 12u;
+				hdr.gpr_writes = 0;
+				if (phys_page != kRomPageSentinel)
+				{
+					hdr.page_gen = s_page_gen[phys_page];
+					g_ee_code_page_bits[phys_page >> 6] |= (1ULL << (phys_page & 63));
+				}
+				else
+				{
+					hdr.page_gen = 0;
+				}
+				hdr.cache_gen = s_cache_gen;
+#ifdef PCSX2_RECOMPILER_TESTS
+				++s_block_builds;
+#endif
+				return true;
+			}
+
 			R5900::Issue::State sim;
 			R5900::Issue::Reset(sim);
 			u32 total_cycles = 0;
@@ -3211,6 +3266,9 @@ namespace NoJITImprovements
 		if (!IsCacheEnabled())
 			return nullptr;
 
+		if (CHECK_SKIPMPEGHACK != s_last_skip_mpeg) [[unlikely]]
+			ResetEEBlockCache();
+
 		EEBlockHeader* hdr = FindBlock(pc);
 		if (hdr && hdr->cache_gen == s_cache_gen &&
 			(hdr->phys_page == kRomPageSentinel || hdr->page_gen == s_page_gen[hdr->phys_page] || RevalidateBlock(*hdr, pc))) [[likely]]
@@ -3297,6 +3355,7 @@ namespace NoJITImprovements
 
 	void ResetEEBlockCache()
 	{
+		s_last_skip_mpeg = CHECK_SKIPMPEGHACK;
 		if (++s_cache_gen == 0)
 		{
 			std::memset(s_ee_blocks.data(), 0, sizeof(s_ee_blocks));
