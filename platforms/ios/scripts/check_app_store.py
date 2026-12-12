@@ -15,14 +15,20 @@ import sys
 
 SYMBOLS = {
     "_syscall", "_csops", "_vm_remap", "_bootstrap_port", "_xpc_dictionary_create_empty",
+    "_task_set_exception_ports", "_mach_vm_remap", "_ptrace", "_pthread_jit_write_protect_np",
     "_OBJC_CLASS_$_AVCaptureDevice", "_OBJC_CLASS_$_CBCentralManager",
 }
 # The full IOKit path, because SDL logs the plain word.
 STRINGS = (
-    "xpc_pipe_", "/var/jb", "IOKit.framework/IOKit", "pthread_jit_write_protect_np", "stikdebug", "stikjit",
-    "stosdebug", "StikDebug/StosDebug", "map_jit_probe", "JIT session expired",
+    "xpc_pipe_", "/var/jb", "iokit.framework/iokit", "pthread_jit_write_protect_np",
+    "stikdebug", "stikjit", "stosdebug", "livecontainer", "altstore", "sidestore",
+    "jit script", "after the jit", "match the stikdebug", "map_jit_probe",
+    "jit session expired",
 )
-ENTITLEMENTS = ("cs.allow-jit", "allow-unsigned-executable-memory", "dynamic-codesigning")
+ENTITLEMENTS = (
+    "cs.allow-jit", "allow-unsigned-executable-memory", "dynamic-codesigning",
+    "extended-virtual-addressing",
+)
 PRIVACY = {"NSPrivacyAccessedAPICategory" + c for c in ("FileTimestamp", "SystemBootTime", "DiskSpace", "UserDefaults")}
 
 
@@ -36,15 +42,15 @@ def check_binary(path):
         yield "nm lists no undefined symbols, so it cannot be checked"
     yield from ("links " + s for s in sorted(undefined & SYMBOLS))
     with open(path, "rb") as fh:
-        data = fh.read()
-    yield from ("holds the text %r" % s for s in STRINGS if s.encode() in data)
+        data = fh.read().lower()
+    yield from ("holds the text %r" % s for s in STRINGS if s.lower().encode() in data)
     traps = set(re.findall(rb"\bbrk\s+#(0x69|0xf00d)\b", run("xcrun", "otool", "-tv", path)))
     yield from ("has brk #" + t.decode() for t in sorted(traps))
 
 
 def check_bundle(app, info):
     yield from ("Info.plist asks for the scheme " + s for s in info.get("LSApplicationQueriesSchemes", [])
-                if s.startswith("stik"))
+                if s.lower().startswith(("stik", "altstore", "sidestore")))
     icons = info.get("CFBundleIcons", {})
     if not icons.get("CFBundlePrimaryIcon", {}).get("CFBundleIconName"):
         yield "Info.plist has no CFBundleIconName"

@@ -542,6 +542,17 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
 			${CMAKE_CURRENT_SOURCE_DIR}/Bridge/ARMSX2Bridge.h $<TARGET_FILE:ARMSX2iOS>
 		VERBATIM
 	)
+	if(ARMSX2_APP_STORE)
+		set(_ARMSX2_APP_STORE_ARGS $<TARGET_BUNDLE_DIR:ARMSX2iOS>)
+		if(CMAKE_GENERATOR STREQUAL "Xcode")
+			list(APPEND _ARMSX2_APP_STORE_ARGS "${CMAKE_BINARY_DIR}/ARMSX2iOS.xcodeproj/project.pbxproj")
+		endif()
+		add_custom_command(TARGET ARMSX2iOS POST_BUILD
+			COMMAND ${ARMSX2_PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_app_store.py
+				${_ARMSX2_APP_STORE_ARGS}
+			VERBATIM
+		)
+	endif()
 
 	target_compile_options(ARMSX2iOS PRIVATE $<$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>:-pipe>)
 	# With OBJCXX not enabled, CMake builds this target's .mm files as CXX. The core keeps its own warnings.
