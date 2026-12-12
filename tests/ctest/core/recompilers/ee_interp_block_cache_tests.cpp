@@ -4100,6 +4100,27 @@ TEST(EeInterpBlockCache, SpinLoopFastForwardRefusesWhatCanEndTheLap)
 	timer[12] = LW(reg::t3, 0x10, reg::t2);
 	ExpectNoSkip("a load from 0x10000010", timer);
 
+	// Direct-mapped non-RAM (BIOS ROM) loads and ROM blocks must never be spin-skipped or marked pure.
+	{
+		u32 saved_rom[4] = {};
+		std::memcpy(saved_rom, eeMem->ROM, sizeof(saved_rom));
+		std::memset(eeMem->ROM, 0, sizeof(saved_rom));
+		const u32 rom_val = 0x12345678u;
+		std::memcpy(eeMem->ROM, &rom_val, sizeof(rom_val));
+		std::vector<u32> bios_load = base;
+		bios_load[1] = LUI(reg::t2, 0xBFC0);
+		bios_load[12] = LW(reg::t3, 0, reg::t2);
+		ExpectNoSkip("a load from direct-mapped BIOS ROM", bios_load);
+
+		constexpr u32 kRomEdgeOffset = 0xFF8u;
+		std::memset(eeMem->ROM + kRomEdgeOffset, 0, 8);
+		NoJITImprovements::ResetEEBlockCache();
+		NoJITImprovements::EEBlockHeader* const rom_hdr = NoJITImprovements::LookupOrBuildEEBlock(0xBFC00000u + kRomEdgeOffset);
+		ASSERT_NE(rom_hdr, nullptr);
+		EXPECT_EQ(rom_hdr->flags & NoJITImprovements::BLOCK_FLAG_PURE, 0u);
+		std::memcpy(eeMem->ROM, saved_rom, sizeof(saved_rom));
+	}
+
 	std::vector<u32> written_base = base;
 	written_base[3] = ADDIU(reg::t3, reg::gp, 0);
 	written_base[4] = LW(reg::v0, 4, reg::t3);
