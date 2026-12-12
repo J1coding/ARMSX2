@@ -2461,17 +2461,23 @@ namespace NoJITImprovements
 					return true;
 				}
 				case 0x19: out.fn = rt ? Op_DADDIU : Op_NOP; out.rd = rt; out.rs = rs; out.imm = sext16; return true;
-#if defined(__aarch64__) || defined(_M_ARM64)
 				case 0x1C: // MMI
 				{
 					const u32 funct = code & 0x3Fu;
 					EeTapeFn fn = nullptr;
-					u8 m_rd = rd;
 					u8 m_rs = rs;
 					u8 m_rt = rt;
 					bool elide_zero = true;
 					switch (funct)
 					{
+						case 0x04: fn = Op_PLZCW; break;
+						case 0x10: fn = Op_MFHiLo<true, 1>; break;
+						case 0x11: fn = Op_MTHiLo<true, 1>; elide_zero = false; break;
+						case 0x12: fn = Op_MFHiLo<false, 1>; break;
+						case 0x13: fn = Op_MTHiLo<false, 1>; elide_zero = false; break;
+						case 0x18: fn = rd ? Op_Mult<false, 1, true> : Op_Mult<false, 1, false>; elide_zero = false; break;
+						case 0x19: fn = rd ? Op_Mult<true, 1, true> : Op_Mult<true, 1, false>; elide_zero = false; break;
+#if defined(__aarch64__) || defined(_M_ARM64)
 						case 0x08: // MMI0
 							switch (sa)
 							{
@@ -2565,25 +2571,19 @@ namespace NoJITImprovements
 								default: break;
 							}
 							break;
-						case 0x04: fn = Op_PLZCW; break;
-						case 0x10: fn = Op_MFHiLo<true, 1>; break;
-						case 0x11: fn = Op_MTHiLo<true, 1>; elide_zero = false; break;
-						case 0x12: fn = Op_MFHiLo<false, 1>; break;
-						case 0x13: fn = Op_MTHiLo<false, 1>; elide_zero = false; break;
-						case 0x18: fn = rd ? Op_Mult<false, 1, true> : Op_Mult<false, 1, false>; elide_zero = false; break;
-						case 0x19: fn = rd ? Op_Mult<true, 1, true> : Op_Mult<true, 1, false>; elide_zero = false; break;
 						case 0x34: fn = Op_PSLLH; m_rs = rt; m_rt = sa & 0xFu; break;
 						case 0x36: fn = Op_PSRLH; m_rs = rt; m_rt = sa & 0xFu; break;
 						case 0x37: fn = Op_PSRAH; m_rs = rt; m_rt = sa & 0xFu; break;
 						case 0x3C: fn = Op_PSLLW; m_rs = rt; m_rt = sa; break;
 						case 0x3E: fn = Op_PSRLW; m_rs = rt; m_rt = sa; break;
 						case 0x3F: fn = Op_PSRAW; m_rs = rt; m_rt = sa; break;
+#endif
 						default: break;
 					}
 					if (fn)
 					{
 						out.fn = (elide_zero && rd == 0) ? Op_NOP : fn;
-						out.rd = m_rd;
+						out.rd = rd;
 						out.rs = m_rs;
 						out.rt = m_rt;
 #ifdef PCSX2_RECOMPILER_TESTS
@@ -2593,7 +2593,6 @@ namespace NoJITImprovements
 					}
 					break;
 				}
-#endif
 				case 0x1E: out.fn = rt ? Op_LQ<true> : Op_LQ<false>; out.rd = rt; out.rs = rs; out.imm = sext16; return true;
 				case 0x1F: out.fn = Op_SQ; out.rs = rs; out.rt = rt; out.imm = sext16; return true;
 				case 0x20: out.fn = rt ? Op_Load<u8, true, 0, true, true> : Op_Load<u8, true, 0, false, true>; out.rd = rt; out.rs = rs; out.imm = sext16; return true;
