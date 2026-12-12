@@ -169,6 +169,13 @@ namespace NoJITImprovements
 		}
 	}
 
+	static __fi void NotifyHostWrite128(uptr host_ptr, u32 addr)
+	{
+		NotifyHostWrite(host_ptr);
+		if ((addr & 0xFFFu) > 0xFF0u) [[unlikely]]
+			NotifyHostWrite(host_ptr + 15);
+	}
+
 	static __fi void BeginActiveBlock(u32 phys_page)
 	{
 		g_active_block_phys_page = phys_page;

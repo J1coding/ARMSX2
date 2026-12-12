@@ -343,7 +343,7 @@ void TAKES_R128 vtlb_memWrite128(u32 mem, r128 value)
 		const uptr host_ptr = vmv.assumePtr(mem);
 		r128_store_unaligned((void*)host_ptr, value);
 		if (!CHECK_EEREC)
-			NoJITImprovements::NotifyHostWrite(host_ptr);
+			NoJITImprovements::NotifyHostWrite128(host_ptr, mem);
 	}
 	else
 	{

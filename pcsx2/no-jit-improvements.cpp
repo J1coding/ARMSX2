@@ -1952,10 +1952,11 @@ namespace NoJITImprovements
 		{
 			const u32 addr = gpr[op->rs].UL[0] + op->imm;
 			const uptr p = vmap[addr >> 12].raw() + addr;
-			if (static_cast<sptr>(p) < 0 || !Cop2SkipsSync(op, ctx, blk, rem, op->rt, true)) [[unlikely]]
+			if (static_cast<sptr>(p) < 0 || (addr & 0xFFFu) > 0xFF0u ||
+				!Cop2SkipsSync(op, ctx, blk, rem, op->rt, true)) [[unlikely]]
 				EE_TAIL(Op_Generic);
 			if (op->rt)
-				r128_store(&VU0.VF[op->rt].UQ, r128_load(reinterpret_cast<const void*>(p)));
+				r128_store(&VU0.VF[op->rt].UQ, r128_load_unaligned(reinterpret_cast<const void*>(p)));
 			EE_NEXT();
 		}
 
@@ -1963,7 +1964,8 @@ namespace NoJITImprovements
 		{
 			const u32 addr = gpr[op->rs].UL[0] + op->imm;
 			const uptr p = vmap[addr >> 12].raw() + addr;
-			if (static_cast<sptr>(p) < 0 || !Cop2SkipsSync(op, ctx, blk, rem, op->rt, false)) [[unlikely]]
+			if (static_cast<sptr>(p) < 0 || (addr & 0xFFFu) > 0xFF0u ||
+				!Cop2SkipsSync(op, ctx, blk, rem, op->rt, false)) [[unlikely]]
 				EE_TAIL(Op_Generic);
 			r128_store_unaligned(reinterpret_cast<void*>(p), r128_load(&VU0.VF[op->rt].UQ));
 			const uptr off = p - ctx->eeMemBase;

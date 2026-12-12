@@ -310,7 +310,7 @@ static __fi void TAKES_R128 vtlb_memWrite128Fast(u32 addr, r128 value)
 			const uptr host_ptr = vmv.assumePtr(addr);
 			r128_store_unaligned(reinterpret_cast<void*>(host_ptr), value);
 			if (!ee_rec)
-				NoJITImprovements::NotifyHostWrite(host_ptr);
+				NoJITImprovements::NotifyHostWrite128(host_ptr, addr);
 			return;
 		}
 	}
