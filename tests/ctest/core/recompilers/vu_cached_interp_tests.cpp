@@ -1517,4 +1517,91 @@ TEST(VuCachedInterp, ScalarFallbackCompilesStayBounded)
 	vuRegs[0] = *vu0_saved;
 }
 
+TEST(VuCachedInterp, StandaloneVuMicroFreezeClearsSegmentsWithoutWipingPipes)
+{
+	ASSERT_TRUE(RecompilerTestEnvironment::IsReady());
+	const auto vu0_saved = std::make_unique<VURegs>(vuRegs[0]);
+	const auto vu1_saved = std::make_unique<VURegs>(vuRegs[1]);
+	const bool saved_uses_handler = g_vu0MemUsesHandler;
+	const u64 saved_ee_cycle = cpuRegs.cycle;
+	BaseVUmicroCPU* const saved_vu0_cpu = CpuVU0;
+	CpuVU0 = &CpuIntVU0;
+	g_vu0MemUsesHandler = true;
+
+	const auto write_micro = [](const std::vector<VuOp>& ops) {
+		std::memset(VU0.Micro, 0, VU0_PROGSIZE);
+		for (size_t i = 0; i < ops.size(); ++i)
+		{
+			std::memcpy(VU0.Micro + i * 8, &ops[i].lower, 4);
+			std::memcpy(VU0.Micro + i * 8 + 4, &ops[i].upper, 4);
+		}
+	};
+
+	// State B: Program B writes vf4 in pair 0 and has an in-flight fmac pipe entry.
+	const std::vector<VuOp> progB = {
+		{VMOVE_L(mask::xyzw, vf::vf4, vf::vf3), VNOP_U()},
+		NopPair(),
+		NopPair(),
+		EBitNopPair(),
+		NopPair(),
+	};
+	CpuIntVU0.Reset();
+	write_micro(progB);
+	VU0.VI[REG_TPC].UL = 0;
+	VU0.VI[REG_VPU_STAT].UL = 1;
+	VU0.flags = 0;
+	VU0.cycle = 100;
+	VU0.fmaccount = 1;
+	VU0.fmacreadpos = 0;
+	VU0.fmacwritepos = 1;
+	VU0.fmac[0] = {98, 4, 5, 0, 0};
+	for (u32 k = 0; k < 4; ++k)
+	{
+		VU0.VF[3].F[k] = 9.0f;
+		VU0.VF[4].F[k] = 1.0f;
+	}
+	SaveStateBase::VmStateBuffer state_buf;
+	{
+		VuMicroFreezeState saver(state_buf, true);
+		ASSERT_TRUE(saver.FreezeVuMicro());
+	}
+
+	// State A: Program A is pure NOPs so lookahead caches segment[0] and defers sync.
+	const std::vector<VuOp> progA = {
+		NopPair(),
+		NopPair(),
+		NopPair(),
+		EBitNopPair(),
+		NopPair(),
+	};
+	CpuIntVU0.Reset();
+	write_micro(progA);
+	VU0.VI[REG_TPC].UL = 0;
+	VU0.VI[REG_VPU_STAT].UL = 1;
+	VU0.flags = 0;
+	VU0.cycle = 100;
+	cpuRegs.cycle = 102;
+	vu0SyncForTransfer(4, false);
+
+	// Load State B via standalone vuMicroFreeze() (as savestate load does).
+	write_micro(progB);
+	{
+		VuMicroFreezeState loader(state_buf, false);
+		ASSERT_TRUE(loader.FreezeVuMicro());
+	}
+	EXPECT_EQ(VU0.fmaccount, 1u);
+
+	// Stale s_segments[0] from Program A would defer instead of running Program B's VMOVE.
+	cpuRegs.cycle = 102;
+	vu0SyncForTransfer(4, false);
+	EXPECT_EQ(VU0.VF[4].F[0], 9.0f);
+
+	CpuIntVU0.Reset();
+	CpuVU0 = saved_vu0_cpu;
+	g_vu0MemUsesHandler = saved_uses_handler;
+	cpuRegs.cycle = saved_ee_cycle;
+	vuRegs[1] = *vu1_saved;
+	vuRegs[0] = *vu0_saved;
+}
+
 } // namespace recompiler_tests
