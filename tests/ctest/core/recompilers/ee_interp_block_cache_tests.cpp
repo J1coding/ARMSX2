@@ -5117,3 +5117,116 @@ TEST(EeInterpBlockCache, TapeMultHiLoPipe1AndPlzcwExact)
 	EXPECT_GT(NoJITImprovements::GetTapeSpecializedOpCountForTest(), 0u);
 	EXPECT_GT(NoJITImprovements::GetTapeMmiOpCountForTest(), 0u);
 }
+
+TEST(EeInterpBlockCache, SkipMpegHackMatchesInCachedAndStepInterpreter)
+{
+	const ScopedInterpCacheEnv env;
+	struct ScopedSkipMpeg
+	{
+		bool prev;
+		explicit ScopedSkipMpeg(bool on) : prev(EmuConfig.Gamefixes.SkipMPEGHack) { EmuConfig.Gamefixes.SkipMPEGHack = on; }
+		~ScopedSkipMpeg() { EmuConfig.Gamefixes.SkipMPEGHack = prev; }
+	};
+	const ScopedSkipMpeg skip_guard(false);
+
+	constexpr u32 kFnPc = kProgPc + 0x100u;
+	constexpr u32 kFlagPtr = kScratch + 0x80u;
+	constexpr u32 kNaturalV0 = 0x0EADBEEFu;
+	constexpr u64 kT0Sentinel = UINT64_C(0xCAFEBABEDEADBEEF);
+
+	LoadWords(kFnPc, {
+		LW(reg::t0, 0x40, reg::a0),
+		JR(reg::ra),
+		LW(reg::v0, 0, reg::t0),
+	});
+	// Near-miss with offset 0x44 must never be skipped.
+	constexpr u32 kNearMissPc = kProgPc + 0x200u;
+	LoadWords(kNearMissPc, {
+		LW(reg::t0, 0x44, reg::a0),
+		JR(reg::ra),
+		LW(reg::v0, 0, reg::t0),
+	});
+	// Caller that calls kFnPc via JAL (exercises chaining and non-zero s_issue entry).
+	constexpr u32 kCallerPc = kProgPc;
+	LoadWords(kCallerPc, {
+		JAL(kFnPc),
+		NOP,
+		JR(reg::k0),
+		NOP,
+	});
+
+	auto seed = [&](u32 entry, u32 a0_val) {
+		ResetAndSeedBase(entry);
+		memWrite32(kScratch + 0x40u, kFlagPtr);
+		memWrite32(kScratch + 0x44u, kFlagPtr);
+		memWrite32(kFlagPtr, kNaturalV0);
+		cpuRegs.GPR.n.a0.UD[0] = a0_val;
+		cpuRegs.GPR.n.t0.UD[0] = kT0Sentinel;
+		cpuRegs.GPR.n.v0.UD[0] = 0;
+		cpuRegs.GPR.n.k0.UD[0] = kParkingPc;
+	};
+
+	auto run_step = [&](u32 entry, u32 a0_val) {
+		seed(entry, a0_val);
+		for (u32 i = 0; i < 64 && cpuRegs.pc != kParkingPc; ++i)
+			intCpu.Step();
+		EXPECT_EQ(cpuRegs.pc, kParkingPc);
+	};
+
+	auto run_cached = [&](u32 entry, u32 a0_val) {
+		seed(entry, a0_val);
+		const u64 iters = intEeExecuteCachedForTest(kParkingPc, 64);
+		EXPECT_LT(iters, 64u);
+		EXPECT_EQ(cpuRegs.pc, kParkingPc);
+	};
+
+	// 1. SkipMPEGHack = false: both step and cached execute normally.
+	intCpu.Reset();
+	EmuConfig.Gamefixes.SkipMPEGHack = false;
+	run_step(kFnPc, kScratch);
+	EXPECT_EQ(cpuRegs.GPR.n.v0.UD[0], static_cast<u64>(kNaturalV0));
+	EXPECT_EQ(cpuRegs.GPR.n.t0.UL[0], kFlagPtr);
+
+	run_cached(kCallerPc, kScratch);
+	EXPECT_EQ(cpuRegs.GPR.n.v0.UD[0], static_cast<u64>(kNaturalV0));
+	EXPECT_EQ(cpuRegs.GPR.n.t0.UL[0], kFlagPtr);
+
+	// 2. Toggle SkipMPEGHack = true WITHOUT resetting intCpu: cache must invalidate,
+	//    v0 becomes 1, and [a0+0x40] is never read (even when a0 is unmapped).
+	EmuConfig.Gamefixes.SkipMPEGHack = true;
+	run_step(kFnPc, kUnmapped);
+	EXPECT_EQ(cpuRegs.GPR.n.v0.UD[0], 1u);
+	EXPECT_EQ(cpuRegs.GPR.n.t0.UD[0], kT0Sentinel);
+
+	run_cached(kCallerPc, kUnmapped);
+	EXPECT_EQ(cpuRegs.GPR.n.v0.UD[0], 1u);
+	EXPECT_EQ(cpuRegs.GPR.n.t0.UD[0], kT0Sentinel);
+
+	run_cached(kFnPc, kUnmapped);
+	EXPECT_EQ(cpuRegs.GPR.n.v0.UD[0], 1u);
+	EXPECT_EQ(cpuRegs.GPR.n.t0.UD[0], kT0Sentinel);
+
+	// 3. Near-miss still executes normally when SkipMPEGHack = true.
+	run_step(kNearMissPc, kScratch);
+	EXPECT_EQ(cpuRegs.GPR.n.v0.UD[0], static_cast<u64>(kNaturalV0));
+	run_cached(kNearMissPc, kScratch);
+	EXPECT_EQ(cpuRegs.GPR.n.v0.UD[0], static_cast<u64>(kNaturalV0));
+
+	// 4. Toggle SkipMPEGHack back to false WITHOUT resetting intCpu: cached block must rebuild.
+	EmuConfig.Gamefixes.SkipMPEGHack = false;
+	run_cached(kCallerPc, kScratch);
+	EXPECT_EQ(cpuRegs.GPR.n.v0.UD[0], static_cast<u64>(kNaturalV0));
+	EXPECT_EQ(cpuRegs.GPR.n.t0.UL[0], kFlagPtr);
+
+	// 5. Delay slot at kFnPc with SkipMPEGHack = true must NOT trigger the skip (cpuRegs.branch != 0).
+	EmuConfig.Gamefixes.SkipMPEGHack = true;
+	constexpr u32 kBranchBeforeFn = kFnPc - 4u;
+	LoadWords(kBranchBeforeFn, {BEQ(reg::zero, reg::zero, 1)});
+	// With offset 1 from kBranchBeforeFn, branch target is kFnPc + 4 (JR ra -> park),
+	// while delay slot is kFnPc (lw t0, 0x40(a0)).
+	seed(kBranchBeforeFn, kScratch);
+	cpuRegs.GPR.n.ra.UD[0] = kParkingPc;
+	intCpu.Step(); // BEQ executes delay slot at kFnPc with cpuRegs.branch != 0
+	EXPECT_EQ(cpuRegs.GPR.n.t0.UL[0], kFlagPtr);
+	EXPECT_EQ(cpuRegs.GPR.n.v0.UD[0], 0u);
+}
