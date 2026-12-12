@@ -20,6 +20,7 @@
 #include <chrono>
 #include <csignal>
 #include <map>
+#include <unordered_map>
 #include <cstdlib>
 #include <cstring>
 #include <condition_variable>
@@ -207,6 +208,7 @@ static uint32_t s_gsdump_at = 30;         // --gsdump-at F: start recording afte
 static std::string s_shots_prefix;         // --shots <prefix>: per-frame PNG basename
 static uint32_t s_shots_every = 1;        // --shots-every N: one PNG every N frames
 static uint32_t s_shots_from = 0;         // --shots-from F: first frame to capture
+static bool s_ee_pc_profile = false;      // --ee-pc-profile: sample the EE PC through a liverun
 
 // twindiff (cross-BUILD divergence finder) state — see the big comment above
 // RunTwinDump. The same byte-identical runner is built in two trees (working
@@ -1103,6 +1105,8 @@ static void PrintCommandLineHelp(const char* progname)
 	std::fprintf(stderr, "               frame N, from the CPU thread, as the input manager does for a bound key, with the pause hold of the\n");
 	std::fprintf(stderr, "               frame-by-frame liverun let go, as a running VM has none. Repeatable.\n");
 	std::fprintf(stderr, "  --pad-script <file>: in a --liverun, play this pad script (SIO/Pad/PadScript.h), frame 0 at the savestate load.\n");
+	std::fprintf(stderr, "  --ee-pc-profile: in a --liverun, sample the EE PC every 100 us and print the hottest PCs, 256-byte ranges\n");
+	std::fprintf(stderr, "               and the code around the hottest one: where the game spends its EE time.\n");
 	std::fprintf(stderr, "  --pad-record <file>: in a --liverun, record the pad input as a pad script, frame 0 at the savestate load.\n");
 	std::fprintf(stderr, "  --frame-hashes <file>: in a --liverun, write one line per frame: frame, EE cycle, hashes of the EE registers,\n");
 	std::fprintf(stderr, "               EE RAM and scratchpad, IOP RAM, VU0 and VU1 memory, VU0's registers, and every PATH1 byte sent so far.\n");
@@ -1279,6 +1283,11 @@ bool EERunner::ParseCommandLineArgs(int argc, char* argv[], VMBootParameters& pa
 					return false;
 				}
 				s_shots_from = n.value();
+				continue;
+			}
+			else if (CHECK_ARG("--ee-pc-profile"))
+			{
+				s_ee_pc_profile = true;
 				continue;
 			}
 			else if (CHECK_ARG("--perf-jitdump"))
@@ -5583,6 +5592,30 @@ static void WriteFrameHashes(std::FILE* out, u32 frame)
 		static_cast<unsigned long long>(vu0_regs), static_cast<unsigned long long>(XXH3_64bits_digest(&s_path1_hash)));
 }
 
+// Racy reads of cpuRegs.pc from another thread: a statistical profile, good to a sample or two.
+static void ReportPcProfile(const std::unordered_map<u32, u32>& hist, u64 samples)
+{
+	if (samples == 0)
+		return;
+	std::unordered_map<u32, u32> ranges;
+	for (const auto& [pc, n] : hist)
+		ranges[pc & ~0xFFu] += n;
+	const auto top = [](const std::unordered_map<u32, u32>& m, size_t count) {
+		std::vector<std::pair<u32, u32>> v(m.begin(), m.end());
+		std::sort(v.begin(), v.end(), [](const auto& a, const auto& b) { return a.second > b.second; });
+		v.resize(std::min(v.size(), count));
+		return v;
+	};
+	Console.WriteLn(fmt::format("@PCPROF@ {} samples, {} distinct PCs", samples, hist.size()));
+	for (const auto& [base, n] : top(ranges, 12))
+		Console.WriteLn(fmt::format("@PCPROF@ range {:#010x}-{:#010x} {:5.1f}%", base, base + 0xFF, 100.0 * n / samples));
+	const auto pcs = top(hist, 24);
+	for (const auto& [pc, n] : pcs)
+		Console.WriteLn(fmt::format("@PCPROF@ pc {:#010x} {:5.1f}%", pc, 100.0 * n / samples));
+	if (!pcs.empty())
+		DisasmBlock(pcs[0].first - 0x40, 64);
+}
+
 static int RunLiveRun()
 {
 	Error error;
@@ -5645,6 +5678,21 @@ static int RunLiveRun()
 		EmuConfig.Cpu.Recompiler.EnableVU0 ? "jit" : "interp",
 		EmuConfig.Cpu.Recompiler.EnableVU1 ? "jit" : "interp",
 		EmuConfig.Speedhacks.vuThread ? "on" : "off", s_frames));
+
+	std::unordered_map<u32, u32> pc_hist;
+	u64 pc_samples = 0;
+	std::thread pc_profiler;
+	if (s_ee_pc_profile)
+	{
+		pc_profiler = std::thread([&pc_hist, &pc_samples]() {
+			while (!s_liverun_done.load(std::memory_order_relaxed))
+			{
+				pc_hist[cpuRegs.pc]++;
+				pc_samples++;
+				std::this_thread::sleep_for(std::chrono::microseconds(100));
+			}
+		});
+	}
 
 	std::thread watchdog([]() {
 		uint32_t last = 0;
@@ -5911,6 +5959,11 @@ static int RunLiveRun()
 	if (stormthread.joinable())
 		stormthread.join();
 	watchdog.join();
+	if (pc_profiler.joinable())
+	{
+		pc_profiler.join();
+		ReportPcProfile(pc_hist, pc_samples);
+	}
 
 	// Per-frame GS stats (averaged over g_perfmon's last 32-frame window): draws, render
 	// passes, readbacks (RB), texture copies/uploads. Read cross-thread while the VM is
