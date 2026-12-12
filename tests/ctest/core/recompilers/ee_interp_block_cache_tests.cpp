@@ -4455,7 +4455,7 @@ TEST(EeInterpBlockCache, FaultsStoresAndClockReadsSeeExactStateInEveryPlace)
 		{"an address error", LW(reg::v1, 2, reg::a2)},
 		{"a timer read", LW(reg::v1, 0, reg::a2)},
 		{"a Count read", MFC0(reg::v1, kCp0Count)},
-		{"a generic op", MULT(reg::t3, reg::t2)},
+		{"a generic op", DIV(reg::t3, reg::t2)},
 	};
 	for (const Placed& placed : words)
 	{

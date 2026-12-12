@@ -550,6 +550,42 @@ namespace NoJITImprovements
 			EE_NEXT();
 		}
 
+		// Half 1 is MULT1 and MULTU1, which use the upper words of HI and LO.
+		template <bool Unsigned, int Half, bool WriteRd>
+		static EE_RET_TYPE Op_Mult(EE_ARGS)
+		{
+			const s64 res = Unsigned ? static_cast<s64>(static_cast<u64>(gpr[op->rs].UL[0]) * gpr[op->rt].UL[0]) :
+									   static_cast<s64>(gpr[op->rs].SL[0]) * gpr[op->rt].SL[0];
+			cpuRegs.LO.SD[Half] = static_cast<s32>(res);
+			cpuRegs.HI.SD[Half] = static_cast<s32>(res >> 32);
+			if constexpr (WriteRd)
+				gpr[op->rd].UD[0] = cpuRegs.LO.UD[Half];
+			EE_NEXT();
+		}
+
+		template <bool Hi, int Half>
+		static EE_RET_TYPE Op_MFHiLo(EE_ARGS)
+		{
+			gpr[op->rd].UD[0] = (Hi ? cpuRegs.HI : cpuRegs.LO).UD[Half];
+			EE_NEXT();
+		}
+
+		template <bool Hi, int Half>
+		static EE_RET_TYPE Op_MTHiLo(EE_ARGS)
+		{
+			(Hi ? cpuRegs.HI : cpuRegs.LO).UD[Half] = gpr[op->rs].UD[0];
+			EE_NEXT();
+		}
+
+		static EE_RET_TYPE Op_PLZCW(EE_ARGS)
+		{
+			const s32 lo = gpr[op->rs].SL[0];
+			const s32 hi = gpr[op->rs].SL[1];
+			gpr[op->rd].UL[0] = Common::CountLeadingSignBits(lo) - 1;
+			gpr[op->rd].UL[1] = Common::CountLeadingSignBits(hi) - 1;
+			EE_NEXT();
+		}
+
 		static EE_RET_TYPE Op_AND(EE_ARGS)
 		{
 			gpr[op->rd].UD[0] = gpr[op->rs].UD[0] & gpr[op->rt].UD[0];
@@ -2240,6 +2276,12 @@ namespace NoJITImprovements
 						case 0x0A: out.fn = rd ? Op_MOVZ : Op_NOP; out.rd = rd; out.rs = rs; out.rt = rt; return true;
 						case 0x0B: out.fn = rd ? Op_MOVN : Op_NOP; out.rd = rd; out.rs = rs; out.rt = rt; return true;
 						case 0x0F: out.fn = Op_NOP; return true; // SYNC
+						case 0x10: out.fn = rd ? Op_MFHiLo<true, 0> : Op_NOP; out.rd = rd; return true;
+						case 0x11: out.fn = Op_MTHiLo<true, 0>; out.rs = rs; return true;
+						case 0x12: out.fn = rd ? Op_MFHiLo<false, 0> : Op_NOP; out.rd = rd; return true;
+						case 0x13: out.fn = Op_MTHiLo<false, 0>; out.rs = rs; return true;
+						case 0x18: out.fn = rd ? Op_Mult<false, 0, true> : Op_Mult<false, 0, false>; out.rd = rd; out.rs = rs; out.rt = rt; return true;
+						case 0x19: out.fn = rd ? Op_Mult<true, 0, true> : Op_Mult<true, 0, false>; out.rd = rd; out.rs = rs; out.rt = rt; return true;
 						case 0x14: out.fn = rd ? Op_DSLLV : Op_NOP; out.rd = rd; out.rs = rs; out.rt = rt; return true;
 						case 0x16: out.fn = rd ? Op_DSRLV : Op_NOP; out.rd = rd; out.rs = rs; out.rt = rt; return true;
 						case 0x17: out.fn = rd ? Op_DSRAV : Op_NOP; out.rd = rd; out.rs = rs; out.rt = rt; return true;
@@ -2521,6 +2563,13 @@ namespace NoJITImprovements
 								default: break;
 							}
 							break;
+						case 0x04: fn = Op_PLZCW; break;
+						case 0x10: fn = Op_MFHiLo<true, 1>; break;
+						case 0x11: fn = Op_MTHiLo<true, 1>; elide_zero = false; break;
+						case 0x12: fn = Op_MFHiLo<false, 1>; break;
+						case 0x13: fn = Op_MTHiLo<false, 1>; elide_zero = false; break;
+						case 0x18: fn = rd ? Op_Mult<false, 1, true> : Op_Mult<false, 1, false>; elide_zero = false; break;
+						case 0x19: fn = rd ? Op_Mult<true, 1, true> : Op_Mult<true, 1, false>; elide_zero = false; break;
 						case 0x34: fn = Op_PSLLH; m_rs = rt; m_rt = sa & 0xFu; break;
 						case 0x36: fn = Op_PSRLH; m_rs = rt; m_rt = sa & 0xFu; break;
 						case 0x37: fn = Op_PSRAH; m_rs = rt; m_rt = sa & 0xFu; break;
