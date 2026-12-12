@@ -3156,7 +3156,8 @@ namespace NoJITImprovements
 
 			// intCheckWaitLoop owns MAY_WAITLOOP blocks, and a branch with its delay slot left out stops the tape.
 			u32 gpr_writes = 0;
-			bool pure = (flags & BLOCK_FLAG_MAY_WAITLOOP) == 0 &&
+			bool pure = phys_page != kRomPageSentinel &&
+						(flags & BLOCK_FLAG_MAY_WAITLOOP) == 0 &&
 						(flags & (BLOCK_FLAG_ENDS_WITH_BRANCH | BLOCK_FLAG_HAS_CACHED_DELAY)) != BLOCK_FLAG_ENDS_WITH_BRANCH;
 			for (u32 w = 0; pure && w < count + has_cached_delay; ++w)
 				pure = IsSpinPureOp(dst_code[w], gpr_writes);
