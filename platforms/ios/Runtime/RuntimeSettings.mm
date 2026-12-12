@@ -185,6 +185,7 @@ bool ARMSX2ResolveFastBootForISO(const std::string& isoPath)
     return globalFastBoot;
 }
 
+#ifndef ARMSX2_APP_STORE
 int ARMSX2GetIOSMajorVersion()
 {
     NSOperatingSystemVersion version = [[NSProcessInfo processInfo] operatingSystemVersion];
@@ -257,6 +258,7 @@ void ARMSX2ApplyJITScriptProtocol(const char* reason)
         reason ? reason : "unknown", ARMSX2GetIOSMajorVersion(), jitProtocol.c_str());
     std::fflush(stderr);
 }
+#endif
 
 void ARMSX2DisableRetroAchievementsHardcoreForIOS(SettingsInterface* si, const char* reason)
 {

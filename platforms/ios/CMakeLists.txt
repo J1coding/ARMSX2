@@ -508,9 +508,6 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
 		"-framework GameController"
 		"-framework CoreHaptics"
 	)
-	if(NOT ARMSX2_MAC_CATALYST)
-		list(APPEND ARMSX2_APPLE_FRAMEWORKS "-framework OpenGLES")
-	endif()
 
 	target_link_libraries(ARMSX2iOS PRIVATE
 		armsx2core::PCSX2

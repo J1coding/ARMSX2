@@ -74,7 +74,7 @@ static void ARMSX2ResolveIdleVMPrewarm()
 
 extern "C" bool ARMSX2_IsIdleVMPrewarmResolved()
 {
-#if TARGET_OS_SIMULATOR
+#if TARGET_OS_SIMULATOR || defined(ARMSX2_APP_STORE)
     return true;
 #else
     return s_idleVMPrewarmResolved.load(std::memory_order_acquire);
@@ -172,7 +172,7 @@ static void ARMSX2StartJITKeepalive()
 }
 
 - (void)prepareVMThreadForIdle {
-#if !TARGET_OS_SIMULATOR
+#if !TARGET_OS_SIMULATOR && !defined(ARMSX2_APP_STORE)
     ARMSX2ApplyJITScriptProtocol("idle-vm-prewarm");
     const bool jitAlive = DarwinMisc::IsJITAvailable() && DarwinMisc::ValidateJITAlive();
     if (!jitAlive) {
@@ -186,11 +186,15 @@ static void ARMSX2StartJITKeepalive()
     std::fprintf(stderr, "@@BOOT_IDLE_PREWARM@@ jit=1 action=prepare\n");
     std::fflush(stderr);
     [self startVMThreadRequestingBoot:NO];
+#else
+    ARMSX2ResolveIdleVMPrewarm();
 #endif
 }
 
 - (void)startVMThreadRequestingBoot:(BOOL)requestBoot {
+#ifndef ARMSX2_APP_STORE
     ARMSX2ApplyJITScriptProtocol("start-vm-thread");
+#endif
     bool requestedJIT = !DarwinMisc::iPSX2_FORCE_EE_INTERP;
     {
         std::unique_lock<std::mutex> lk(s_vmMutex);
@@ -470,7 +474,9 @@ static void ARMSX2StartJITKeepalive()
                 auto lock = Host::GetSettingsLock();
                 ARMSX2EnsureIOSSpeedhackDefaults(s_settings_interface);
                 ARMSX2RepairIOSARM64JITSettings(s_settings_interface, "pre-vm-initialize");
+#ifndef ARMSX2_APP_STORE
                 ARMSX2MigrateJITScriptProtocolForIOS(s_settings_interface, "pre-vm-initialize");
+#endif
                 ARMSX2IOSSanitizeFolderSettings(s_settings_interface, EmuFolders::DataRoot, "pre-vm-initialize");
                 VMManager::Internal::LoadStartupSettings();
             }
@@ -505,7 +511,9 @@ static void ARMSX2StartJITKeepalive()
                 DarwinMisc::iPSX2_FORCE_EE_INTERP ? 1 : 0);
             std::fflush(stderr);
 
+#ifndef ARMSX2_APP_STORE
             ARMSX2ApplyJITScriptProtocol("pre-vm-initialize");
+#endif
 
             Error bootError;
             const VMBootResult bootResult = VMManager::Initialize(boot_params, &bootError);

@@ -258,8 +258,10 @@ class AppStoreSourceGuardsTests(unittest.TestCase):
         vtlb = self._read("pcsx2/vtlb.cpp")
         self.assertRegex(
             vtlb,
-            r"#ifndef\s+ARMSX2_APP_STORE\s*\n\s*if\s*\(SysMemory::HasCodeMemory\(\)\).*?PageFaultHandler::Install\(&error\)",
-            re.DOTALL,
+            re.compile(
+                r"#ifndef\s+ARMSX2_APP_STORE\s*\n\s*if\s*\(SysMemory::HasCodeMemory\(\)\).*?PageFaultHandler::Install\(&error\)",
+                re.DOTALL,
+            ),
         )
 
     def test_recompiler_defaults_off_under_app_store(self):
@@ -273,29 +275,33 @@ class AppStoreSourceGuardsTests(unittest.TestCase):
         cfg_body = m_cfg.group(0)
         self.assertRegex(
             cfg_body,
-            r"#ifdef\s+ARMSX2_APP_STORE\b.*?"
-            r"EnableEE\s*=\s*false;.*?"
-            r"EnableIOP\s*=\s*false;.*?"
-            r"EnableVU0\s*=\s*false;.*?"
-            r"EnableVU1\s*=\s*false;.*?"
-            r"EnableFastmem\s*=\s*false;.*?"
-            r"#else",
-            re.DOTALL,
+            re.compile(
+                r"#ifdef\s+ARMSX2_APP_STORE\b.*?"
+                r"EnableEE\s*=\s*false;.*?"
+                r"EnableIOP\s*=\s*false;.*?"
+                r"EnableVU0\s*=\s*false;.*?"
+                r"EnableVU1\s*=\s*false;.*?"
+                r"EnableFastmem\s*=\s*false;.*?"
+                r"#else",
+                re.DOTALL,
+            ),
         )
 
         scene = self._read("platforms/ios/Runtime/SceneDelegate.mm")
         self.assertRegex(
             scene,
-            r"#ifdef\s+ARMSX2_APP_STORE\b.*?"
-            r'SetIntValue\("EmuCore/CPU",\s*"CoreType",\s*1\).*?'
-            r'SetBoolValue\("EmuCore/CPU",\s*"UseArm64Dynarec",\s*false\).*?'
-            r'SetBoolValue\("EmuCore/CPU/Recompiler",\s*"EnableEE",\s*false\).*?'
-            r'SetBoolValue\("EmuCore/CPU/Recompiler",\s*"EnableIOP",\s*false\).*?'
-            r'SetBoolValue\("EmuCore/CPU/Recompiler",\s*"EnableVU0",\s*false\).*?'
-            r'SetBoolValue\("EmuCore/CPU/Recompiler",\s*"EnableVU1",\s*false\).*?'
-            r'SetBoolValue\("EmuCore/CPU/Recompiler",\s*"EnableFastmem",\s*false\).*?'
-            r"#else",
-            re.DOTALL,
+            re.compile(
+                r"#ifdef\s+ARMSX2_APP_STORE\b.*?"
+                r'SetIntValue\("EmuCore/CPU",\s*"CoreType",\s*1\).*?'
+                r'SetBoolValue\("EmuCore/CPU",\s*"UseArm64Dynarec",\s*false\).*?'
+                r'SetBoolValue\("EmuCore/CPU/Recompiler",\s*"EnableEE",\s*false\).*?'
+                r'SetBoolValue\("EmuCore/CPU/Recompiler",\s*"EnableIOP",\s*false\).*?'
+                r'SetBoolValue\("EmuCore/CPU/Recompiler",\s*"EnableVU0",\s*false\).*?'
+                r'SetBoolValue\("EmuCore/CPU/Recompiler",\s*"EnableVU1",\s*false\).*?'
+                r'SetBoolValue\("EmuCore/CPU/Recompiler",\s*"EnableFastmem",\s*false\).*?'
+                r"#else",
+                re.DOTALL,
+            ),
         )
 
 

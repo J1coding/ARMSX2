@@ -375,7 +375,7 @@ size_t HostSys::GetRuntimeCacheLineSize()
 
 #ifdef ARCH_ARM64
 
-#if TARGET_OS_IPHONE
+#if TARGET_OS_IPHONE && !defined(ARMSX2_APP_STORE)
 static void* s_legacy_code_base = nullptr;
 static size_t s_legacy_code_size = 0;
 static bool s_legacy_is_writable = true;
@@ -385,7 +385,7 @@ static bool s_legacy_range_log_done = false;
 static thread_local int s_code_write_depth = 0;
 static thread_local int s_code_write_range_full_depth = 0;
 
-#if TARGET_OS_IPHONE
+#if TARGET_OS_IPHONE && !defined(ARMSX2_APP_STORE)
 static bool LegacyProtectCodeRange(void* address, size_t size, int prot, const char* tag)
 {
 	if (!s_legacy_code_base || !address || size == 0)
@@ -440,7 +440,7 @@ void HostSys::BeginCodeWrite()
 {
 	if ((s_code_write_depth++) == 0)
 	{
-#if TARGET_OS_IPHONE
+#if TARGET_OS_IPHONE && !defined(ARMSX2_APP_STORE)
 		if (DarwinMisc::g_code_rw_offset == 0 &&
 			DarwinMisc::GetJitMode() == DarwinMisc::JitMode::Legacy && s_legacy_code_base)
 		{
@@ -456,15 +456,13 @@ void HostSys::BeginCodeWrite()
 				s_legacy_is_writable = true;
 			}
 		}
-#ifndef ARMSX2_APP_STORE
 		else if (DarwinMisc::g_code_rw_offset == 0)
 		{
 			static auto func = reinterpret_cast<void (*)(int)>(dlsym(RTLD_DEFAULT, "pthread_jit_write_protect_np"));
 			if (func)
 				func(0);
 		}
-#endif
-#else
+#elif !TARGET_OS_IPHONE
 		// [jit-transplant] Skip the MAP_JIT toggle when a dual-mapping is
 		// active (ARMSX2_FORCE_DUAL_MAP test hook): writes go through the RW
 		// alias, there is no MAP_JIT region, and the toggle is meaningless.
@@ -480,7 +478,7 @@ void HostSys::EndCodeWrite()
 	pxAssert(s_code_write_depth > 0);
 	if ((--s_code_write_depth) == 0)
 	{
-#if TARGET_OS_IPHONE
+#if TARGET_OS_IPHONE && !defined(ARMSX2_APP_STORE)
 		if (DarwinMisc::g_code_rw_offset == 0 &&
 			DarwinMisc::GetJitMode() == DarwinMisc::JitMode::Legacy && s_legacy_code_base)
 		{
@@ -496,15 +494,13 @@ void HostSys::EndCodeWrite()
 				s_legacy_is_writable = false;
 			}
 		}
-#ifndef ARMSX2_APP_STORE
 		else if (DarwinMisc::g_code_rw_offset == 0)
 		{
 			static auto func = reinterpret_cast<void (*)(int)>(dlsym(RTLD_DEFAULT, "pthread_jit_write_protect_np"));
 			if (func)
 				func(1);
 		}
-#endif
-#else
+#elif !TARGET_OS_IPHONE
 		// [jit-transplant] See BeginCodeWrite — no toggle under a dual-mapping.
 		if (DarwinMisc::g_code_rw_offset == 0)
 			pthread_jit_write_protect_np(1);
@@ -514,7 +510,7 @@ void HostSys::EndCodeWrite()
 
 void HostSys::BeginCodeWriteRange(void* address, size_t size)
 {
-#if TARGET_OS_IPHONE
+#if TARGET_OS_IPHONE && !defined(ARMSX2_APP_STORE)
 	if (DarwinMisc::g_code_rw_offset == 0 &&
 		DarwinMisc::GetJitMode() == DarwinMisc::JitMode::Legacy && s_legacy_code_base &&
 		LegacyProtectCodeRange(address, size, PROT_READ | PROT_WRITE, "range_rw"))
@@ -535,7 +531,7 @@ void HostSys::EndCodeWriteRange(void* address, size_t size)
 		return;
 	}
 
-#if TARGET_OS_IPHONE
+#if TARGET_OS_IPHONE && !defined(ARMSX2_APP_STORE)
 	if (DarwinMisc::g_code_rw_offset == 0 &&
 		DarwinMisc::GetJitMode() == DarwinMisc::JitMode::Legacy && s_legacy_code_base)
 	{
@@ -1374,7 +1370,7 @@ void DarwinMisc::MunmapCodeDualMap(void* rx_ptr, size_t size)
 		vm_deallocate(mach_task_self(), static_cast<vm_address_t>(rw_base), static_cast<vm_size_t>(rw_size));
 	if (rx_ptr)
 		munmap(rx_ptr, size);
-#if TARGET_OS_IPHONE
+#if TARGET_OS_IPHONE && !defined(ARMSX2_APP_STORE)
 	s_legacy_code_base = nullptr;
 	s_legacy_code_size = 0;
 	s_legacy_is_writable = true;
@@ -1492,7 +1488,7 @@ int DarwinMisc::VerifyCodeExecutes(void* rx_ptr, size_t size)
 
 void DarwinMisc::LegacyEnsureExecutable()
 {
-#if TARGET_OS_IPHONE
+#if TARGET_OS_IPHONE && !defined(ARMSX2_APP_STORE)
 	if (!s_legacy_code_base || !s_legacy_is_writable)
 		return;
 
@@ -1514,7 +1510,7 @@ bool DarwinMisc::FindJitBlock(uintptr_t site, u32* out_guest_pc, void** out_recp
 // mach_msg_overwrite, task_get/set_exception_ports and
 // thread_set_exception_ports are all API_UNAVAILABLE(tvos). There it takes the
 // sigaction path below, which is the same one every non-Darwin platform uses.
-#if !TARGET_OS_TV
+#if !TARGET_OS_TV && !defined(ARMSX2_APP_STORE)
 #define USE_MACH_EXCEPTION_PORTS
 #endif
 
@@ -1703,6 +1699,9 @@ bool PageFaultHandler::Install(Error* error)
 
 bool PageFaultHandler::InstallSecondaryThread()
 {
+	if (!s_installed || !s_port)
+		return true;
+
 	kern_return_t r = thread_set_exception_ports(mach_thread_self(), EXC_MASK_BAD_ACCESS, s_port, EXCEPTION_STATE | MACH_EXCEPTION_CODES, THREAD_STATE64);
 	if (r)
 	{
@@ -1777,7 +1776,7 @@ bool PageFaultHandler::Install(Error* error)
 
 	// Allow us to ignore faults when running under lldb. Not on tvOS, where the
 	// call is unavailable - and where nothing is running under lldb.
-#if !TARGET_OS_TV
+#if !TARGET_OS_TV && !defined(ARMSX2_APP_STORE)
 	task_set_exception_ports(mach_task_self(), EXC_MASK_BAD_ACCESS, MACH_PORT_NULL, EXCEPTION_DEFAULT, 0);
 #endif
 

@@ -219,6 +219,15 @@ std::atomic<bool> s_loadLastSaveStateOnBoot{false};
         if (!static_cast<INISettingsInterface*>(s_settings_interface)->Load()) {
             Console.WriteLn("Creating new config at %s", iniPath.c_str());
 
+#ifdef ARMSX2_APP_STORE
+            s_settings_interface->SetIntValue("EmuCore/CPU", "CoreType", 1);
+            s_settings_interface->SetBoolValue("EmuCore/CPU", "UseArm64Dynarec", false);
+            s_settings_interface->SetBoolValue("EmuCore/CPU/Recompiler", "EnableEE", false);
+            s_settings_interface->SetBoolValue("EmuCore/CPU/Recompiler", "EnableIOP", false);
+            s_settings_interface->SetBoolValue("EmuCore/CPU/Recompiler", "EnableVU0", false);
+            s_settings_interface->SetBoolValue("EmuCore/CPU/Recompiler", "EnableVU1", false);
+            s_settings_interface->SetBoolValue("EmuCore/CPU/Recompiler", "EnableFastmem", false);
+#else
             // [iPSX2] Standard Defaults: JIT Enabled (if supported), EE/IOP/VU Recompilers ON
             s_settings_interface->SetIntValue("EmuCore/CPU", "CoreType", 2); // ARM64 JIT in the Swift UI model
             s_settings_interface->SetBoolValue("EmuCore/CPU", "UseArm64Dynarec", true);
@@ -227,6 +236,7 @@ std::atomic<bool> s_loadLastSaveStateOnBoot{false};
             s_settings_interface->SetBoolValue("EmuCore/CPU/Recompiler", "EnableVU0", true);
             s_settings_interface->SetBoolValue("EmuCore/CPU/Recompiler", "EnableVU1", true);
             s_settings_interface->SetBoolValue("EmuCore/CPU/Recompiler", "EnableFastmem", true);
+#endif
             s_settings_interface->SetBoolValue("EmuCore/CPU", "EnableSparseMemory", true);
             s_settings_interface->SetBoolValue("EmuCore/CPU", "ExtraMemory", false);
 
@@ -262,7 +272,9 @@ std::atomic<bool> s_loadLastSaveStateOnBoot{false};
     {
         auto lock = Host::GetSettingsLock(); // not recursive: no Host accessor in this scope
         ARMSX2RepairIOSARM64JITSettings(s_settings_interface, "scene-connect");
+#ifndef ARMSX2_APP_STORE
         ARMSX2MigrateJITScriptProtocolForIOS(s_settings_interface, "scene-connect");
+#endif
     }
     ARMSX2MigratePerGameDeinterlaceBlend(s_settings_interface);
     ARMSX2ReplacePerGameNullRenderer();
@@ -274,7 +286,11 @@ std::atomic<bool> s_loadLastSaveStateOnBoot{false};
         Host::SetBaseBoolSettingValue("EmuCore/CPU", "ExtraMemory", false);
     }
     if (!Host::ContainsBaseSettingValue("EmuCore/CPU/Recompiler", "EnableFastmem")) {
+#ifdef ARMSX2_APP_STORE
+        Host::SetBaseBoolSettingValue("EmuCore/CPU/Recompiler", "EnableFastmem", false);
+#else
         Host::SetBaseBoolSettingValue("EmuCore/CPU/Recompiler", "EnableFastmem", true);
+#endif
     }
     if (!Host::ContainsBaseSettingValue("Achievements", "Enabled")) {
         Host::SetBaseBoolSettingValue("Achievements", "Enabled", false);
