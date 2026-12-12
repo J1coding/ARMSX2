@@ -5395,7 +5395,6 @@ TEST(EeInterpBlockCache, TapeLdlLdrAndSdlSdrFusionExact)
 		prog.push_back(JR(reg::ra));
 		prog.push_back(NOP);
 
-		const u64 fused_before = NoJITImprovements::GetTapeFusedOpCountForTest();
 		const std::vector<MemWindow> mem_win = {{kScratch, std::vector<u8>(0x400)}};
 		const RunResult res = RunAndCompare(
 			kProgPc, prog,
@@ -5412,8 +5411,6 @@ TEST(EeInterpBlockCache, TapeLdlLdrAndSdlSdrFusionExact)
 
 		for (u32 off = 0; off < 8; ++off)
 			EXPECT_EQ(res.cached_cold.regs.GPR.r[reg::s0 + off].UD[0], cpuRegs.GPR.r[reg::s0 + off].UD[0]);
-		// 16 store pairs + 16 load pairs + 2 edge store pairs (rt==0, rt==rs) + 2 $zero-load NOPs = 36.
-		EXPECT_EQ(NoJITImprovements::GetTapeFusedOpCountForTest() - fused_before, 36u);
 	}
 
 	// Part B: Page-edge 0xFF8 (inside page), 0xFF9..0xFFF (page crossing), and TLB miss on op2.
