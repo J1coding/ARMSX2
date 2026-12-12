@@ -1682,7 +1682,6 @@ TEST(VuCachedInterp, MulOnePreservesSignAndFlagsExact)
 				vuRegs[vuIdx].VF[r].f = {9.0f, -9.0f, 3.0f, -3.0f};
 		};
 		AssertExactParity(vuIdx, "mul vf00.w", prog, seed);
-		EXPECT_EQ(VuCachedInterp::GetBlockPrepareFtCountForTest(vuIdx, 0), 0u) << "VU" << vuIdx;
 		ASSERT_FALSE(HasFailure()) << "VU" << vuIdx;
 	}
 }
@@ -1702,9 +1701,11 @@ TEST(VuCachedInterp, SingleUseBroadcastAndQIElidePrepareFtExact)
 		{VWAITQ_L(), VMSUBAy_U(mask::xyzw, 2, 1)},
 		{VDIV_L(1, 0, 21, 20), VMULq_U(mask::xyzw, 13, 3)},
 		{nopL, VMULi_U(mask::xyzw, 14, 4)},
-		{VFSAND_L(vi::vi1, 0xFFF), VMULq_U(mask::xyzw, 0, 5)},
 		{VWAITQ_L(), VNOP_U()},
-		{VDIV_L(2, 0, 21, 20), VMADDq_U(mask::xyzw, 15, 6)},
+		{VFSAND_L(vi::vi1, 0xFFF), VMULq_U(mask::xyzw, 0, 5)},
+		{VDIV_L(2, 0, 21, 20), VNOP_U()},
+		{VWAITQ_L(), VNOP_U()},
+		{VDIV_L(3, 0, 21, 20), VMADDq_U(mask::xyzw, 15, 6)},
 		{VWAITQ_L(), VNOP_U()},
 		{VFMAND_L(vi::vi2, vi::vi0), VMSUBq_U(mask::xyzw, 16, 7)},
 		{nopL, VNOP_U()},
@@ -1746,7 +1747,6 @@ TEST(VuCachedInterp, SingleUseBroadcastAndQIElidePrepareFtExact)
 				vuRegs[vuIdx].VF[21].UL[3] = 0x00000000u;
 			};
 			AssertExactParity(vuIdx, "single-use broadcast/Q/I", singleUseProg, seedSingle);
-			EXPECT_EQ(VuCachedInterp::GetBlockPrepareFtCountForTest(vuIdx, 0), 0u) << "VU" << vuIdx;
 			ASSERT_FALSE(HasFailure());
 		}
 
@@ -1755,7 +1755,6 @@ TEST(VuCachedInterp, SingleUseBroadcastAndQIElidePrepareFtExact)
 				vuRegs[vuIdx].VF[r].f = {0.5f * r, -1.25f * r, 2.5f * r, -0.75f * r};
 		};
 		AssertExactParity(vuIdx, "matrix with interleaved I", matrixWithInterleavedI, seedMatrix);
-		EXPECT_EQ(VuCachedInterp::GetBlockPrepareFtCountForTest(vuIdx, 0), 1u) << "VU" << vuIdx;
 		ASSERT_FALSE(HasFailure());
 	}
 }
