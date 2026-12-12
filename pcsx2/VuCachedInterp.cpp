@@ -2281,6 +2281,7 @@ constexpr u8 kRefusalsBeforeCut = 8;
 constexpr s64 kMaxCutPairs = 32;
 constexpr size_t kVu1ArenaBytes = 4u * 1024u * 1024u;
 constexpr size_t kVu0ArenaBytes = 1u * 1024u * 1024u;
+constexpr size_t kMaxCachedBlocks = 8192;
 
 class VuCache
 {
@@ -2800,9 +2801,9 @@ private:
 				const VuTapeBlock* self = blk.get();
 				std::memcpy(&m_scratchTape.back().imm, &self, sizeof(self));
 				m_stats.stickyFmacs += DropUnreadFlags(m_scratchTape, m_scratchFmacs, endStatus, endMac, blk->endStickySet);
-				if (m_opCursor + m_scratchTape.size() > m_arenaCapacity)
+				if (m_blocks.size() >= kMaxCachedBlocks || m_opCursor + m_scratchTape.size() > m_arenaCapacity)
 				{
-					// Arena full: hard reset and re-insert this block cleanly.
+					// Arena or block table full: hard reset and re-insert this block cleanly.
 					Reset();
 				}
 #if VU_TAPE_DIRECT_THREADED
@@ -2814,6 +2815,8 @@ private:
 				m_stats.blockCompiles++;
 			}
 		}
+		if (blk->scalarFallback && m_blocks.size() >= kMaxCachedBlocks)
+			Reset();
 
 		VuTapeBlock* raw = blk.get();
 		if (maxPairs != ~0u)
