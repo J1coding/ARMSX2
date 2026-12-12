@@ -314,6 +314,11 @@ void InterpVU1::Clear(u32 addr, u32 size)
 	std::memset(s_retry_refused, 0, sizeof(s_retry_refused));
 }
 
+void InterpVU1::ClearCachedStateForLoad()
+{
+	std::memset(s_retry_refused, 0, sizeof(s_retry_refused));
+}
+
 void InterpVU1::SetStartPC(u32 startPC)
 {
 	VU1.start_pc = startPC;

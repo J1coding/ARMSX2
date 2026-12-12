@@ -97,6 +97,7 @@ public:
 	void Execute(u32 cycles) override;
 	void ExecuteForTransfer(u32 cycles, u64 reg, bool ee_writes);
 	void Clear(u32 addr, u32 size) override;
+	void ClearCachedStateForLoad();
 };
 
 #ifdef PCSX2_RECOMPILER_TESTS
@@ -120,6 +121,7 @@ public:
 	void Step() override;
 	void Execute(u32 cycles) override;
 	void Clear(u32 addr, u32 size) override;
+	void ClearCachedStateForLoad();
 	void ResumeXGkick() override {}
 };
 

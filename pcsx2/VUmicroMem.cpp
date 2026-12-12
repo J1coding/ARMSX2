@@ -153,6 +153,8 @@ bool SaveStateBase::vuMicroFreeze()
 	{
 		VuCachedInterp::Reset(0);
 		VuCachedInterp::Reset(1);
+		CpuIntVU0.ClearCachedStateForLoad();
+		CpuIntVU1.ClearCachedStateForLoad();
 	}
 
 	return IsOkay();

@@ -554,6 +554,13 @@ void InterpVU0::Clear(u32 addr, u32 size)
 	std::memset(s_retry_refused, 0, sizeof(s_retry_refused));
 	ForgetSegments();
 }
+void InterpVU0::ClearCachedStateForLoad()
+{
+	std::memset(s_retry_refused, 0, sizeof(s_retry_refused));
+	ForgetSegments();
+	g_vu0Ahead.owed = false;
+	VuCachedInterp::ForgetVu0Run();
+}
 void InterpVU0::SetStartPC(u32 startPC)
 {
 	VU0.start_pc = startPC;
