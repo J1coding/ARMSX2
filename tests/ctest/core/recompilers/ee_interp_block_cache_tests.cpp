@@ -4900,3 +4900,150 @@ TEST(EeInterpBlockCache, TapeLqc2Sqc2UnalignedRtZeroAndPageEdgeSmcExact)
 	EXPECT_GT(NoJITImprovements::GetTapeCop2TransferOpCountForTest(), transfers_before);
 	vuRegs[0] = *vu0_saved;
 }
+
+TEST(EeInterpBlockCache, TapeMultHiLoPipe1AndPlzcwExact)
+{
+	const ScopedInterpCacheEnv env;
+	auto mult_rd = [](u32 rd, u32 rs, u32 rt) { return RType(0, rs, rt, rd, 0, 0x18); };
+	auto multu_rd = [](u32 rd, u32 rs, u32 rt) { return RType(0, rs, rt, rd, 0, 0x19); };
+
+	const std::vector<MemWindow> mem_win = {{kScratch, std::vector<u8>(0x200)}};
+	const std::vector<u32> prog = {
+		LUI(reg::a0, kScratch >> 16),
+
+		// 64-bit MTHI/MTLO/MFHI/MFLO roundtrip and rd==0 guard.
+		MTHI(reg::t0),
+		MTLO(reg::t1),
+		MFHI(reg::s0),
+		MFLO(reg::s1),
+		MFHI(reg::zero),
+		MFLO(reg::zero),
+		SD(reg::s0, 0x00, reg::a0),
+		SD(reg::s1, 0x08, reg::a0),
+
+		// Pipe-1 MTHI1/MTLO1/MFHI1/MFLO1 roundtrip + non-clobbering of pipe-0 [0].
+		MTHI1(reg::t2),
+		MTLO1(reg::t3),
+		MFHI1(reg::s2),
+		MFLO1(reg::s3),
+		MFHI1(reg::zero),
+		MFLO1(reg::zero),
+		MFHI(reg::s4),
+		MFLO(reg::s5),
+		SD(reg::s2, 0x10, reg::a0),
+		SD(reg::s3, 0x18, reg::a0),
+		SD(reg::s4, 0x20, reg::a0),
+		SD(reg::s5, 0x28, reg::a0),
+
+		// MULT and MULTU with rd!=0 and rd==0 across sign/overflow edges.
+		mult_rd(reg::v0, reg::t4, reg::t4),    // 0x80000000 * 0x80000000 (signed)
+		MFHI(reg::v1),
+		SD(reg::v0, 0x30, reg::a0),
+		SD(reg::v1, 0x38, reg::a0),
+
+		mult_rd(reg::zero, reg::t4, reg::t5),  // 0x80000000 * 0xFFFFFFFF (signed, rd==0)
+		MFHI(reg::v0),
+		MFLO(reg::v1),
+		SD(reg::v0, 0x40, reg::a0),
+		SD(reg::v1, 0x48, reg::a0),
+
+		multu_rd(reg::v0, reg::t4, reg::t5),   // 0x80000000 * 0xFFFFFFFF (unsigned, bit-31 LO sign-ext)
+		MFHI(reg::v1),
+		SD(reg::v0, 0x50, reg::a0),
+		SD(reg::v1, 0x58, reg::a0),
+
+		multu_rd(reg::zero, reg::t5, reg::t5), // 0xFFFFFFFF * 0xFFFFFFFF (unsigned, rd==0)
+		MFHI(reg::v0),
+		MFLO(reg::v1),
+		SD(reg::v0, 0x60, reg::a0),
+		SD(reg::v1, 0x68, reg::a0),
+
+		mult_rd(reg::v0, reg::t6, reg::t7),    // -12345 * 67890 (signed)
+		MFHI(reg::v1),
+		SD(reg::v0, 0x70, reg::a0),
+		SD(reg::v1, 0x78, reg::a0),
+
+		// Seed sentinel into pipe-0 HI/LO, then run all MULT1 / MULTU1 variants.
+		MTHI(reg::t0),
+		MTLO(reg::t1),
+
+		MULT1(reg::v0, reg::t4, reg::t4),
+		MFHI1(reg::v1),
+		SD(reg::v0, 0x80, reg::a0),
+		SD(reg::v1, 0x88, reg::a0),
+
+		MULT1(reg::zero, reg::t4, reg::t5),
+		MFHI1(reg::v0),
+		MFLO1(reg::v1),
+		SD(reg::v0, 0x90, reg::a0),
+		SD(reg::v1, 0x98, reg::a0),
+
+		MULTU1(reg::v0, reg::t4, reg::t5),
+		MFHI1(reg::v1),
+		SD(reg::v0, 0xA0, reg::a0),
+		SD(reg::v1, 0xA8, reg::a0),
+
+		MULTU1(reg::zero, reg::t5, reg::t5),
+		MFHI1(reg::v0),
+		MFLO1(reg::v1),
+		SD(reg::v0, 0xB0, reg::a0),
+		SD(reg::v1, 0xB8, reg::a0),
+
+		// Verify pipe-0 HI/LO were untouched by pipe-1 ops.
+		MFHI(reg::s6),
+		MFLO(reg::s7),
+		SD(reg::s6, 0xC0, reg::a0),
+		SD(reg::s7, 0xC8, reg::a0),
+
+		// PLZCW edge values (0, -1, 0x80000000, 0x7FFFFFFF, mixed words, rd==0).
+		PLZCW(reg::k0, reg::t8),
+		PLZCW(reg::k1, reg::t9),
+		PLZCW(reg::gp, reg::a1),
+		PLZCW(reg::sp, reg::a2),
+		PLZCW(reg::s8, reg::a3),
+		PLZCW(reg::zero, reg::t8),
+		SD(reg::k0, 0xD0, reg::a0),
+		SD(reg::k1, 0xD8, reg::a0),
+		SD(reg::gp, 0xE0, reg::a0),
+		SD(reg::sp, 0xE8, reg::a0),
+		SD(reg::s8, 0xF0, reg::a0),
+
+		JR(reg::ra),
+		NOP,
+	};
+
+	const RunResult res = RunAndCompare(
+		kProgPc, prog,
+		[]() {
+			cpuRegs.GPR.n.t0.UD[0] = UINT64_C(0xDEADBEEFCAFEBABE);
+			cpuRegs.GPR.n.t1.UD[0] = UINT64_C(0x8000000100000002);
+			cpuRegs.GPR.n.t2.UD[0] = UINT64_C(0x123456789ABCDEF0);
+			cpuRegs.GPR.n.t3.UD[0] = UINT64_C(0xFEDCBA9876543210);
+			cpuRegs.GPR.n.t4.UD[0] = UINT64_C(0x0000000080000000);
+			cpuRegs.GPR.n.t5.UD[0] = UINT64_C(0xFFFFFFFFFFFFFFFF);
+			cpuRegs.GPR.n.t6.SD[0] = -12345;
+			cpuRegs.GPR.n.t7.SD[0] = 67890;
+			cpuRegs.GPR.n.t8.UD[0] = UINT64_C(0xFFFFFFFF00000000); // hi=-1, lo=0 -> both 31
+			cpuRegs.GPR.n.t9.UD[0] = UINT64_C(0x7FFFFFFF80000000); // hi=0x7FFFFFFF, lo=0x80000000 -> both 0
+			cpuRegs.GPR.n.a1.UD[0] = UINT64_C(0xFFFFFFFE00000001); // hi=-2, lo=1 -> both 30
+			cpuRegs.GPR.n.a2.UD[0] = UINT64_C(0xFFFF00000000FFFF); // both 15
+			cpuRegs.GPR.n.a3.UD[0] = UINT64_C(0xFFFF800000010000); // hi=16, lo=15
+		},
+		{}, mem_win);
+
+	EXPECT_EQ(res.oracle.regs.GPR.r[0].UD[0], 0u);
+	EXPECT_EQ(res.oracle.regs.GPR.n.s6.UD[0], UINT64_C(0xDEADBEEFCAFEBABE));
+	EXPECT_EQ(res.oracle.regs.GPR.n.s7.UD[0], UINT64_C(0x8000000100000002));
+	EXPECT_EQ(res.oracle.regs.GPR.n.k0.UL[0], 31u);
+	EXPECT_EQ(res.oracle.regs.GPR.n.k0.UL[1], 31u);
+	EXPECT_EQ(res.oracle.regs.GPR.n.k1.UL[0], 0u);
+	EXPECT_EQ(res.oracle.regs.GPR.n.k1.UL[1], 0u);
+	EXPECT_EQ(res.oracle.regs.GPR.n.gp.UL[0], 30u);
+	EXPECT_EQ(res.oracle.regs.GPR.n.gp.UL[1], 30u);
+	EXPECT_EQ(res.oracle.regs.GPR.n.sp.UL[0], 15u);
+	EXPECT_EQ(res.oracle.regs.GPR.n.sp.UL[1], 15u);
+	EXPECT_EQ(res.oracle.regs.GPR.n.s8.UL[0], 14u);
+	EXPECT_EQ(res.oracle.regs.GPR.n.s8.UL[1], 16u);
+	EXPECT_GT(NoJITImprovements::GetTapeSpecializedOpCountForTest(), 0u);
+	EXPECT_GT(NoJITImprovements::GetTapeMmiOpCountForTest(), 0u);
+}
