@@ -127,6 +127,11 @@ if ! grep -q "ARMSX2_HAS_LIBRASHADER" "$PROJECT/project.pbxproj"; then
 	exit 1
 fi
 
+# An archive leaves the app here as a link into a folder Xcode then deletes, and a build cannot write through it.
+if [[ -L "$APP_PATH" ]]; then
+	rm "$APP_PATH"
+fi
+
 XCODEBUILD_ACTION=(CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build)
 if [[ "$APP_STORE_EXPORT" == 1 ]]; then
 	rm -rf "$ARCHIVE_PATH"
