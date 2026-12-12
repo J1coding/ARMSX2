@@ -5230,3 +5230,43 @@ TEST(EeInterpBlockCache, SkipMpegHackMatchesInCachedAndStepInterpreter)
 	EXPECT_EQ(cpuRegs.GPR.n.t0.UL[0], kFlagPtr);
 	EXPECT_EQ(cpuRegs.GPR.n.v0.UD[0], 0u);
 }
+
+TEST(EeInterpBlockCache, IntResetAndShutdownZeroBlockCycles)
+{
+	const ScopedInterpCacheEnv env;
+	constexpr u32 kAluPc = kProgPc;
+	constexpr u32 kBranchPc = kProgPc + 0x100u;
+
+	std::vector<u32> alu(32, ADDIU(reg::t0, reg::t0, 1));
+	LoadWords(kAluPc, alu);
+	LoadWords(kBranchPc, {BEQ(reg::zero, reg::zero, 1), NOP, NOP});
+
+	// Baseline: clean cpuBlockCycles == 0.
+	intCpu.Reset();
+	DrainBlockCycles();
+	ResetAndSeedBase(kBranchPc);
+	const u64 clean_start = cpuRegs.cycle;
+	intCpu.Step();
+	const u64 clean_delta = cpuRegs.cycle - clean_start;
+	ASSERT_GT(clean_delta, 0u);
+
+	auto dirty_block_cycles = [&]() {
+		ResetAndSeedBase(kAluPc);
+		for (u32 i = 0; i < 32; ++i)
+			intCpu.Step();
+	};
+
+	dirty_block_cycles();
+	intCpu.Reset();
+	ResetAndSeedBase(kBranchPc);
+	const u64 reset_start = cpuRegs.cycle;
+	intCpu.Step();
+	EXPECT_EQ(cpuRegs.cycle - reset_start, clean_delta) << "intReset leaked stale cpuBlockCycles";
+
+	dirty_block_cycles();
+	intCpu.Shutdown();
+	ResetAndSeedBase(kBranchPc);
+	const u64 shutdown_start = cpuRegs.cycle;
+	intCpu.Step();
+	EXPECT_EQ(cpuRegs.cycle - shutdown_start, clean_delta) << "intShutdown leaked stale cpuBlockCycles";
+}
