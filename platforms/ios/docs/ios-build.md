@@ -103,7 +103,11 @@ project. They build with Ninja into `build/core-sim`, `build/core-device` and
 source changed.
 
 The core is always a Release build with debug info and no LTO, one per platform
-for every app configuration. Product > Clean Build Folder cleans the app only.
+for every app configuration. With `ARMSX2_PGO_PROFILE` set to a `.profdata` file
+from `tools/train-pgo.sh`, the core is optimised with that profile. Set it for
+every build of that core: a changed or missing profile rebuilds the whole core.
+Xcode opened from Finder or the Dock does not see the variable.
+Product > Clean Build Folder cleans the app only.
 To rebuild the core from scratch, remove its directory:
 
 ```sh
