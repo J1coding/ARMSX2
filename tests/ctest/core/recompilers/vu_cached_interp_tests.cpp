@@ -1647,4 +1647,117 @@ TEST(VuCachedInterp, ClipOnlyRemapAndJumpChainsExact)
 	}
 }
 
+TEST(VuCachedInterp, MulOnePreservesSignAndFlagsExact)
+{
+	ASSERT_TRUE(RecompilerTestEnvironment::IsReady());
+	const u32 nopL = VIADD_L(vi::vi0, vi::vi0, vi::vi0);
+	const std::vector<VuOp> prog = {
+		{nopL, VMULw_U(mask::xyzw, 10, 1, 0)},
+		{VFSAND_L(vi::vi1, 0xFFF), VMULw_U(mask::xyz, 11, 2, 0)},
+		{VFMAND_L(vi::vi2, vi::vi0), VMULw_U(mask::x | mask::w, 12, 3, 0)},
+		{nopL, VMULw_U(mask::xyzw, 0, 1, 0)},
+		{VFSAND_L(vi::vi3, 0xFFF), VMULAw_U(mask::xyzw, 4, 0)},
+		{VFMAND_L(vi::vi4, vi::vi0), VNOP_U()},
+		{nopL, VNOP_U()},
+		EBitNopPair(),
+		NopPair(),
+	};
+
+	const std::array<std::array<u32, 4>, 4> seeds = {{
+		{0x80000000u, 0x00000000u, 0x80000001u, 0x00000001u},
+		{0x807FFFFFu, 0x007FFFFFu, 0x3F800000u, 0xBF800000u},
+		{0x7FFFFFFFu, 0xFFFFFFFFu, 0xC0200000u, 0x80000000u},
+		{0x80400000u, 0x7F7FFFFFu, 0x00000000u, 0x80000001u},
+	}};
+
+	for (int vuIdx : {1, 0})
+	{
+		const auto seed = [&] {
+			for (u32 r = 1; r <= 4; ++r)
+			{
+				for (u32 l = 0; l < 4; ++l)
+					vuRegs[vuIdx].VF[r].UL[l] = seeds[r - 1][l];
+			}
+			for (u32 r = 10; r <= 12; ++r)
+				vuRegs[vuIdx].VF[r].f = {9.0f, -9.0f, 3.0f, -3.0f};
+		};
+		AssertExactParity(vuIdx, "mul vf00.w", prog, seed);
+		EXPECT_EQ(VuCachedInterp::GetBlockPrepareFtCountForTest(vuIdx, 0), 0u) << "VU" << vuIdx;
+		ASSERT_FALSE(HasFailure()) << "VU" << vuIdx;
+	}
+}
+
+TEST(VuCachedInterp, SingleUseBroadcastAndQIElidePrepareFtExact)
+{
+	ASSERT_TRUE(RecompilerTestEnvironment::IsReady());
+	const u32 nopL = VIADD_L(vi::vi0, vi::vi0, vi::vi0);
+	constexpr u32 kIBit = 0x80000000u;
+
+	const std::vector<VuOp> singleUseProg = {
+		{VDIV_L(0, 0, 21, 20), VMULx_U(mask::xyzw, 10, 1, 2)},
+		{0x0C000001u, VMADDy_U(mask::xyzw, 11, 3, 4) | kIBit},
+		{nopL, VMSUBz_U(mask::xyzw, 12, 5, 6)},
+		{nopL, VMULAw_U(mask::xyz, 7, 8)},
+		{nopL, VMADDAx_U(mask::xyzw, 1, 9)},
+		{VWAITQ_L(), VMSUBAy_U(mask::xyzw, 2, 1)},
+		{VDIV_L(1, 0, 21, 20), VMULq_U(mask::xyzw, 13, 3)},
+		{nopL, VMULi_U(mask::xyzw, 14, 4)},
+		{VFSAND_L(vi::vi1, 0xFFF), VMULq_U(mask::xyzw, 0, 5)},
+		{VWAITQ_L(), VNOP_U()},
+		{VDIV_L(2, 0, 21, 20), VMADDq_U(mask::xyzw, 15, 6)},
+		{VWAITQ_L(), VNOP_U()},
+		{VFMAND_L(vi::vi2, vi::vi0), VMSUBq_U(mask::xyzw, 16, 7)},
+		{nopL, VNOP_U()},
+		EBitNopPair(),
+		NopPair(),
+	};
+
+	const std::vector<VuOp> matrixWithInterleavedI = {
+		{0x40490FDBu, VNOP_U() | kIBit},
+		{nopL, VMULAx_U(mask::xyzw, 1, 5)},
+		{nopL, VMADDAy_U(mask::xyzw, 2, 5)},
+		{nopL, VMULi_U(mask::xyzw, 11, 6)},
+		{nopL, VMADDAz_U(mask::xyzw, 3, 5)},
+		{nopL, VMADDw_U(mask::xyzw, 10, 4, 5)},
+		{nopL, VNOP_U()},
+		EBitNopPair(),
+		NopPair(),
+	};
+
+	const std::array<u32, 7> qEdges = {
+		0x00000000u, 0x80000000u, 0x00800000u, 0x0C000001u, 0x8C7FFFFFu, 0x3F800001u, 0x7FFFFFFFu,
+	};
+
+	for (int vuIdx : {1, 0})
+	{
+		for (const u32 qEdge : qEdges)
+		{
+			const auto seedSingle = [&] {
+				for (u32 r = 1; r <= 9; ++r)
+					vuRegs[vuIdx].VF[r].f = {1.25f * r, -0.5f * r, 3.75f * r, -2.0f * r};
+				vuRegs[vuIdx].VF[2].UL[0] = 0x0C000001u;
+				vuRegs[vuIdx].VF[4].UL[1] = 0x80000000u;
+				vuRegs[vuIdx].VF[6].UL[2] = 0x80000001u;
+				vuRegs[vuIdx].VF[8].UL[3] = 0x7FFFFFFFu;
+				vuRegs[vuIdx].VF[20].f = {1.0f, 1.0f, 1.0f, 1.0f};
+				vuRegs[vuIdx].VF[21].UL[0] = qEdge;
+				vuRegs[vuIdx].VF[21].UL[1] = 0x8C7FFFFFu;
+				vuRegs[vuIdx].VF[21].UL[2] = 0x3F800001u;
+				vuRegs[vuIdx].VF[21].UL[3] = 0x00000000u;
+			};
+			AssertExactParity(vuIdx, "single-use broadcast/Q/I", singleUseProg, seedSingle);
+			EXPECT_EQ(VuCachedInterp::GetBlockPrepareFtCountForTest(vuIdx, 0), 0u) << "VU" << vuIdx;
+			ASSERT_FALSE(HasFailure());
+		}
+
+		const auto seedMatrix = [&] {
+			for (u32 r = 1; r <= 6; ++r)
+				vuRegs[vuIdx].VF[r].f = {0.5f * r, -1.25f * r, 2.5f * r, -0.75f * r};
+		};
+		AssertExactParity(vuIdx, "matrix with interleaved I", matrixWithInterleavedI, seedMatrix);
+		EXPECT_EQ(VuCachedInterp::GetBlockPrepareFtCountForTest(vuIdx, 0), 1u) << "VU" << vuIdx;
+		ASSERT_FALSE(HasFailure());
+	}
+}
+
 } // namespace recompiler_tests

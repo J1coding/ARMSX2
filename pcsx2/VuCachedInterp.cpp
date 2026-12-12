@@ -221,6 +221,9 @@ struct VuTapeBlock
 	std::vector<VuTapeBlock*> cuts;
 	// The readMask lines as compiled, in line order: a cleared block comes back only if these match.
 	std::unique_ptr<u8[]> src;
+#ifdef PCSX2_RECOMPILER_TESTS
+	u32 prepareFtCount = 0;
+#endif
 };
 
 // A status register value. Lane 0 of sticky also holds the bits DIV and FSSET set, at their own places (0xFF0).
@@ -2460,6 +2463,17 @@ public:
 	Stats& MutableStats() { return m_stats; }
 	const Stats& GetStats() const { return m_stats; }
 	size_t CachedBlockCount() const { return m_blocks.size(); }
+#ifdef PCSX2_RECOMPILER_TESTS
+	size_t BlockPrepareFtCount(u32 startPC) const
+	{
+		for (auto it = m_live.rbegin(); it != m_live.rend(); ++it)
+		{
+			if ((*it)->startPC == startPC)
+				return (*it)->prepareFtCount;
+		}
+		return 0;
+	}
+#endif
 
 private:
 	static bool SourceMatches(const VuTapeBlock* b, const u8* micro)
@@ -2806,6 +2820,15 @@ private:
 					// Arena or block table full: hard reset and re-insert this block cleanly.
 					Reset();
 				}
+#ifdef PCSX2_RECOMPILER_TESTS
+				u32 prepCount = 0;
+				for (const VuTapeOp& tapOp : m_scratchTape)
+				{
+					if (tapOp.fn == Op_PrepareFt || tapOp.fn == Op_PrepareFtQI)
+						prepCount++;
+				}
+				blk->prepareFtCount = prepCount;
+#endif
 #if VU_TAPE_DIRECT_THREADED
 				FusePairs(m_scratchTape);
 #endif
@@ -3357,6 +3380,11 @@ bool IsEnabled()
 size_t GetCachedBlockCountForTest(u32 vuIndex)
 {
 	return GetCache(vuIndex).CachedBlockCount();
+}
+
+size_t GetBlockPrepareFtCountForTest(u32 vuIndex, u32 startPC)
+{
+	return GetCache(vuIndex).BlockPrepareFtCount(startPC);
 }
 #endif
 
