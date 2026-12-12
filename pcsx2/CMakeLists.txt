@@ -42,6 +42,41 @@ else()
 	# inside every hot interpreter handler.
 	if(APPLE AND ARCH_ARM64)
 		target_compile_options(PCSX2_FLAGS INTERFACE -mno-outline)
+		if(LTO_PCSX2_CORE)
+			target_link_options(PCSX2 PUBLIC "SHELL:-Wl,-mllvm,-enable-machine-outliner=never")
+		endif()
+	endif()
+endif()
+
+option(PCSX2_PGO_GENERATE "Instrument PCSX2 core with LLVM IR PGO (-fprofile-generate)" OFF)
+set(PCSX2_PGO_PROFILE "" CACHE FILEPATH "Absolute path to merged LLVM .profdata file for PCSX2 core IR PGO (-fprofile-use)")
+
+if(PCSX2_PGO_GENERATE AND PCSX2_PGO_PROFILE)
+	message(FATAL_ERROR "PCSX2_PGO_GENERATE and PCSX2_PGO_PROFILE cannot both be set.")
+endif()
+if(PCSX2_PGO_GENERATE AND ARMSX2_APP_STORE)
+	message(FATAL_ERROR "PCSX2_PGO_GENERATE cannot be enabled in App Store builds.")
+endif()
+if((PCSX2_PGO_GENERATE OR PCSX2_PGO_PROFILE) AND NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+	message(FATAL_ERROR "PCSX2_PGO_GENERATE / PCSX2_PGO_PROFILE require Clang or AppleClang.")
+endif()
+
+if(PCSX2_PGO_GENERATE)
+	target_compile_options(PCSX2_FLAGS INTERFACE -fprofile-generate)
+	target_link_options(PCSX2 PUBLIC -fprofile-generate)
+elseif(PCSX2_PGO_PROFILE)
+	if(NOT IS_ABSOLUTE "${PCSX2_PGO_PROFILE}" OR NOT EXISTS "${PCSX2_PGO_PROFILE}")
+		message(FATAL_ERROR "PCSX2_PGO_PROFILE must name an existing absolute .profdata file: '${PCSX2_PGO_PROFILE}'")
+	endif()
+	# Indirect-call promotion hurts direct-threaded VU1 tapes (+1.0% to +2.6% regression), so keep ICP off.
+	target_compile_options(PCSX2_FLAGS INTERFACE
+		"-fprofile-use=${PCSX2_PGO_PROFILE}"
+		"SHELL:-mllvm -disable-icp"
+		-Wno-profile-instr-out-of-date
+		-Wno-profile-instr-unprofiled
+	)
+	if(APPLE AND ARCH_ARM64 AND LTO_PCSX2_CORE)
+		target_link_options(PCSX2 PUBLIC "SHELL:-Wl,-mllvm,-disable-icp")
 	endif()
 endif()
 
