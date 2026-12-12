@@ -1604,4 +1604,47 @@ TEST(VuCachedInterp, StandaloneVuMicroFreezeClearsSegmentsWithoutWipingPipes)
 	vuRegs[0] = *vu0_saved;
 }
 
+TEST(VuCachedInterp, ClipOnlyRemapAndJumpChainsExact)
+{
+	ASSERT_TRUE(RecompilerTestEnvironment::IsReady());
+	const u32 nopL = VIADD_L(vi::vi0, vi::vi0, vi::vi0);
+	// Block 0 sets vi1=10 and vi2=block2, jumps via JR to Block 1 (CLIP-only remap across branches/jumps
+	// where next blocks read older clip instances 0..2 via FCAND/FCEQ/FCOR/FCGET).
+	const std::vector<VuOp> prog = {
+		{VIADDIU_L(vi::vi1, vi::vi0, 10), VNOP_U()},                     // 0
+		{VIADDIU_L(vi::vi2, vi::vi0, 6), VNOP_U()},                      // 1
+		{VFCSET_L(0x123456), VNOP_U()},                                  // 2
+		{VJR_L(vi::vi2), VCLIP_U(vf::vf1, vf::vf2) | mask::xyz},         // 3
+		{nopL, VCLIP_U(vf::vf3, vf::vf2) | mask::xyz},                   // 4
+		NopPair(),                                                       // 5
+		// Block at pair 6: reads older clip slots, loops via IBNE with ClipOnly remap, then EBit.
+		{VFCAND_L(0x00003F), VCLIP_U(vf::vf1, vf::vf2) | mask::xyz},     // 6
+		{VFCGET_L(vi::vi4), VNOP_U()},                                   // 7
+		{VFCEQ_L(0x123456), VNOP_U()},                                   // 8
+		{VFCOR_L(0xFFFFC0), VNOP_U()},                                   // 9
+		{VIADDI_L(vi::vi1, vi::vi1, -1), VNOP_U()},                      // 10
+		{VIBNE_L(vi::vi1, vi::vi0, -6), VNOP_U()},                       // 11
+		{nopL, VNOP_U()},                                                // 12
+		EBitNopPair(),                                                   // 13
+		NopPair(),                                                       // 14
+	};
+	for (int vuIdx : {1, 0})
+	{
+		const auto seed = [&] {
+			vuRegs[vuIdx].VF[1].f = {-5.0f, 3.0f, 1.0f, 2.0f};
+			vuRegs[vuIdx].VF[2].f = {1.5f, -2.0f, 0.25f, 4.0f};
+			vuRegs[vuIdx].VF[3].f = {8.0f, -9.0f, 0.5f, 1.0f};
+		};
+		AssertExactParity(vuIdx, "clip-only remap", prog, seed);
+		// Also verify sliced execution parity across block-end slow stops.
+		const ParityState ref = RunSinglePass(vuIdx, prog, seed, 20000, false);
+		RunSinglePass(vuIdx, prog, seed, 7, true);
+		for (u32 i = 0; i < 200 && (VU0.VI[REG_VPU_STAT].UL & RunBit(vuIdx)); ++i)
+			GetInterp(vuIdx).Execute(7);
+		EXPECT_EQ(vuRegs[vuIdx].VI[vi::vi4].US[0], ref.regs.VI[vi::vi4].US[0]) << "VU" << vuIdx;
+		EXPECT_EQ(vuRegs[vuIdx].VI[REG_CLIP_FLAG].UL, ref.regs.VI[REG_CLIP_FLAG].UL) << "VU" << vuIdx;
+		EXPECT_EQ(vuRegs[vuIdx].clipflag, ref.regs.clipflag) << "VU" << vuIdx;
+	}
+}
+
 } // namespace recompiler_tests
