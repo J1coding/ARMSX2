@@ -2458,6 +2458,7 @@ public:
 
 	Stats& MutableStats() { return m_stats; }
 	const Stats& GetStats() const { return m_stats; }
+	size_t CachedBlockCount() const { return m_blocks.size(); }
 
 private:
 	static bool SourceMatches(const VuTapeBlock* b, const u8* micro)
@@ -3348,5 +3349,12 @@ bool IsEnabled()
 {
 	return g_enabled;
 }
+
+#ifdef PCSX2_RECOMPILER_TESTS
+size_t GetCachedBlockCountForTest(u32 vuIndex)
+{
+	return GetCache(vuIndex).CachedBlockCount();
+}
+#endif
 
 } // namespace VuCachedInterp

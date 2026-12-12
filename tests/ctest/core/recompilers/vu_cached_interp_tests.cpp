@@ -1479,4 +1479,42 @@ TEST(VuCachedInterp, ShortBlocksSeeOlderFlagInstances)
 	}
 }
 
+TEST(VuCachedInterp, ScalarFallbackCompilesStayBounded)
+{
+	ASSERT_TRUE(RecompilerTestEnvironment::IsReady());
+	const ScopedCachedEnable cached(true);
+	const auto vu0_saved = std::make_unique<VURegs>(vuRegs[0]);
+	const auto vu1_saved = std::make_unique<VURegs>(vuRegs[1]);
+	const bool saved_enable_vu1 = EmuConfig.Cpu.Recompiler.EnableVU1;
+	const bool saved_vu_thread = EmuConfig.Speedhacks.vuThread;
+	EmuConfig.Cpu.Recompiler.EnableVU1 = false;
+	EmuConfig.Speedhacks.vuThread = false;
+	CpuIntVU1.Reset();
+	VuCachedInterp::ResetStats(1);
+
+	for (u32 i = 0; i < 8500; ++i)
+	{
+		const VuOp pair = {VFCSET_L(i & 0xFFFFFFu), VCLIP_U(vf::vf1, vf::vf2)};
+		std::memcpy(VU1.Micro, &pair.lower, 4);
+		std::memcpy(VU1.Micro + 4, &pair.upper, 4);
+		const VuOp ebit = EBitNopPair();
+		std::memcpy(VU1.Micro + 8, &ebit.lower, 4);
+		std::memcpy(VU1.Micro + 12, &ebit.upper, 4);
+		CpuIntVU1.Clear(0, 16);
+		VU1.VI[REG_TPC].UL = 0;
+		VU0.VI[REG_VPU_STAT].UL = 0x100u;
+		VU1.flags = 0;
+		VU1.cycle = 0;
+		CpuIntVU1.Execute(10);
+	}
+
+	EXPECT_GE(VuCachedInterp::GetStats(1).scalarFallbacks, 8500u);
+	EXPECT_LE(VuCachedInterp::GetCachedBlockCountForTest(1), 8192u);
+	CpuIntVU1.Reset();
+	EmuConfig.Speedhacks.vuThread = saved_vu_thread;
+	EmuConfig.Cpu.Recompiler.EnableVU1 = saved_enable_vu1;
+	vuRegs[1] = *vu1_saved;
+	vuRegs[0] = *vu0_saved;
+}
+
 } // namespace recompiler_tests

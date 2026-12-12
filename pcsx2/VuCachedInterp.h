@@ -26,4 +26,7 @@ namespace VuCachedInterp
 	void ResetStats(u32 vuIndex);
 	void SetEnabled(bool enabled);
 	bool IsEnabled();
+#ifdef PCSX2_RECOMPILER_TESTS
+	size_t GetCachedBlockCountForTest(u32 vuIndex);
+#endif
 } // namespace VuCachedInterp
