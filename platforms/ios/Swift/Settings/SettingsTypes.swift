@@ -45,6 +45,7 @@ enum FramePacingPreset: Int, CaseIterable, Identifiable {
     }
 }
 
+#if !ARMSX2_APP_STORE
 enum JITScriptProtocol: String, CaseIterable, Identifiable {
     case universal
     case legacy
@@ -60,7 +61,6 @@ enum JITScriptProtocol: String, CaseIterable, Identifiable {
         }
     }
 
-#if !ARMSX2_APP_STORE
     var subtitle: String {
         switch self {
         case .universal:
@@ -69,7 +69,6 @@ enum JITScriptProtocol: String, CaseIterable, Identifiable {
             return "Uses the iOS 17/18 scriptless/legacy JIT path."
         }
     }
-#endif
 
     static var defaultValue: JITScriptProtocol {
         ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26 ? .universal : .legacy
@@ -84,6 +83,7 @@ enum JITScriptProtocol: String, CaseIterable, Identifiable {
         }
     }
 }
+#endif
 
 /// A manual per-fix toggle under EmuCore/Gamefixes. The `key` is the exact PCSX2
 /// config key; `label` is the localized user-facing name.

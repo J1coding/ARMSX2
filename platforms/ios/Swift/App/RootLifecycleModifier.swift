@@ -51,7 +51,9 @@ struct RootLifecycleModifier: ViewModifier {
                 MenuAudioPackManager.shared.introDidFinish(playsStartupSound: false)
             }
             menuControllerInput.setMenuActive(menuScreenActive)
+#if !ARMSX2_APP_STORE
             StikDebugLauncher.autoOpenIfNeeded(reason: "app launch")
+#endif
             ShaderCatalogInstaller.sweepStagedDownloads()
             let textureRoot = TexturePackLibrary.root
             // A pack the app was killed while unpacking can hold 100,000 files.

@@ -303,9 +303,11 @@ final class GameSession {
         if launchTransition == nil {
             releaseMenuBackgroundResourcesForGameplay()
         }
+#if !ARMSX2_APP_STORE
         Task { @MainActor in
             StikDebugLauncher.autoOpenIfNeeded(reason: "game boot")
         }
+#endif
         // Before bootISO, which reads the per-game file and its absolute preset path.
         PerGameShaderSelection.repair(forISO: isoName)
         ARMSX2Bridge.bootISO(isoName)
@@ -335,9 +337,11 @@ final class GameSession {
         emulationOnlyStartupReady = false
         cancelGameplayLaunchTransition()
         releaseMenuBackgroundResourcesForGameplay()
+#if !ARMSX2_APP_STORE
         Task { @MainActor in
             StikDebugLauncher.autoOpenIfNeeded(reason: "BIOS boot")
         }
+#endif
         SettingsStore._bootISOConfig.write("")
         ARMSX2Bridge.prepareGameRenderViewForCurrentRenderer()
         runningGameName = "BIOS"

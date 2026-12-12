@@ -6,6 +6,7 @@ import SwiftUI
 import UIKit
 #endif
 
+#if !ARMSX2_APP_STORE
 @MainActor
 enum StikDebugLauncher {
     private static let lastAutoOpenKey = "ARMSX2iOSLastStikDebugAutoOpenTime"
@@ -15,7 +16,7 @@ enum StikDebugLauncher {
     }
 
     static func open(reason: String = "manual", completion: ((Bool) -> Void)? = nil) {
-#if canImport(UIKit) && !ARMSX2_APP_STORE
+#if canImport(UIKit)
         let bundleID = Bundle.main.bundleIdentifier ?? "com.armsx2.ios"
         let encodedBundleID = bundleID.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? bundleID
         let appName = Bundle.main.infoDictionary?["CFBundleDisplayName"] as? String ?? "ARMSX2iOS"
@@ -76,6 +77,7 @@ enum StikDebugLauncher {
         open(reason: "auto-\(reason)")
     }
 }
+#endif
 
 @MainActor
 @Observable

@@ -50,12 +50,14 @@ private enum AppIconPreview {
     }
 }
 
+#if !ARMSX2_APP_STORE
 // A host container such as LiveContainer relocates the bundle and owns the Home
 // Screen icon, so switching cannot work there. A miss still lands on the alert.
 private enum AppInstallEnvironment {
     static let isLikelyExternalContainer = Bundle.main.bundlePath
         .range(of: "/Documents/Applications/", options: .caseInsensitive) != nil
 }
+#endif
 
 struct AppIconSettingsView: View {
     @State private var settings = SettingsStore.shared
@@ -67,10 +69,15 @@ struct AppIconSettingsView: View {
     @State private var showLogoImporter = false
     @State private var logoImportError: String?
 
+#if ARMSX2_APP_STORE
+    private var inExportMode: Bool { false }
+#else
     private var inExportMode: Bool { AppInstallEnvironment.isLikelyExternalContainer }
+#endif
 
     var body: some View {
         SettingsForm(order: controllerTargetOrder) {
+#if !ARMSX2_APP_STORE
             if inExportMode {
                 SettingsGroup {
                     externalContainerNotice
@@ -88,6 +95,17 @@ struct AppIconSettingsView: View {
                     SettingsNote("Alternate app icons aren’t supported on this device.")
                 }
             }
+#else
+            if UIApplication.shared.supportsAlternateIcons {
+                SettingsGroup(note: "The Home Screen icon updates after switching. iOS may take a moment to refresh.") {
+                    iconRows
+                }
+            } else {
+                SettingsGroup {
+                    SettingsNote("Alternate app icons aren’t supported on this device.")
+                }
+            }
+#endif
 
             logoSection
         }
@@ -211,6 +229,7 @@ struct AppIconSettingsView: View {
         }
     }
 
+#if !ARMSX2_APP_STORE
     private var externalContainerNotice: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(settings.localized("External container install detected"))
@@ -221,6 +240,7 @@ struct AppIconSettingsView: View {
         }
         .padding(.vertical, 2)
     }
+#endif
 
     private func appIconRow(_ option: AppIconOption) -> some View {
         Button {

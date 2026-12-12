@@ -32,10 +32,17 @@ struct EmulatorSettingsView: View {
                                isOn: $settings.automaticLoadLastSaveState,
                                info: "Loads the newest save state when a game starts. Skipped in RetroAchievements Hardcore Mode.",
                                default: false)
+#if ARMSX2_APP_STORE
+                SettingsToggle("Automatic Load Last Game", id: "settings.emulator.automatic-load-last-game",
+                               isOn: $settings.automaticLoadLastGame,
+                               info: "Skips the app intro and menu and starts the last game you played.",
+                               default: false)
+#else
                 SettingsToggle("Automatic Load Last Game", id: "settings.emulator.automatic-load-last-game",
                                isOn: $settings.automaticLoadLastGame,
                                info: "Skips the app intro and menu and starts the last game you played, after the JIT check.",
                                default: false)
+#endif
             }
 
             SettingsGroup("Save States") {
@@ -104,6 +111,18 @@ struct EmulatorSettingsView: View {
             }
 
             SettingsGroup {
+#if ARMSX2_APP_STORE
+                ConfirmedSettingsResetButton(
+                    settings.localized("Reset Emulator to Defaults"),
+                    confirmationTitle: settings.localized("Reset Emulator Settings?"),
+                    confirmationMessage: settings.localized("This resets boot, save states, cheats and patches, speedhacks, game fixes, CPU and Emulation-Only Mode. It also resets volume, time stretch, channel swap, fast-forward, the frame limiter, FPS target and live preview."),
+                    completionMessage: settings.localized("Defaults Restored"),
+                    controllerTargetID: "settings.emulator.reset-defaults"
+                ) {
+                    settings.resetEmulatorDefaults()
+                }
+                .uiCriticalForegroundStyle()
+#else
                 ConfirmedSettingsResetButton(
                     settings.localized("Reset Emulator to Defaults"),
                     confirmationTitle: settings.localized("Reset Emulator Settings?"),
@@ -114,6 +133,7 @@ struct EmulatorSettingsView: View {
                     settings.resetEmulatorDefaults()
                 }
                 .uiCriticalForegroundStyle()
+#endif
             }
         }
         .navigationTitle(settings.localized("Emulator"))
