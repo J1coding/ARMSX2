@@ -232,6 +232,24 @@ class CheckAppStoreTests(unittest.TestCase):
             self.assertEqual(check_app_store.main([]), 2)
             self.assertEqual(check_app_store.main(["a", "b", "c"]), 2)
 
+    def test_xcode_post_build_env_fallback_resolves_bundle(self):
+        xml = plistlib.dumps({"get-task-allow": False})
+        proc = subprocess.CompletedProcess(["codesign"], 0, stdout=xml, stderr=b"")
+        with tempfile.TemporaryDirectory() as tmp:
+            app = _make_clean_bundle(tmp)
+            escaped = str(Path(tmp) / "Release${EFFECTIVE_PLATFORM_NAME}" / "ARMSX2iOS.app")
+            out = io.StringIO()
+            env = {"TARGET_BUILD_DIR": tmp, "WRAPPER_NAME": "ARMSX2iOS.app"}
+            with (
+                mock.patch.dict(os.environ, env, clear=False),
+                mock.patch.object(check_app_store, "run", side_effect=_mock_run()),
+                mock.patch.object(check_app_store.subprocess, "run", return_value=proc),
+                redirect_stdout(out),
+            ):
+                rc = check_app_store.main([escaped])
+            self.assertEqual(rc, 0)
+            self.assertEqual(out.getvalue().strip(), "App Store check: passed")
+
 
 class AppStoreSourceGuardsTests(unittest.TestCase):
     REPO_ROOT = Path(__file__).resolve().parents[4]
