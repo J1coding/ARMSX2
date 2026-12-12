@@ -231,8 +231,8 @@ static bool s_threadperf_frontend = false; // --threadperf-frontend: @THREADPERF
 static u32 s_churn_every = 0;          // --settings-churn N <kind>: apply a settings change every N frames of a twin pass
 static std::vector<bool> s_no_vm_vuaot_flips; // --no-vm-vuaot-flips 0,1,0: EnableVUAot set to each value in turn and the settings applied with no VM running
 static std::string s_churn_kind;       // "lockstep": flip the IOP thread between Off and Lockstep; "threaded": between Off and Threaded; "lag": flip the IOP thread lag; "vuaot": flip EnableVUAot
+#if defined(ARCH_ARM64) && defined(PCSX2_RECOMPILER_TESTS)
 static u32 s_rec_fallback_groups = 0; // --rec-fallback <groups>: EE opcode groups forced to interp
-#if defined(ARCH_ARM64)
 static u32 s_rec_fallback_reg_masks[EERecFallback::kCop2MoveOpCount] = {~0u, ~0u, ~0u, ~0u}; // per-COP2-move-op register filters
 static u64 s_rec_fallback_fpu_mask[EERecFallback::kFpuIdCount / 64] = {~0ull, ~0ull}; // per-FPU-op filter
 static u64 s_rec_fallback_vu_mask[EERecFallback::kCop2VuIdCount / 64] = {~0ull, ~0ull, ~0ull, ~0ull}; // per-VU-macro-op filter
@@ -1686,7 +1686,7 @@ bool EERunner::ParseCommandLineArgs(int argc, char* argv[], VMBootParameters& pa
 			else if (CHECK_ARG_PARAM("--rec-fallback"))
 			{
 				const std::string_view list = StringUtil::StripWhitespace(argv[++i]);
-#if defined(ARCH_ARM64)
+#if defined(ARCH_ARM64) && defined(PCSX2_RECOMPILER_TESTS)
 				std::string err;
 				u32 mask = 0;
 				u32 reg_masks[EERecFallback::kCop2MoveOpCount] = {};
@@ -1702,7 +1702,7 @@ bool EERunner::ParseCommandLineArgs(int argc, char* argv[], VMBootParameters& pa
 				std::memcpy(s_rec_fallback_fpu_mask, fpu_mask, sizeof(fpu_mask));
 				std::memcpy(s_rec_fallback_vu_mask, vu_mask, sizeof(vu_mask));
 #else
-				Console.Error("--rec-fallback is implemented for the arm64 EE recompiler only.");
+				Console.Error("--rec-fallback needs an arm64 build with recompiler test hooks.");
 				return false;
 #endif
 				continue;
@@ -2186,7 +2186,7 @@ void EERunner::SettingsOverride()
 		Console.WriteLn(fmt::format("SettingsOverride: --set [{}] {} = {}", so.section, so.key, so.value));
 	}
 
-#if defined(ARCH_ARM64)
+#if defined(ARCH_ARM64) && defined(PCSX2_RECOMPILER_TESTS)
 	// --rec-fallback: route whole EE opcode groups through the interpreter. Not a
 	// setting (it lives in the recompiler, not EmuConfig), so it is applied here,
 	// before any block is compiled, and stays put for the whole run.
@@ -4318,7 +4318,7 @@ static int RunMkState()
 	VMManager::WaitForSaveStateFlush();
 	Console.WriteLn(fmt::format("MKSTATE: {} after {} frames -> {}",
 		ok ? "wrote state" : "FAILED", s_frames, s_mkstate_path));
-#if defined(ARCH_ARM64)
+#if defined(ARCH_ARM64) && defined(PCSX2_RECOMPILER_TESTS)
 	// Which VU macro ops this run actually compiled — the candidate list for a
 	// `--rec-fallback cop2vu:<mnemonic>` bisect.
 	Console.WriteLn(fmt::format("COP2VU CENSUS: {}", EERecFallback::DescribeCop2VuCensus()));
@@ -6124,6 +6124,7 @@ static void CPUThreadMain(VMBootParameters* params, std::atomic<int>* ret)
 						s_stress_seed, s_stress_counts.switches, s_stress_counts.lags, s_stress_counts.saves, s_stress_counts.loads,
 						s_stress_counts.load_failures, s_stress_counts.pauses, s_stress_counts.resets, s_stress_counts.hotkeys));
 				}
+#ifdef PCSX2_RECOMPILER_TESTS
 				if (s_mode == RunMode::LiveRun)
 				{
 					// What the EE and the IOP did per frame, in every mode, for the "sane against Off" check of the Threaded runs: EE event
@@ -6134,6 +6135,7 @@ static void CPUThreadMain(VMBootParameters* params, std::atomic<int>* ret)
 						mode_names[static_cast<int>(IopThread::GetMode())], static_cast<u32>(frames), g_twinEeEventTests, g_twinEeEventTests / std::max(frames, 1.0),
 						slices, slices / std::max(frames, 1.0)));
 				}
+#endif
 				if (IopThread::GetMode() == IopThreadMode::Threaded && s_mode == RunMode::LiveRun)
 				{
 					const double frames = static_cast<double>(g_FrameCount - s_liverun_first_frame);
