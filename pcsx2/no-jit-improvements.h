@@ -9,6 +9,11 @@
 #include <array>
 
 union GPR_reg;
+namespace R5900::Issue
+{
+	struct State;
+}
+
 namespace vtlb_private
 {
 	struct VTLBVirtual;
@@ -91,7 +96,8 @@ namespace NoJITImprovements
 		u32 hash_next = 0;
 		u8 instruction_count = 0;
 		u8 flags = 0;
-		u8 spin_misses = 0;
+		u8 spin_misses : 7 = 0;
+		u8 goes_on : 1 = 0; // stops at the capacity with its issue path open, which fallthrough_link carries on
 		u8 skip_mpeg = 0;
 		EEBlockHeader* taken_link = nullptr;
 		EEBlockHeader* fallthrough_link = nullptr;
@@ -154,7 +160,11 @@ namespace NoJITImprovements
 	void OnCodePageWritten(u32 phys_page);
 	void InvalidateHostRange(const void* host_ptr, u32 byte_size);
 
+	bool PathEntryState(const EEBlockHeader& block, R5900::Issue::State& state);
+	void SettlePathGoesOn();
+
 	void IntMaterializeIssue();
+	void IntSetIssueState(const R5900::Issue::State& state);
 	void IntIssueEndPathForTarget(u32 target);
 	void IntFinishTakenBranch(u32 target);
 

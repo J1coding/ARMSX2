@@ -23,6 +23,7 @@
 #include <cstddef>
 #include <cstring>
 #include <limits>
+#include <utility>
 #include <type_traits>
 
 #if defined(__aarch64__) || defined(_M_ARM64)
@@ -67,6 +68,11 @@ namespace NoJITImprovements
 		static std::array<u32, 4> s_chain_barriers{~0u, ~0u, ~0u, ~0u};
 		static u32 s_pool_cursor = 0;
 		static bool s_last_skip_mpeg = false;
+		// For a header that carries on another block's issue path, that block's header; 0 for one that starts a path.
+		// Those headers are not in the hash chains: only the block before them links to them.
+		static std::array<u16, BLOCK_CACHE_SIZE> s_path_prev{};
+		// A tape stopped where this block's path goes on into its fall-through.
+		static EEBlockHeader* s_goes_on = nullptr;
 
 #ifdef PCSX2_RECOMPILER_TESTS
 		static u64 s_tape_specialized_ops = 0;
@@ -2037,6 +2043,24 @@ namespace NoJITImprovements
 			EE_STOP();
 		}
 
+		EE_TAPE_COLD static EE_RET_TYPE Slow_Continue(EE_ARGS)
+		{
+			cpuRegs.pc = blk->fallthrough_pc;
+			g_deferred.block = nullptr;
+			*ctx->cpuBlockCycles = rem;
+			s_goes_on = blk;
+			EE_STOP();
+		}
+
+		// The path goes on past the capacity: no end cost, and only the block built to carry it on may follow.
+		static EE_RET_TYPE Op_Term_EndContinue(EE_ARGS)
+		{
+			rem += static_cast<u32>(blk->taken_total) * ctx->eighths;
+			if (IsChainable(blk->fallthrough_link, blk->fallthrough_pc, ctx)) [[likely]]
+				EE_CHAIN_TO(blk->fallthrough_link);
+			EE_TAIL(Slow_Continue);
+		}
+
 		static EE_RET_TYPE Op_Term_EndNone(EE_ARGS)
 		{
 			rem += static_cast<u32>(blk->not_taken_total) * ctx->eighths;
@@ -2192,13 +2216,15 @@ namespace NoJITImprovements
 			u32 writes = 0;
 			u32 load_bases = 0;
 			bool closed = false;
+			bool goes_on = false;
 			u32 pc = tar;
 			EEBlockHeader* link = blk->taken_link;
 			for (u32 n = 0; n < kSpinMaxBlocks && !closed; ++n)
 			{
-				EEBlockHeader* const b = SpinNextBlock(link, pc, ctx);
+				EEBlockHeader* const b = goes_on ? (IsChainable(link, pc, ctx) ? link : nullptr) : SpinNextBlock(link, pc, ctx);
 				if (!b || (b->flags & BLOCK_FLAG_PURE) == 0)
 					break;
+				goes_on = b->goes_on;
 				writes |= b->gpr_writes;
 				const bool ends_branch = (b->flags & BLOCK_FLAG_ENDS_WITH_BRANCH) != 0;
 				const u32 body = b->instruction_count - (ends_branch ? 1u : 0u);
@@ -2225,7 +2251,7 @@ namespace NoJITImprovements
 				}
 				else
 				{
-					lap_rem += static_cast<u32>(b->not_taken_total) * ctx->eighths;
+					lap_rem += static_cast<u32>(b->goes_on ? b->taken_total : b->not_taken_total) * ctx->eighths;
 					pc = b->fallthrough_pc;
 					link = b->fallthrough_link;
 				}
@@ -2916,12 +2942,14 @@ namespace NoJITImprovements
 		}
 #endif
 
-		static u32 ChainPc(u32 pc, u8 flags)
+		// The tape enters a block only where a path starts, and runs it only if the path ends in it or goes on.
+		static u32 ChainPc(u32 pc, u8 flags, bool goes_on)
 		{
-			return (flags & (BLOCK_FLAG_ENDS_ISSUE_PATH | BLOCK_FLAG_NO_CHAIN_IN)) == BLOCK_FLAG_ENDS_ISSUE_PATH ? pc : ~0u;
+			return (flags & BLOCK_FLAG_NO_CHAIN_IN) == 0 && ((flags & BLOCK_FLAG_ENDS_ISSUE_PATH) != 0 || goes_on) ? pc : ~0u;
 		}
 
-		static bool BuildBlock(EEBlockHeader& hdr, u32 pc)
+		// entry: the state of the issue path the block carries on, or null for a block that starts one.
+		static bool BuildBlock(EEBlockHeader& hdr, u32 pc, const R5900::Issue::State* entry = nullptr)
 		{
 			if ((pc & 3u) != 0 || !eeMem)
 				return false;
@@ -2960,6 +2988,8 @@ namespace NoJITImprovements
 			if (CHECK_SKIPMPEGHACK && words_to_page_edge >= 3 &&
 				IsSceMpegIsEndPattern(host_words[0], host_words[1], host_words[2])) [[unlikely]]
 			{
+				if (entry)
+					return false;
 				for (u32 i = 0; i < 3; ++i)
 				{
 					dst_code[i] = host_words[i];
@@ -2974,7 +3004,7 @@ namespace NoJITImprovements
 					flags |= BLOCK_FLAG_NO_CHAIN_IN;
 
 				hdr.start_pc = pc;
-				hdr.chain_pc = ChainPc(pc, flags);
+				hdr.chain_pc = ChainPc(pc, flags, false);
 				hdr.phys_page = phys_page;
 				hdr.pool_offset = pool_offset;
 				hdr.taken_total = 1;
@@ -2982,6 +3012,7 @@ namespace NoJITImprovements
 				hdr.instruction_count = 3;
 				hdr.flags = flags;
 				hdr.spin_misses = 0;
+				hdr.goes_on = 0;
 				hdr.skip_mpeg = 1;
 				hdr.taken_link = &hdr;
 				hdr.fallthrough_link = &hdr;
@@ -3005,7 +3036,10 @@ namespace NoJITImprovements
 			}
 
 			R5900::Issue::State sim;
-			R5900::Issue::Reset(sim);
+			if (entry)
+				sim = *entry;
+			else
+				R5900::Issue::Reset(sim);
 			u32 total_cycles = 0;
 
 			u32 count = 0;
@@ -3087,6 +3121,7 @@ namespace NoJITImprovements
 			u8 flags = 0;
 			u16 taken_total = 0;
 			u16 not_taken_total = 0;
+			bool goes_on = false;
 			u32 taken_pc = 0;
 			u32 has_cached_delay = 0;
 
@@ -3165,10 +3200,14 @@ namespace NoJITImprovements
 			}
 			else
 			{
-				dst_tape[tape_len++] = EeTapeOp{Op_Term_EndNone};
 				not_taken_total = static_cast<u16>(total_cycles + R5900::Issue::EndCost(sim, R5900::Issue::Exit::None));
 				if (last_ends_path || (hit_page_edge && !last_is_mtc0_config))
 					flags |= BLOCK_FLAG_ENDS_ISSUE_PATH;
+				// At the capacity the path goes on into the next block, which a path that ends here would not.
+				goes_on = !last_ends_path && !hit_page_edge && !last_is_mtc0_config;
+				if (goes_on)
+					taken_total = static_cast<u16>(total_cycles);
+				dst_tape[tape_len++] = EeTapeOp{goes_on ? Op_Term_EndContinue : Op_Term_EndNone};
 			}
 
 			const u32 pool_used = std::max(count + has_cached_delay, tape_len);
@@ -3210,7 +3249,7 @@ namespace NoJITImprovements
 			}
 
 			hdr.start_pc = pc;
-			hdr.chain_pc = ChainPc(pc, flags);
+			hdr.chain_pc = ChainPc(pc, flags, goes_on);
 			hdr.phys_page = phys_page;
 			hdr.pool_offset = pool_offset;
 			hdr.taken_total = taken_total;
@@ -3218,6 +3257,7 @@ namespace NoJITImprovements
 			hdr.instruction_count = static_cast<u8>(count);
 			hdr.flags = flags;
 			hdr.spin_misses = 0;
+			hdr.goes_on = goes_on;
 			// A link is never null: one not made yet leads back here, which is right for a block that loops on itself.
 			hdr.taken_link = &hdr;
 			hdr.fallthrough_link = &hdr;
@@ -3290,10 +3330,99 @@ namespace NoJITImprovements
 		}
 	}
 
+	namespace
+	{
+		static u16 HeaderId(const EEBlockHeader& hdr)
+		{
+			return static_cast<u16>(&hdr - s_ee_blocks.data());
+		}
+
+		// The issue state where the path through `last` leaves it: the path's blocks stepped from where it starts.
+		static void PathStateAfter(const EEBlockHeader& last, R5900::Issue::State& state)
+		{
+			// A path stays in one page, so it has at most a page's words of capacity-long blocks.
+			std::array<const EEBlockHeader*, 1024 / BLOCK_INSTRUCTION_CAPACITY + 1> blocks;
+			u32 n = 0;
+			for (const EEBlockHeader* b = &last;; b = &s_ee_blocks[s_path_prev[HeaderId(*b)]])
+			{
+				blocks[n++] = b;
+				if (s_path_prev[HeaderId(*b)] == 0)
+					break;
+			}
+			R5900::Issue::Reset(state);
+			while (n != 0)
+			{
+				const EEBlockHeader* const b = blocks[--n];
+				for (u32 w = 0; w < b->instruction_count; ++w)
+					R5900::Issue::Step(state, b->start_pc + (w << 2), g_ee_pool_code[b->pool_offset + w]);
+			}
+		}
+
+		// The block that carries on `prev`'s path at pc: the one built for it, or a new one. Null when there is none,
+		// after the issue state is put where the path is, so the step loop carries the path on.
+		static EEBlockHeader* ContinuePath(EEBlockHeader& prev, u32 pc)
+		{
+			EEBlockHeader* const link = prev.fallthrough_link;
+			if (pc == prev.fallthrough_pc && link != &prev && s_path_prev[HeaderId(*link)] == HeaderId(prev) &&
+				link->cache_gen == s_cache_gen &&
+				(link->phys_page == kRomPageSentinel || link->page_gen == s_page_gen[link->phys_page] ||
+					RevalidateBlock(*link, pc)))
+				return link;
+
+			R5900::Issue::State entry;
+			PathStateAfter(prev, entry);
+			if (pc == prev.fallthrough_pc && s_pool_cursor + kMaxBlockPoolSlots <= POOL_CAPACITY &&
+				s_header_cursor != BLOCK_CACHE_SIZE &&
+				std::find(s_chain_barriers.begin(), s_chain_barriers.end(), pc) == s_chain_barriers.end())
+			{
+				EEBlockHeader* const hdr = &s_ee_blocks[s_header_cursor];
+				*hdr = {.start_pc = pc};
+				s_path_prev[s_header_cursor++] = HeaderId(prev);
+				if (BuildBlock(*hdr, pc, &entry) && ((hdr->flags & BLOCK_FLAG_ENDS_ISSUE_PATH) != 0 || hdr->goes_on))
+				{
+					prev.fallthrough_link = hdr;
+					return hdr;
+				}
+				hdr->cache_gen = 0;
+			}
+			IntSetIssueState(entry);
+			return nullptr;
+		}
+	}
+
+	bool PathEntryState(const EEBlockHeader& block, R5900::Issue::State& state)
+	{
+		const u16 prev = s_path_prev[HeaderId(block)];
+		if (prev == 0)
+			return false;
+		PathStateAfter(s_ee_blocks[prev], state);
+		return true;
+	}
+
+	void SettlePathGoesOn()
+	{
+		if (EEBlockHeader* const prev = std::exchange(s_goes_on, nullptr)) [[unlikely]]
+		{
+			R5900::Issue::State state;
+			PathStateAfter(*prev, state);
+			IntSetIssueState(state);
+		}
+	}
+
 	EEBlockHeader* LookupOrBuildEEBlock(u32 pc)
 	{
 		if (!IsCacheEnabled())
+		{
+			SettlePathGoesOn();
 			return nullptr;
+		}
+
+		if (EEBlockHeader* const prev = s_goes_on) [[unlikely]]
+		{
+			s_goes_on = nullptr;
+			if (EEBlockHeader* const next = ContinuePath(*prev, pc))
+				return next;
+		}
 
 		if (CHECK_SKIPMPEGHACK != s_last_skip_mpeg) [[unlikely]]
 			ResetEEBlockCache();
@@ -3315,6 +3444,7 @@ namespace NoJITImprovements
 			u32& first = s_block_index[GetCacheIndex(pc)];
 			hdr = &s_ee_blocks[s_header_cursor];
 			*hdr = {.start_pc = pc, .hash_next = first};
+			s_path_prev[s_header_cursor] = 0;
 			first = s_header_cursor++;
 		}
 
@@ -3385,6 +3515,7 @@ namespace NoJITImprovements
 
 	void ResetEEBlockCache()
 	{
+		SettlePathGoesOn();
 		s_last_skip_mpeg = CHECK_SKIPMPEGHACK;
 		if (++s_cache_gen == 0)
 		{
@@ -3415,7 +3546,7 @@ namespace NoJITImprovements
 			if (EEBlockHeader* const hdr = FindBlock(pc))
 			{
 				hdr->flags &= ~BLOCK_FLAG_NO_CHAIN_IN;
-				hdr->chain_pc = ChainPc(pc, hdr->flags);
+				hdr->chain_pc = ChainPc(pc, hdr->flags, hdr->goes_on);
 			}
 		}
 		s_chain_barriers = pcs;
@@ -3424,8 +3555,15 @@ namespace NoJITImprovements
 			if (EEBlockHeader* const hdr = FindBlock(pc))
 			{
 				hdr->flags |= BLOCK_FLAG_NO_CHAIN_IN;
-				hdr->chain_pc = ChainPc(pc, hdr->flags);
+				hdr->chain_pc = ChainPc(pc, hdr->flags, hdr->goes_on);
 			}
+		}
+		// FindBlock does not see the blocks that carry a path on.
+		for (u32 id = 1; id < s_header_cursor; ++id)
+		{
+			EEBlockHeader& hdr = s_ee_blocks[id];
+			if (s_path_prev[id] != 0 && std::find(pcs.begin(), pcs.end(), hdr.start_pc) != pcs.end())
+				hdr.cache_gen = 0;
 		}
 	}
 
@@ -3489,8 +3627,9 @@ namespace NoJITImprovements
 			return;
 		}
 
+		// A block that carries a path on is reached from where the path starts, earlier in the same page.
 		const u64 lookbehind = BLOCK_INSTRUCTION_CAPACITY * sizeof(u32);
-		const u64 candidate_start = (clear_start > lookbehind) ? (clear_start - lookbehind) : 0;
+		const u64 candidate_start = std::min((clear_start > lookbehind) ? (clear_start - lookbehind) : 0, clear_start & ~0xFFFull);
 		for (u64 candidate_pc = candidate_start & ~static_cast<u64>(3);
 			 candidate_pc < clear_end; candidate_pc += sizeof(u32))
 		{
@@ -3509,6 +3648,21 @@ namespace NoJITImprovements
 				hdr.cache_gen = 0;
 				if (hdr.phys_page == g_active_block_phys_page && g_active_block_phys_page != kNoActiveBlock)
 					g_active_block_invalidated = true;
+			}
+			for (EEBlockHeader* b = &hdr; b->goes_on;)
+			{
+				EEBlockHeader* const next = b->fallthrough_link;
+				if (next == b || s_path_prev[HeaderId(*next)] != HeaderId(*b))
+					break;
+				const u64 next_end = static_cast<u64>(next->start_pc) +
+									 ((next->instruction_count + ((next->flags & BLOCK_FLAG_HAS_CACHED_DELAY) ? 1u : 0u)) * sizeof(u32));
+				if (clear_start < next_end && next->start_pc < clear_end)
+				{
+					next->cache_gen = 0;
+					if (next->phys_page == g_active_block_phys_page && g_active_block_phys_page != kNoActiveBlock)
+						g_active_block_invalidated = true;
+				}
+				b = next;
 			}
 		}
 	}

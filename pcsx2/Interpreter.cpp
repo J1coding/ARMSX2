@@ -56,6 +56,8 @@ static __noinline void intMaterializeIssue()
 	const u32 eighths = NoJITImprovements::g_deferred.eighths;
 	const u32* const codes = &NoJITImprovements::g_ee_pool_code[block->pool_offset];
 	NoJITImprovements::g_deferred.block = nullptr;
+	// The tape left the state alone, at a path's start. A block that carries a path on starts where that path is.
+	NoJITImprovements::PathEntryState(*block, s_issue);
 
 	u32 cycles = 0;
 	u32 pc = block->start_pc;
@@ -440,7 +442,7 @@ static u32 execEEBlock(
 	}
 
 	const u32 n = block.instruction_count;
-	if (s_issue.steps == 0 && ends_issue_path)
+	if (s_issue.steps == 0 && (ends_issue_path || block.goes_on))
 	{
 		const u32 eighths = intIssueEighths();
 		NoJITImprovements::g_deferred.block = &block;
@@ -510,6 +512,11 @@ namespace NoJITImprovements
 	void IntMaterializeIssue()
 	{
 		intMaterializeIssue();
+	}
+
+	void IntSetIssueState(const R5900::Issue::State& state)
+	{
+		s_issue = state;
 	}
 
 	void IntIssueEndPathForTarget(u32 target)
@@ -884,6 +891,7 @@ static void intReserve()
 
 static void intReset()
 {
+	NoJITImprovements::SettlePathGoesOn();
 	// A reset in a sync's event test would otherwise drop the cycles a deferred block still owes.
 	if (NoJITImprovements::g_deferred.block)
 		intMaterializeIssue();
@@ -1064,6 +1072,7 @@ static void intStep()
 	// with pc on the exception vector is exactly one completed "step".
 	if (fastjmp_set(&intJmpBuf) != 0)
 		return;
+	NoJITImprovements::SettlePathGoesOn();
 	execI();
 }
 
@@ -1088,6 +1097,7 @@ u64 intEeExecuteCachedForTest(u32 park_pc, u32 max_iters)
 			iters = iters + 1;
 		}
 	}
+	NoJITImprovements::SettlePathGoesOn();
 	return iters;
 }
 
@@ -1105,18 +1115,21 @@ u64 intEeExecuteBootForTest(u32 park_pc, u32 max_iters)
 			break;
 		iters = iters + 1;
 	}
+	NoJITImprovements::SettlePathGoesOn();
 	return iters;
 }
 #endif
 
 static void intClear(u32 Addr, u32 Size)
 {
+	NoJITImprovements::SettlePathGoesOn();
 	if (NoJITImprovements::g_deferred.block)
 		intMaterializeIssue();
 	NoJITImprovements::InvalidateEEBlockCache(Addr, Size);
 }
 
 static void intShutdown() {
+	NoJITImprovements::SettlePathGoesOn();
 	NoJITImprovements::g_deferred = {};
 	NoJITImprovements::g_branch_handled = false;
 	R5900::Issue::Reset(s_issue);

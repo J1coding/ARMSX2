@@ -4062,6 +4062,55 @@ TEST(EeInterpBlockCache, SpinLoopFastForwardMatchesTheTapeAtEveryEvent)
 	}
 }
 
+// A straight run longer than a block goes on into a second block with the same issue path, so cycles match the step
+// interpreter, a spin lap through it can be skipped, and a store into its second block is seen on the next lap.
+TEST(EeInterpBlockCache, PathPastTheBlockCapacityIsExact)
+{
+	const ScopedInterpCacheEnv env;
+
+	// NBA Street Vol. 2's frame wait (0x00374aa8): 256 NOPs between the test of the callback and the back edge.
+	{
+		std::vector<u32> prog = SpinProgram();
+		prog.resize(14);
+		prog.insert(prog.end(), 250, NOP);
+		const u32 c = static_cast<u32>(prog.size());
+		prog.insert(prog.end(), {BNE(reg::s0, reg::zero, Off(c, 2)), LUI(reg::s0, 1), JR(reg::ra), NOP});
+		u64 skips = 0;
+		for (const bool die : {true, false})
+		{
+			for (const u64 n : {1u, 97u, 255u, 1000u, 20011u})
+				skips += RunSpin("long lap", prog, n, u64{1} << 30, die).skips;
+		}
+		EXPECT_GT(skips, 0u);
+	}
+
+	// Three laps of 200 NOPs and an ADDIU that the first lap's store turns from +1 into +5.
+	{
+		const u32 patched = ADDIU(reg::t9, reg::t9, 5);
+		std::vector<u32> prog = {
+			LUI(reg::a0, kProgPc >> 16),
+			ORI(reg::a0, reg::a0, kProgPc & 0xFFFFu),
+			LUI(reg::t8, patched >> 16),
+			ORI(reg::t8, reg::t8, patched & 0xFFFFu),
+			ADDIU(reg::s1, reg::zero, 3),
+		};
+		const u32 lap = static_cast<u32>(prog.size());
+		prog.insert(prog.end(), 200, NOP);
+		const u32 x = static_cast<u32>(prog.size());
+		prog.push_back(ADDIU(reg::t9, reg::t9, 1));
+		prog.push_back(SW(reg::t8, static_cast<s16>(4 * x), reg::a0));
+		prog.push_back(ADDIU(reg::s1, reg::s1, -1));
+		const u32 b = static_cast<u32>(prog.size());
+		prog.insert(prog.end(), {BNE(reg::s1, reg::zero, Off(b, lap)), NOP, JR(reg::ra), NOP});
+
+		const RunResult res = RunAndCompare(kProgPc, prog, {}, [&prog]() { LoadWords(kProgPc, prog); });
+		EXPECT_EQ(res.oracle.regs.GPR.n.t9.UL[0], 11u);
+		const auto* const blk = NoJITImprovements::LookupOrBuildEEBlock(kProgPc + 4 * lap);
+		ASSERT_NE(blk, nullptr);
+		EXPECT_TRUE(blk->goes_on);
+	}
+}
+
 // GTA SA's wait is often entered from the dispatcher in the middle of its lap, after an event at one of its first
 // exits. A lap that starts inside the tape run proves nothing either way, so it must not count against the loop:
 // with twenty events one period apart, some period lands each one on the same exit inside the lap, and the long
