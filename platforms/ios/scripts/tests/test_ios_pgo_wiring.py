@@ -1,6 +1,7 @@
 """Tests for PCSX2 core IR PGO CMake wiring, build-ios-core.sh forwarding, and train-pgo.sh."""
 
 import os
+import re
 import stat
 import subprocess
 import tempfile
@@ -152,6 +153,49 @@ class TestPcsx2PgoWiring(unittest.TestCase):
         res = subprocess.run([str(train_script)], capture_output=True, text=True)
         self.assertNotEqual(res.returncode, 0)
         self.assertIn("usage:", (res.stdout + res.stderr).lower())
+
+    def test_eerunner_guards_recompiler_test_hooks(self):
+        main_cpp = read(ROOT / "pcsx2-eerunner/Main.cpp")
+        stack = []
+        unguarded = []
+        target_sym = re.compile(r"\b(?:EERecFallback|g_twinIopSlices|g_twinEeEventTests)\b")
+
+        for lineno, line in enumerate(main_cpp.splitlines(), 1):
+            stripped = line.strip()
+            if stripped.startswith("#ifdef "):
+                tok = stripped.split()[1]
+                stack.append("pos" if tok == "PCSX2_RECOMPILER_TESTS" else "other")
+                continue
+            if stripped.startswith("#ifndef "):
+                tok = stripped.split()[1]
+                stack.append("neg" if tok == "PCSX2_RECOMPILER_TESTS" else "other")
+                continue
+            if stripped.startswith("#if "):
+                if "!defined(PCSX2_RECOMPILER_TESTS)" in stripped:
+                    stack.append("neg")
+                elif "defined(PCSX2_RECOMPILER_TESTS)" in stripped and "&&" in stripped or stripped == "#if defined(PCSX2_RECOMPILER_TESTS)":
+                    stack.append("pos")
+                else:
+                    stack.append("other")
+                continue
+            if stripped.startswith("#elif "):
+                if stack:
+                    stack[-1] = "pos" if "defined(PCSX2_RECOMPILER_TESTS)" in stripped and "!defined(PCSX2_RECOMPILER_TESTS)" not in stripped else "other"
+                continue
+            if stripped.startswith("#else"):
+                if stack:
+                    stack[-1] = "pos" if stack[-1] == "neg" else "other"
+                continue
+            if stripped.startswith("#endif"):
+                if stack:
+                    stack.pop()
+                continue
+
+            code_only = re.sub(r"//.*", "", line)
+            if target_sym.search(code_only) and "pos" not in stack:
+                unguarded.append(f"{lineno}: {stripped}")
+
+        self.assertEqual(unguarded, [], "Unguarded test-hook references in pcsx2-eerunner/Main.cpp")
 
 
 if __name__ == "__main__":
