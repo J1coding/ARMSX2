@@ -4807,3 +4807,96 @@ TEST(EeInterpBlockCache, TapeCop2SyncKeepsTapeExact)
 	vuRegs[0] = *vu0_saved;
 	EXPECT_EQ(replays, 0u) << "a COP2 sync replayed its block's prefix instead of staying on the tape";
 }
+
+TEST(EeInterpBlockCache, TapeLqc2Sqc2UnalignedRtZeroAndPageEdgeSmcExact)
+{
+	const ScopedInterpCacheEnv env;
+	const auto vu0_saved = std::make_unique<VURegs>(vuRegs[0]);
+
+	constexpr u32 kCodePage1 = kScratch + 0x1000u; // 0x00021000
+	constexpr u32 kCodePage3 = kScratch + 0x3000u; // 0x00023000
+	constexpr u32 kSplitVirt = 0x00030000u;
+	struct ScopedUnmapPage
+	{
+		ScopedUnmapPage() { vtlb_VMapUnmap(kSplitVirt + 0x1000u, 0x1000u); }
+		~ScopedUnmapPage() { vtlb_VMap(kSplitVirt + 0x1000u, kSplitVirt + 0x1000u, 0x1000u); }
+	} unmap_guard;
+
+	auto seed_mem_and_vu0 = [&]() {
+		vuRegs[0] = *vu0_saved;
+		vuRegs[0].VI[REG_VPU_STAT].UL = 0;
+
+		for (u32 i = 0; i < 64; ++i)
+			memWrite32(kScratch + i * 4u, 0xA0000000u + i);
+
+		// Subroutines on pages 0x21 and 0x23 (pages 0x20 and 0x22 remain data-only).
+		LoadWords(kCodePage1, {ADDIU(reg::v0, reg::zero, 1), JR(reg::ra), NOP});
+		LoadWords(kCodePage3, {ADDIU(reg::v1, reg::zero, 2), JR(reg::ra), NOP});
+
+		// Payloads to store via page-crossing SQC2 at 0x20FF8 and 0x22FF4.
+		memWrite32(kScratch + 0x100u, 0x11111111u);
+		memWrite32(kScratch + 0x104u, 0x22222222u);
+		memWrite32(kScratch + 0x108u, ADDIU(reg::v0, reg::zero, 77));
+		memWrite32(kScratch + 0x10Cu, JR(reg::ra));
+
+		memWrite32(kScratch + 0x110u, 0x33333333u);
+		memWrite32(kScratch + 0x114u, 0x44444444u);
+		memWrite32(kScratch + 0x118u, 0x55555555u);
+		memWrite32(kScratch + 0x11Cu, ADDIU(reg::v1, reg::zero, 88));
+
+		// Seed split-page RAM on 0x30FF0..0x30FFF for discontiguous/handler boundary reads.
+		for (u32 i = 0; i < 4; ++i)
+			memWrite32(kSplitVirt + 0xFF0u + i * 4u, 0xD0000000u + i);
+	};
+
+	const std::vector<u32> prog = {
+		OR(reg::s8, reg::ra, reg::zero),
+		LUI(reg::a0, kScratch >> 16),
+		LUI(reg::a1, kSplitVirt >> 16),
+		// Warm cached blocks on pages 0x21 and 0x23.
+		JAL(kCodePage1),
+		NOP,
+		JAL(kCodePage3),
+		NOP,
+		// Unaligned LQC2 (+1, +4), rt==0, and unaligned SQC2 (+1, +4), rt==0.
+		LQC2(1, reg::a0, 0x01),
+		LQC2(2, reg::a0, 0x04),
+		LQC2(0, reg::a0, 0x10),
+		SQC2(1, reg::a0, 0x81),
+		SQC2(2, reg::a0, 0x94),
+		SQC2(0, reg::a0, 0xB0),
+		QMFC2(reg::s0, 0),
+		// Page-edge LQC2 across 0x20FF4 and 0x20FF8, and across 0x30FF8 (page 1 unmapped).
+		LQC2(3, reg::a0, 0x0FF4),
+		LQC2(4, reg::a0, 0x0FF8),
+		LQC2(7, reg::a1, 0x0FF8),
+		SQC2(3, reg::a0, 0xC0),
+		SQC2(4, reg::a0, 0xD0),
+		SQC2(7, reg::a0, 0xE0),
+		// Page-edge SQC2 overwriting 0x21000 (at 0x20FF8) and 0x23000 (at 0x22FF4).
+		LQC2(5, reg::a0, 0x100),
+		LQC2(6, reg::a0, 0x110),
+		SQC2(5, reg::a0, 0x0FF8),
+		SQC2(6, reg::a0, 0x2FF4),
+		// Re-execute patched pages 0x21 and 0x23: cached blocks must have been invalidated.
+		JAL(kCodePage1),
+		NOP,
+		JAL(kCodePage3),
+		NOP,
+		JR(reg::s8),
+		NOP,
+	};
+
+	const std::vector<MemWindow> mem_win = {
+		{kScratch, std::vector<u8>(0x4000)},
+		{kSplitVirt, std::vector<u8>(0x1000)},
+	};
+	const u64 transfers_before = NoJITImprovements::GetTapeCop2TransferOpCountForTest();
+	const RunResult res = RunAndCompare(kProgPc, prog, seed_mem_and_vu0, {}, mem_win);
+	EXPECT_EQ(res.oracle.regs.GPR.n.v0.UL[0], 77u);
+	EXPECT_EQ(res.oracle.regs.GPR.n.v1.UL[0], 88u);
+	EXPECT_EQ(res.oracle.regs.GPR.n.s0.UL[0], 0u);
+	EXPECT_EQ(res.oracle.regs.GPR.n.s0.UL[1], 0u);
+	EXPECT_GT(NoJITImprovements::GetTapeCop2TransferOpCountForTest(), transfers_before);
+	vuRegs[0] = *vu0_saved;
+}
