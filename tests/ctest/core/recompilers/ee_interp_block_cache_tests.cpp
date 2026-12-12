@@ -5330,6 +5330,10 @@ TEST(EeInterpBlockCache, NonChopFpuConfigForcesChopZeroOnInterpreterThread)
 	EXPECT_EQ(res.oracle.regs.GPR.n.v0.UL[0], 0x4E800000u);
 	EXPECT_EQ(res.cached_warm.regs.GPR.n.v0.UL[0], 0x4E800000u);
 
+	EmuConfig.Cpu.Recompiler.EnableEE = true;
+	VMManager::Internal::ApplyEEThreadFPCR();
+	EXPECT_EQ(FPControlRegister::GetCurrent().bitmask, nearest_no_ftz.bitmask);
+
 	EmuConfig.Cpu.Recompiler.EnableEE = saved_ee_rec;
 	EmuConfig.Cpu.FPUFPCR = saved_cfg_fpcr;
 	FPControlRegister::SetCurrent(saved_host_fpcr);

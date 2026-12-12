@@ -338,7 +338,10 @@ void InterpVU1::Execute(u32 cycles)
 	// The MTVU thread runs only VU1 work, so it keeps VU1's rounding mode between programs: each FPCR change stalls the core.
 	std::optional<FPControlRegisterBackup> fpcr_backup;
 	if (!mtvu)
-		fpcr_backup.emplace(fpcr);
+	{
+		if (FPControlRegister::GetCurrent() != fpcr)
+			fpcr_backup.emplace(fpcr);
+	}
 	else if (FPControlRegister::GetCurrent() != fpcr)
 		FPControlRegister::SetCurrent(fpcr);
 

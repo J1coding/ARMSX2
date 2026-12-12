@@ -3893,6 +3893,7 @@ void VMManager::Execute()
 		IopThread::VmHold iop_hold;
 		UpdateCPUImplementations();
 		Internal::ClearCPUExecutionCaches();
+		Internal::ApplyEEThreadFPCR();
 		vtlb_ResetFastmem();
 	}
 
@@ -3976,7 +3977,16 @@ void VMManager::Internal::DisableFastBoot()
 
 void VMManager::Internal::ApplyEEThreadFPCR()
 {
-	FPControlRegister::SetCurrent(EmuConfig.Cpu.FPUFPCR);
+	FPControlRegister fpcr = EmuConfig.Cpu.FPUFPCR;
+	if (!CHECK_EEREC)
+	{
+		// Interpreters emulate EE rounding in software; keeping host FPCR at ChopZero + FTZ
+		// unlocks fast NEON COP2/VU0 without per-slice FPCR switches and matches PS2 CVT.S.
+		fpcr.SetRoundMode(FPRoundMode::ChopZero);
+		fpcr = fpcr.SetFlushToZero(true);
+		fpcr = fpcr.SetDenormalsAreZero(true);
+	}
+	FPControlRegister::SetCurrent(fpcr);
 }
 
 bool VMManager::Internal::HasBootedELF()
