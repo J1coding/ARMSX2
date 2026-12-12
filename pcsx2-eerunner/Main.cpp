@@ -1685,8 +1685,8 @@ bool EERunner::ParseCommandLineArgs(int argc, char* argv[], VMBootParameters& pa
 			}
 			else if (CHECK_ARG_PARAM("--rec-fallback"))
 			{
-				const std::string_view list = StringUtil::StripWhitespace(argv[++i]);
 #if defined(ARCH_ARM64) && defined(PCSX2_RECOMPILER_TESTS)
+				const std::string_view list = StringUtil::StripWhitespace(argv[++i]);
 				std::string err;
 				u32 mask = 0;
 				u32 reg_masks[EERecFallback::kCop2MoveOpCount] = {};

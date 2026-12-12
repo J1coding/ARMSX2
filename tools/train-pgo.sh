@@ -93,6 +93,7 @@ if [ ! -x "$RUNNER" ]; then
 	echo "error: pcsx2-eerunner not built at $RUNNER" >&2
 	exit 1
 fi
+ln -sfn "$REPO_ROOT/bin/resources" "$BUILD_DIR/pcsx2-eerunner/resources"
 
 export PCSX2_EERUNNER="$RUNNER"
 export LLVM_PROFILE_FILE="$PROFRAW_DIR/pgo-%p-%m.profraw"
