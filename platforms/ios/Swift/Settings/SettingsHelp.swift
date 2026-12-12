@@ -4,7 +4,15 @@
 /// A row that passes its own `info:` keeps it. Keyed by the English title, so a title used
 /// twice for different things must pass its text at the row instead.
 enum SettingsHelp {
-    static func info(_ title: String) -> String? { texts[title] }
+    static func info(_ title: String) -> String? { texts[title] ?? jitTexts[title] }
+
+#if ARMSX2_APP_STORE
+    private static let jitTexts: [String: String] = [:]
+#else
+    private static let jitTexts: [String: String] = [
+        "Auto-open StikDebug/StosDebug": "Opens StikDebug or StosDebug for you when a game needs JIT and it is off. It waits a while before trying again.",
+    ]
+#endif
 
     private static let roundMode = "How this unit rounds the results of its maths. The default suits nearly all games. Change it only for a game with a known problem, or games can crash."
     private static let clampMode = "How numbers too large for normal maths are handled. Normal suits nearly all games. Stronger modes fix some games but are slower."
@@ -156,8 +164,6 @@ enum SettingsHelp {
         "Save when leaving the game": "Writes the auto-save slot when you leave the game.",
         "Save when battery is low": "Saves at once at 5% battery, then every minute until you charge.",
         "Undo lasts": "How long the Undo button stays after you load, overwrite or delete a save state.",
-
-        "Auto-open StikDebug/StosDebug": "Opens StikDebug or StosDebug for you when a game needs JIT and it is off. It waits a while before trying again.",
 
         // Memory Cards
         "Slot 1": "The card in the first memory card slot. Most games save here.",
