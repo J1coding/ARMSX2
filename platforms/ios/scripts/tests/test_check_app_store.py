@@ -3,6 +3,7 @@
 import io
 import os
 import plistlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -230,6 +231,72 @@ class CheckAppStoreTests(unittest.TestCase):
         with redirect_stdout(out):
             self.assertEqual(check_app_store.main([]), 2)
             self.assertEqual(check_app_store.main(["a", "b", "c"]), 2)
+
+
+class AppStoreSourceGuardsTests(unittest.TestCase):
+    REPO_ROOT = Path(__file__).resolve().parents[4]
+
+    def _read(self, relpath):
+        return (self.REPO_ROOT / relpath).read_text(encoding="utf-8")
+
+    def test_ios_cmake_does_not_link_opengles(self):
+        cmake = self._read("platforms/ios/CMakeLists.txt")
+        self.assertNotIn("-framework OpenGLES", cmake)
+
+    def test_darwin_misc_guards_mach_exception_ports_for_app_store(self):
+        darwin = self._read("common/Darwin/DarwinMisc.cpp")
+        self.assertRegex(
+            darwin,
+            r"#if\s+!TARGET_OS_TV\s+&&\s+!defined\(ARMSX2_APP_STORE\)\s*\n\s*#define\s+USE_MACH_EXCEPTION_PORTS",
+        )
+        self.assertRegex(
+            darwin,
+            r"#if\s+!TARGET_OS_TV\s+&&\s+!defined\(ARMSX2_APP_STORE\)\s*\n\s*task_set_exception_ports\(",
+        )
+
+    def test_vtlb_guards_page_fault_handler_install(self):
+        vtlb = self._read("pcsx2/vtlb.cpp")
+        self.assertRegex(
+            vtlb,
+            r"#ifndef\s+ARMSX2_APP_STORE\s*\n\s*if\s*\(SysMemory::HasCodeMemory\(\)\).*?PageFaultHandler::Install\(&error\)",
+            re.DOTALL,
+        )
+
+    def test_recompiler_defaults_off_under_app_store(self):
+        config = self._read("pcsx2/Pcsx2Config.cpp")
+        m_cfg = re.search(
+            r"Pcsx2Config::RecompilerOptions::RecompilerOptions\(\)\s*\{.*?\n\}",
+            config,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(m_cfg)
+        cfg_body = m_cfg.group(0)
+        self.assertRegex(
+            cfg_body,
+            r"#ifdef\s+ARMSX2_APP_STORE\b.*?"
+            r"EnableEE\s*=\s*false;.*?"
+            r"EnableIOP\s*=\s*false;.*?"
+            r"EnableVU0\s*=\s*false;.*?"
+            r"EnableVU1\s*=\s*false;.*?"
+            r"EnableFastmem\s*=\s*false;.*?"
+            r"#else",
+            re.DOTALL,
+        )
+
+        scene = self._read("platforms/ios/Runtime/SceneDelegate.mm")
+        self.assertRegex(
+            scene,
+            r"#ifdef\s+ARMSX2_APP_STORE\b.*?"
+            r'SetIntValue\("EmuCore/CPU",\s*"CoreType",\s*1\).*?'
+            r'SetBoolValue\("EmuCore/CPU",\s*"UseArm64Dynarec",\s*false\).*?'
+            r'SetBoolValue\("EmuCore/CPU/Recompiler",\s*"EnableEE",\s*false\).*?'
+            r'SetBoolValue\("EmuCore/CPU/Recompiler",\s*"EnableIOP",\s*false\).*?'
+            r'SetBoolValue\("EmuCore/CPU/Recompiler",\s*"EnableVU0",\s*false\).*?'
+            r'SetBoolValue\("EmuCore/CPU/Recompiler",\s*"EnableVU1",\s*false\).*?'
+            r'SetBoolValue\("EmuCore/CPU/Recompiler",\s*"EnableFastmem",\s*false\).*?'
+            r"#else",
+            re.DOTALL,
+        )
 
 
 if __name__ == "__main__":
