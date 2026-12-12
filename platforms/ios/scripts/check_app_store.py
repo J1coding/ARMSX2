@@ -81,11 +81,19 @@ def check_entitlements(app, project):
                 yield "the project signs with Entitlements.plist"
 
 
+def bundle_path(arg):
+    build_dir = os.environ.get("TARGET_BUILD_DIR")
+    wrapper = os.environ.get("WRAPPER_NAME")
+    if not os.path.exists(arg) and build_dir and wrapper:
+        return os.path.join(build_dir, wrapper)
+    return arg
+
+
 def main(argv):
     if not 1 <= len(argv) <= 2:
         print(__doc__.strip())
         return 2
-    app = argv[0]
+    app = bundle_path(argv[0])
     with open(os.path.join(app, "Info.plist"), "rb") as fh:
         info = plistlib.load(fh)
     problems = [
