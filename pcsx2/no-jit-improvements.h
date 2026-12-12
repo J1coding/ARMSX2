@@ -47,11 +47,11 @@ namespace NoJITImprovements
 
 #if EE_TAPE_DIRECT_THREADED
 #define EE_ARGS \
-	const EeTapeOp *op, GPR_reg *gpr, const vtlb_private::VTLBVirtual *vmap, EeExecCtx *ctx, EEBlockHeader *blk, u64 br, u32 rem
+	const EeTapeOp *op, GPR_reg *gpr, const vtlb_private::VTLBVirtual *vmap, EeExecCtx *ctx, EEBlockHeader *blk, u64 br, u32 rem, u64 cycle
 	using EeTapeFn = void EE_TAPE_CC (*)(EE_ARGS);
 #else
 #define EE_ARGS \
-	const EeTapeOp *op, GPR_reg *gpr, const vtlb_private::VTLBVirtual *vmap, EeExecCtx *ctx, EEBlockHeader *&blk, u64 &br, u32 &rem
+	const EeTapeOp *op, GPR_reg *gpr, const vtlb_private::VTLBVirtual *vmap, EeExecCtx *ctx, EEBlockHeader *&blk, u64 &br, u32 &rem, u64 &cycle
 	using EeTapeFn = const EeTapeOp* (*)(EE_ARGS);
 #endif
 

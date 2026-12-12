@@ -98,12 +98,12 @@ namespace NoJITImprovements
 	do \
 	{ \
 		const EeTapeOp* const nextOp = op + 1; \
-		EE_TAPE_MUSTTAIL return nextOp->fn(nextOp, gpr, vmap, ctx, blk, br, rem); \
+		EE_TAPE_MUSTTAIL return nextOp->fn(nextOp, gpr, vmap, ctx, blk, br, rem, cycle); \
 	} while (0)
 #define EE_TAIL(...) \
 	do \
 	{ \
-		EE_TAPE_MUSTTAIL return (__VA_ARGS__)(op, gpr, vmap, ctx, blk, br, rem); \
+		EE_TAPE_MUSTTAIL return (__VA_ARGS__)(op, gpr, vmap, ctx, blk, br, rem, cycle); \
 	} while (0)
 #define EE_CHAIN_TO(next_blk) \
 	do \
@@ -111,14 +111,19 @@ namespace NoJITImprovements
 		EEBlockHeader* const _next = (next_blk); \
 		EE_TAPE_NOTE_CHAIN(); \
 		const EeTapeOp* const _nextOp = &g_ee_pool_tape[_next->pool_offset]; \
-		EE_TAPE_MUSTTAIL return _nextOp->fn(_nextOp, gpr, vmap, ctx, _next, br, rem); \
+		EE_TAPE_MUSTTAIL return _nextOp->fn(_nextOp, gpr, vmap, ctx, _next, br, rem, cycle); \
 	} while (0)
-#define EE_STOP() return
+#define EE_STOP() \
+	do \
+	{ \
+		cpuRegs.cycle = cycle; \
+		return; \
+	} while (0)
 #else
 #define EE_RET_TYPE const EeTapeOp*
 #define EE_TAPE_COLD __noinline
 #define EE_NEXT() return op + 1
-#define EE_TAIL(...) return (__VA_ARGS__)(op, gpr, vmap, ctx, blk, br, rem)
+#define EE_TAIL(...) return (__VA_ARGS__)(op, gpr, vmap, ctx, blk, br, rem, cycle)
 #define EE_CHAIN_TO(next_blk) \
 	do \
 	{ \
@@ -126,7 +131,12 @@ namespace NoJITImprovements
 		EE_TAPE_NOTE_CHAIN(); \
 		return &g_ee_pool_tape[blk->pool_offset]; \
 	} while (0)
-#define EE_STOP() return nullptr
+#define EE_STOP() \
+	do \
+	{ \
+		cpuRegs.cycle = cycle; \
+		return nullptr; \
+	} while (0)
 #endif
 
 		// The handlers hand on the running block, its branch and the cycles not charged yet, in eighths (rem).
@@ -162,18 +172,19 @@ namespace NoJITImprovements
 			return true;
 		}
 
-		// While the tape runs, g_deferred, the active page, cpuBlockCycles and cpuRegs.branch are stale. Whatever calls
-		// out to code that can read them, throw or stop the tape writes them first.
-		static __fi void PublishBlock(const EeExecCtx* ctx, const EEBlockHeader* blk, u32 rem)
+		// While the tape runs, g_deferred, the active page, cpuBlockCycles, cpuRegs.cycle and cpuRegs.branch are stale.
+		// Whatever calls out to code that can read them, throw or stop the tape writes them first.
+		static __fi void PublishBlock(const EeExecCtx* ctx, const EEBlockHeader* blk, u32 rem, u64 cycle)
 		{
 			g_deferred.block = blk;
 			BeginActiveBlock(blk->phys_page);
 			*ctx->cpuBlockCycles = rem;
+			cpuRegs.cycle = cycle;
 		}
 
-		static __fi void SyncFaultState(const EeTapeOp* op, const EeExecCtx* ctx, const EEBlockHeader* blk, u64 br, u32 rem)
+		static __fi void SyncFaultState(const EeTapeOp* op, const EeExecCtx* ctx, const EEBlockHeader* blk, u64 br, u32 rem, u64 cycle)
 		{
-			PublishBlock(ctx, blk, rem);
+			PublishBlock(ctx, blk, rem, cycle);
 			const u32 idx = op->meta;
 			cpuRegs.pc = blk->start_pc + ((idx + 1u) << 2);
 			cpuRegs.code = g_ee_pool_code[blk->pool_offset + idx];
@@ -194,8 +205,9 @@ namespace NoJITImprovements
 
 		// After a call-out from `op`: false if the tape has to stop. Otherwise picks up the cycles the call left and, in
 		// a delay slot, what it did to the branch.
-		static __fi bool ResumeAfterCall(const EeTapeOp* op, const EeExecCtx* ctx, const EEBlockHeader* blk, u64& br, u32& rem)
+		static __fi bool ResumeAfterCall(const EeTapeOp* op, const EeExecCtx* ctx, const EEBlockHeader* blk, u64& br, u32& rem, u64& cycle)
 		{
+			cycle = cpuRegs.cycle;
 			if (op->meta < blk->instruction_count)
 			{
 				if (!g_deferred.block) [[unlikely]]
@@ -222,10 +234,11 @@ namespace NoJITImprovements
 		template <bool IsStore>
 		EE_TAPE_COLD static EE_RET_TYPE Slow_AddrErr(EE_ARGS)
 		{
-			SyncFaultState(op, ctx, blk, br, rem);
+			SyncFaultState(op, ctx, blk, br, rem, cycle);
 			const u32 addr = gpr[op->rs].UL[0] + op->imm;
 			Console.Error("Address Error, addr=0x%x [%s]", addr, IsStore ? "store" : "load");
 			Cpu->CancelInstruction();
+			cycle = cpuRegs.cycle;
 			EE_STOP();
 		}
 
@@ -240,7 +253,7 @@ namespace NoJITImprovements
 		template <typename T, bool Signed, bool WriteDest, bool TimerSync>
 		EE_TAPE_COLD static EE_RET_TYPE Slow_Read(EE_ARGS)
 		{
-			SyncFaultState(op, ctx, blk, br, rem);
+			SyncFaultState(op, ctx, blk, br, rem, cycle);
 			const u32 addr = gpr[op->rs].UL[0] + op->imm;
 			const T val = vtlb_memRead<T>(addr);
 			if constexpr (WriteDest)
@@ -259,7 +272,7 @@ namespace NoJITImprovements
 					}
 				}
 			}
-			if (!ResumeAfterCall(op, ctx, blk, br, rem)) [[unlikely]]
+			if (!ResumeAfterCall(op, ctx, blk, br, rem, cycle)) [[unlikely]]
 				EE_STOP();
 			EE_NEXT();
 		}
@@ -267,22 +280,22 @@ namespace NoJITImprovements
 		template <bool WriteDest>
 		EE_TAPE_COLD static EE_RET_TYPE Slow_LQ(EE_ARGS)
 		{
-			SyncFaultState(op, ctx, blk, br, rem);
+			SyncFaultState(op, ctx, blk, br, rem, cycle);
 			const u32 addr = (gpr[op->rs].UL[0] + op->imm) & ~0xFu;
 			const r128 val = vtlb_memRead128(addr);
 			if constexpr (WriteDest)
 				r128_store(&gpr[op->rd].UQ, val);
-			if (!ResumeAfterCall(op, ctx, blk, br, rem)) [[unlikely]]
+			if (!ResumeAfterCall(op, ctx, blk, br, rem, cycle)) [[unlikely]]
 				EE_STOP();
 			EE_NEXT();
 		}
 
 		EE_TAPE_COLD static EE_RET_TYPE Slow_LWC1(EE_ARGS)
 		{
-			SyncFaultState(op, ctx, blk, br, rem);
+			SyncFaultState(op, ctx, blk, br, rem, cycle);
 			const u32 addr = gpr[op->rs].UL[0] + op->imm;
 			fpuRegs.fpr[op->rd].SetWord(vtlb_memRead<u32>(addr));
-			if (!ResumeAfterCall(op, ctx, blk, br, rem)) [[unlikely]]
+			if (!ResumeAfterCall(op, ctx, blk, br, rem, cycle)) [[unlikely]]
 				EE_STOP();
 			EE_NEXT();
 		}
@@ -290,7 +303,7 @@ namespace NoJITImprovements
 		template <typename T>
 		EE_TAPE_COLD static EE_RET_TYPE Slow_Write(EE_ARGS)
 		{
-			SyncFaultState(op, ctx, blk, br, rem);
+			SyncFaultState(op, ctx, blk, br, rem, cycle);
 			const u32 addr = gpr[op->rs].UL[0] + op->imm;
 			if constexpr (sizeof(T) == 1)
 				vtlb_memWrite<u8>(addr, gpr[op->rt].UC[0]);
@@ -300,27 +313,27 @@ namespace NoJITImprovements
 				vtlb_memWrite<u32>(addr, gpr[op->rt].UL[0]);
 			else
 				vtlb_memWrite<u64>(addr, gpr[op->rt].UD[0]);
-			if (!ResumeAfterCall(op, ctx, blk, br, rem)) [[unlikely]]
+			if (!ResumeAfterCall(op, ctx, blk, br, rem, cycle)) [[unlikely]]
 				EE_STOP();
 			EE_NEXT();
 		}
 
 		EE_TAPE_COLD static EE_RET_TYPE Slow_SQ(EE_ARGS)
 		{
-			SyncFaultState(op, ctx, blk, br, rem);
+			SyncFaultState(op, ctx, blk, br, rem, cycle);
 			const u32 addr = (gpr[op->rs].UL[0] + op->imm) & ~0xFu;
 			vtlb_memWrite128(addr, r128_load(&gpr[op->rt].UQ));
-			if (!ResumeAfterCall(op, ctx, blk, br, rem)) [[unlikely]]
+			if (!ResumeAfterCall(op, ctx, blk, br, rem, cycle)) [[unlikely]]
 				EE_STOP();
 			EE_NEXT();
 		}
 
 		EE_TAPE_COLD static EE_RET_TYPE Slow_SWC1(EE_ARGS)
 		{
-			SyncFaultState(op, ctx, blk, br, rem);
+			SyncFaultState(op, ctx, blk, br, rem, cycle);
 			const u32 addr = gpr[op->rs].UL[0] + op->imm;
 			vtlb_memWrite<u32>(addr, fpuRegs.fpr[op->rt].Word());
-			if (!ResumeAfterCall(op, ctx, blk, br, rem)) [[unlikely]]
+			if (!ResumeAfterCall(op, ctx, blk, br, rem, cycle)) [[unlikely]]
 				EE_STOP();
 			EE_NEXT();
 		}
@@ -334,8 +347,9 @@ namespace NoJITImprovements
 			OnCodePageWritten(page);
 			if (op->meta < blk->instruction_count && ConsumeActiveBlockInvalidated()) [[unlikely]]
 			{
-				SyncFaultState(op, ctx, blk, br, rem);
+				SyncFaultState(op, ctx, blk, br, rem, cycle);
 				IntMaterializeIssue();
+				cycle = cpuRegs.cycle;
 				EE_STOP();
 			}
 			EE_NEXT();
@@ -345,7 +359,7 @@ namespace NoJITImprovements
 		template <bool Run = false>
 		EE_TAPE_COLD static EE_RET_TYPE Slow_PairFallback(EE_ARGS)
 		{
-			PublishBlock(ctx, blk, rem);
+			PublishBlock(ctx, blk, rem, cycle);
 			const u32 base_idx = op->meta;
 			const u32 steps = Run ? op->rd : 2u;
 			for (u32 step = 0; step < steps; ++step)
@@ -358,11 +372,12 @@ namespace NoJITImprovements
 				g_deferred.delay_ran = false;
 				g_ee_pool_fn[blk->pool_offset + idx]();
 
-				if (!ResumeAfterCall(op, ctx, blk, br, rem)) [[unlikely]]
+				if (!ResumeAfterCall(op, ctx, blk, br, rem, cycle)) [[unlikely]]
 					EE_STOP();
 				if (cpuRegs.pc != next_pc) [[unlikely]]
 				{
 					IntMaterializeIssue();
+					cycle = cpuRegs.cycle;
 					EE_STOP();
 				}
 			}
@@ -371,9 +386,9 @@ namespace NoJITImprovements
 
 		EE_TAPE_COLD static EE_RET_TYPE Slow_BeqBneNotTaken(EE_ARGS)
 		{
-			SyncFaultState(op, ctx, blk, br, rem);
+			SyncFaultState(op, ctx, blk, br, rem, cycle);
 			intEventTest();
-			if (!ResumeAfterCall(op, ctx, blk, br, rem)) [[unlikely]]
+			if (!ResumeAfterCall(op, ctx, blk, br, rem, cycle)) [[unlikely]]
 				EE_STOP();
 			br = 0;
 			EE_NEXT();
@@ -399,15 +414,18 @@ namespace NoJITImprovements
 		EE_TAPE_COLD static EE_RET_TYPE Slow_LikelyNotTakenEvent(EE_ARGS)
 		{
 			cpuRegs.pc = blk->fallthrough_pc;
+			cpuRegs.cycle = cycle;
 			g_deferred.block = nullptr;
 			*ctx->cpuBlockCycles = rem;
 			*ctx->lastBranchToPtr = ctx->lastBranchTo;
 			intEventTest();
+			cycle = cpuRegs.cycle;
 			EE_STOP();
 		}
 
 		EE_TAPE_COLD static EE_RET_TYPE Slow_TakenBranchExit(EE_ARGS)
 		{
+			cpuRegs.cycle = cycle;
 			const u32 tar = static_cast<u32>(br);
 			if (br & kSlotSlow)
 			{
@@ -418,6 +436,7 @@ namespace NoJITImprovements
 					intUpdateCPUCycles();
 					if (static_cast<s64>(cpuRegs.cycle - cpuRegs.nextEventCycle) >= 0)
 						intEventTest();
+					cycle = cpuRegs.cycle;
 					EE_STOP();
 				}
 				IntIssueEndPathForTarget(tar);
@@ -431,16 +450,19 @@ namespace NoJITImprovements
 			*ctx->lastBranchToPtr = ctx->lastBranchTo;
 			IntFinishTakenBranch(tar);
 			ctx->lastBranchTo = tar;
+			cycle = cpuRegs.cycle;
 			EE_STOP();
 		}
 
 		EE_TAPE_COLD static EE_RET_TYPE Slow_TakenEventExit(EE_ARGS)
 		{
 			cpuRegs.pc = static_cast<u32>(br);
+			cpuRegs.cycle = cycle;
 			g_deferred.block = nullptr;
 			*ctx->cpuBlockCycles = rem;
 			*ctx->lastBranchToPtr = ctx->lastBranchTo;
 			intEventTest();
+			cycle = cpuRegs.cycle;
 			EE_STOP();
 		}
 
@@ -450,11 +472,13 @@ namespace NoJITImprovements
 			const u32 tar = static_cast<u32>(br);
 			ctx->lastBranchTo = tar;
 			cpuRegs.branch = 0;
+			cpuRegs.cycle = cycle;
 			g_deferred.block = nullptr;
 			*ctx->cpuBlockCycles = rem + static_cast<u32>(blk->taken_total) * ctx->eighths;
 			intUpdateCPUCycles();
 			rem = *ctx->cpuBlockCycles;
-			if (static_cast<s64>(cpuRegs.cycle - cpuRegs.nextEventCycle) >= 0) [[unlikely]]
+			cycle = cpuRegs.cycle;
+			if (static_cast<s64>(cycle - cpuRegs.nextEventCycle) >= 0) [[unlikely]]
 				EE_TAIL(Slow_TakenEventExit);
 			if (IsChainable(blk->taken_link, tar, ctx)) [[likely]]
 				EE_CHAIN_TO(blk->taken_link);
@@ -465,7 +489,7 @@ namespace NoJITImprovements
 		static EE_RET_TYPE Op_LikelyNotTaken(EE_ARGS)
 		{
 			rem += static_cast<u32>(blk->not_taken_total) * ctx->eighths;
-			if (TestEvents && static_cast<s64>(cpuRegs.cycle - cpuRegs.nextEventCycle) >= 0) [[unlikely]]
+			if (TestEvents && static_cast<s64>(cycle - cpuRegs.nextEventCycle) >= 0) [[unlikely]]
 				EE_TAIL(Slow_LikelyNotTakenEvent);
 			if (IsChainable(blk->fallthrough_link, blk->fallthrough_pc, ctx)) [[likely]]
 				EE_CHAIN_TO(blk->fallthrough_link);
@@ -1444,8 +1468,7 @@ namespace NoJITImprovements
 				ctx->lastBranchTo = tar;
 				// Taking the branch costs at least a cycle, even when a sync in the block already charged its words.
 				const u32 bc = rem + static_cast<u32>(blk->taken_total) * eighths;
-				const u64 cycle = cpuRegs.cycle + (bc >> 3);
-				cpuRegs.cycle = cycle;
+				cycle += (bc >> 3);
 				rem = bc & 7u;
 
 				if (static_cast<s64>(cycle - cpuRegs.nextEventCycle) >= 0) [[unlikely]]
@@ -1492,7 +1515,7 @@ namespace NoJITImprovements
 				br = kTaken | op->imm;
 				EE_BRANCH_NEXT();
 			}
-			if (static_cast<s64>(cpuRegs.cycle - cpuRegs.nextEventCycle) >= 0) [[unlikely]]
+			if (static_cast<s64>(cycle - cpuRegs.nextEventCycle) >= 0) [[unlikely]]
 				EE_TAIL(Slow_BeqBneNotTaken);
 			br = 0;
 			EE_BRANCH_NEXT();
@@ -1506,7 +1529,7 @@ namespace NoJITImprovements
 				br = kTaken | op->imm;
 				EE_BRANCH_NEXT();
 			}
-			if (static_cast<s64>(cpuRegs.cycle - cpuRegs.nextEventCycle) >= 0) [[unlikely]]
+			if (static_cast<s64>(cycle - cpuRegs.nextEventCycle) >= 0) [[unlikely]]
 				EE_TAIL(Slow_BeqBneNotTaken);
 			br = 0;
 			EE_BRANCH_NEXT();
@@ -1715,12 +1738,12 @@ namespace NoJITImprovements
 		// Cold fallbacks and hot chaining block terminators.
 		EE_TAPE_COLD static EE_RET_TYPE Op_Generic(EE_ARGS)
 		{
-			SyncFaultState(op, ctx, blk, br, rem);
+			SyncFaultState(op, ctx, blk, br, rem, cycle);
 			const u32 idx = op->meta;
 			const u32 next_pc = cpuRegs.pc;
 			g_ee_pool_fn[blk->pool_offset + idx]();
 
-			if (!ResumeAfterCall(op, ctx, blk, br, rem)) [[unlikely]]
+			if (!ResumeAfterCall(op, ctx, blk, br, rem, cycle)) [[unlikely]]
 				EE_STOP();
 			if (cpuRegs.pc != next_pc && idx < blk->instruction_count) [[unlikely]]
 			{
@@ -1881,22 +1904,22 @@ namespace NoJITImprovements
 
 		// The COP2 transfers below: with VU0 idle, vu0Sync returns at once, so each is its move alone. While VU0 runs,
 		// that holds if the sync can be put off. This charges the same cycles as intUpdateCPUCycles.
-		static __fi bool Cop2SkipsSync(const EeTapeOp* op, const EeExecCtx* ctx, const EEBlockHeader* blk, u32& rem, u32 reg, bool ee_writes)
+		static __fi bool Cop2SkipsSync(const EeTapeOp* op, const EeExecCtx* ctx, const EEBlockHeader* blk, u32& rem, u64& cycle, u32 reg, bool ee_writes)
 		{
 			if (!(VU0.VI[REG_VPU_STAT].UL & 1)) [[likely]]
 				return true;
 			const u32 eighths = ctx->exitEighths;
 			const u32 prefix = g_ee_pool_prefix[blk->pool_offset + op->meta] * eighths;
 			const u32 charge = rem + prefix;
-			const u64 cycle = cpuRegs.cycle + std::max(charge >> 3, 1u);
+			const u64 nextCycle = cycle + std::max(charge >> 3, 1u);
 			if (eighths == 0)
 				return false;
 			// A VF register may still be in VU0's pipe, and then a read has to wait.
-			if (!ee_writes && reg < 32 && cycle - VU0.cycle < 4)
+			if (!ee_writes && reg < 32 && nextCycle - VU0.cycle < 4)
 				return false;
-			if (!vu0OweSync(cycle, 1ull << reg, ee_writes))
+			if (!vu0OweSync(nextCycle, 1ull << reg, ee_writes))
 				return false;
-			cpuRegs.cycle = cycle;
+			cycle = nextCycle;
 			rem = (charge & 7u) - prefix;
 			return true;
 		}
@@ -1913,7 +1936,7 @@ namespace NoJITImprovements
 
 		static EE_RET_TYPE Op_QMFC2(EE_ARGS)
 		{
-			if (Cop2ReadIsHooked() || !Cop2SkipsSync(op, ctx, blk, rem, op->rd, false)) [[unlikely]]
+			if (Cop2ReadIsHooked() || !Cop2SkipsSync(op, ctx, blk, rem, cycle, op->rd, false)) [[unlikely]]
 				EE_TAIL(Op_Generic);
 			if (op->rt)
 				r128_store(&gpr[op->rt].UQ, r128_load(&VU0.VF[op->rd].UQ));
@@ -1923,7 +1946,7 @@ namespace NoJITImprovements
 		template <bool IsVi>
 		static EE_RET_TYPE Op_CFC2(EE_ARGS)
 		{
-			if (Cop2ReadIsHooked() || (IsVi ? !Cop2SkipsSync(op, ctx, blk, rem, 32u + op->rd, false) :
+			if (Cop2ReadIsHooked() || (IsVi ? !Cop2SkipsSync(op, ctx, blk, rem, cycle, 32u + op->rd, false) :
 											  (VU0.VI[REG_VPU_STAT].UL & 1) != 0)) [[unlikely]]
 				EE_TAIL(Op_Generic);
 			if (op->rt)
@@ -1938,7 +1961,7 @@ namespace NoJITImprovements
 
 		static EE_RET_TYPE Op_QMTC2(EE_ARGS)
 		{
-			if (!Cop2SkipsSync(op, ctx, blk, rem, op->rd, true)) [[unlikely]]
+			if (!Cop2SkipsSync(op, ctx, blk, rem, cycle, op->rd, true)) [[unlikely]]
 				EE_TAIL(Op_Generic);
 			if (op->rd)
 				r128_store(&VU0.VF[op->rd].UQ, r128_load(&gpr[op->rt].UQ));
@@ -1948,7 +1971,7 @@ namespace NoJITImprovements
 		// VI0 to VI15 only: the control registers have side effects.
 		static EE_RET_TYPE Op_CTC2Vi(EE_ARGS)
 		{
-			if (!Cop2SkipsSync(op, ctx, blk, rem, 32u + op->rd, true)) [[unlikely]]
+			if (!Cop2SkipsSync(op, ctx, blk, rem, cycle, 32u + op->rd, true)) [[unlikely]]
 				EE_TAIL(Op_Generic);
 			if (op->rd)
 				VU0.VI[op->rd].US[0] = gpr[op->rt].US[0];
@@ -1961,7 +1984,7 @@ namespace NoJITImprovements
 			const u32 addr = gpr[op->rs].UL[0] + op->imm;
 			const uptr p = vmap[addr >> 12].raw() + addr;
 			if (static_cast<sptr>(p) < 0 || (addr & 0xFFFu) > 0xFF0u ||
-				!Cop2SkipsSync(op, ctx, blk, rem, op->rt, true)) [[unlikely]]
+				!Cop2SkipsSync(op, ctx, blk, rem, cycle, op->rt, true)) [[unlikely]]
 				EE_TAIL(Op_Generic);
 			if (op->rt)
 				r128_store(&VU0.VF[op->rt].UQ, r128_load_unaligned(reinterpret_cast<const void*>(p)));
@@ -1973,7 +1996,7 @@ namespace NoJITImprovements
 			const u32 addr = gpr[op->rs].UL[0] + op->imm;
 			const uptr p = vmap[addr >> 12].raw() + addr;
 			if (static_cast<sptr>(p) < 0 || (addr & 0xFFFu) > 0xFF0u ||
-				!Cop2SkipsSync(op, ctx, blk, rem, op->rt, false)) [[unlikely]]
+				!Cop2SkipsSync(op, ctx, blk, rem, cycle, op->rt, false)) [[unlikely]]
 				EE_TAIL(Op_Generic);
 			r128_store_unaligned(reinterpret_cast<void*>(p), r128_load(&VU0.VF[op->rt].UQ));
 			const uptr off = p - ctx->eeMemBase;
@@ -1988,9 +2011,10 @@ namespace NoJITImprovements
 
 		EE_TAPE_COLD static EE_RET_TYPE Op_BranchGeneric(EE_ARGS)
 		{
-			SyncFaultState(op, ctx, blk, br, rem);
+			SyncFaultState(op, ctx, blk, br, rem, cycle);
 			g_branch_handled = false;
 			g_ee_pool_fn[blk->pool_offset + op->meta]();
+			cycle = cpuRegs.cycle;
 			ctx->lastBranchTo = *ctx->lastBranchToPtr;
 			if (g_branch_handled || !g_deferred.block)
 				EE_STOP();
@@ -2001,13 +2025,15 @@ namespace NoJITImprovements
 
 		EE_TAPE_COLD static EE_RET_TYPE Op_BranchUncached(EE_ARGS)
 		{
-			SyncFaultState(op, ctx, blk, br, rem);
+			SyncFaultState(op, ctx, blk, br, rem, cycle);
 			g_branch_handled = false;
 			g_ee_pool_fn[blk->pool_offset + op->meta]();
+			cycle = cpuRegs.cycle;
 			ctx->lastBranchTo = *ctx->lastBranchToPtr;
 			if (g_branch_handled || !g_deferred.block)
 				EE_STOP();
 			IntMaterializeIssue();
+			cycle = cpuRegs.cycle;
 			EE_STOP();
 		}
 
@@ -2252,7 +2278,9 @@ namespace NoJITImprovements
 		{
 			const u32 tar = static_cast<u32>(br);
 			*ctx->cpuBlockCycles = rem;
+			cpuRegs.cycle = cycle;
 			SkipSpinLaps(ctx, blk, gpr, vmap, tar);
+			cycle = cpuRegs.cycle;
 			if (IsChainable(blk->taken_link, tar, ctx)) [[likely]]
 				EE_CHAIN_TO(blk->taken_link);
 			EE_TAIL(Slow_Chain<true>);
@@ -3338,13 +3366,14 @@ namespace NoJITImprovements
 		GPR_reg* const gpr = cpuRegs.GPR.r;
 		const vtlb_private::VTLBVirtual* const vmap = vtlb_private::vtlbdata.vmap;
 #if EE_TAPE_DIRECT_THREADED
-		op->fn(op, gpr, vmap, &ctx, &block, 0, *cpu_block_cycles);
+		op->fn(op, gpr, vmap, &ctx, &block, 0, *cpu_block_cycles, cpuRegs.cycle);
 #else
 		EEBlockHeader* blk = &block;
 		u64 br = 0;
 		u32 rem = *cpu_block_cycles;
+		u64 cycle = cpuRegs.cycle;
 		while (op)
-			op = op->fn(op, gpr, vmap, &ctx, blk, br, rem);
+			op = op->fn(op, gpr, vmap, &ctx, blk, br, rem, cycle);
 #endif
 		*last_branch_to = ctx.lastBranchTo;
 #ifdef PCSX2_RECOMPILER_TESTS
