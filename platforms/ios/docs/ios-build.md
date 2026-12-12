@@ -75,6 +75,13 @@ which treats running without JIT as normal: no JIT prompt, badge or warnings.
 Its core is built apart, in `build/core-device-appstore`. The build fails when
 `scripts/check_app_store.py` still finds JIT code or private calls in the app.
 
+`TEAM_ID=YOUR_APPLE_TEAM_ID ./scripts/build-ios-ipa.sh --app-store` makes the
+build for App Store Connect. It archives the App Store release in
+`build/device-appstore`, exports it signed by your team and runs the same check
+on the exported app. Set `BUNDLE_ID` as well when the App Store record uses
+another identifier. The IPA is written to `build/device-appstore/app-store-export`;
+upload it with Transporter. The script never uploads.
+
 ## Automatic Signing
 
 If you have an Apple developer team and want Xcode automatic signing, regenerate

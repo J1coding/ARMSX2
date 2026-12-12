@@ -3,8 +3,19 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # --fast builds a development IPA with the Swift UI at -Onone.
+# --app-store archives the App Store flavour and exports it signed for App Store Connect.
+# It needs TEAM_ID and never uploads.
 FAST_SETTINGS=()
-if [[ "${1:-}" == "--fast" ]]; then
+APP_STORE_EXPORT=0
+if [[ "${1:-}" == "--app-store" ]]; then
+	if [[ -z "${TEAM_ID:-}" ]]; then
+		echo "error: --app-store needs TEAM_ID, the Apple team that owns the App Store record." >&2
+		exit 1
+	fi
+	APP_STORE_EXPORT=1
+	export APP_STORE=ON
+	BUILD_DIR="${BUILD_DIR:-$ROOT_DIR/build/device-appstore}"
+elif [[ "${1:-}" == "--fast" ]]; then
 	BUILD_DIR="${BUILD_DIR:-$ROOT_DIR/build/device-fast}"
 	IPA_NAME="${IPA_NAME:-ARMSX2-iOS-development.ipa}"
 	FAST_SETTINGS=(
@@ -22,6 +33,8 @@ PROJECT="$BUILD_DIR/ARMSX2iOS.xcodeproj"
 IPA_NAME="${IPA_NAME:-ARMSX2-iOS-unsigned.ipa}"
 APP_PATH="$BUILD_DIR/Release-iphoneos/ARMSX2iOS.app"
 STAGING_DIR="$BUILD_DIR/ipa-staging"
+ARCHIVE_PATH="$BUILD_DIR/ARMSX2iOS.xcarchive"
+EXPORT_DIR="$BUILD_DIR/app-store-export"
 BUILD_LOG="$BUILD_DIR/xcodebuild.log"
 ENTITLEMENTS_FILE="${ENTITLEMENTS_FILE:-$ROOT_DIR/Entitlements.plist}"
 SIGN_IDENTITY="${SIGN_IDENTITY:-}"
@@ -114,17 +127,20 @@ if ! grep -q "ARMSX2_HAS_LIBRASHADER" "$PROJECT/project.pbxproj"; then
 	exit 1
 fi
 
+XCODEBUILD_ACTION=(CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build)
+if [[ "$APP_STORE_EXPORT" == 1 ]]; then
+	rm -rf "$ARCHIVE_PATH"
+	XCODEBUILD_ACTION=(-allowProvisioningUpdates -archivePath "$ARCHIVE_PATH" archive)
+fi
+
 set +e
 xcodebuild \
 	-project "$PROJECT" \
 	-scheme ARMSX2iOS \
 	-configuration Release \
 	-sdk iphoneos \
-	CODE_SIGNING_ALLOWED=NO \
-	CODE_SIGNING_REQUIRED=NO \
-	CODE_SIGN_IDENTITY="" \
 	${FAST_SETTINGS[@]+"${FAST_SETTINGS[@]}"} \
-	build 2>&1 | tee "$BUILD_LOG"
+	"${XCODEBUILD_ACTION[@]}" 2>&1 | tee "$BUILD_LOG"
 XCODEBUILD_STATUS=${PIPESTATUS[0]}
 set -e
 
@@ -137,6 +153,44 @@ if [[ "$XCODEBUILD_STATUS" -ne 0 ]]; then
 		echo "  3. Open $BUILD_LOG and search above the CompileMetalFile line for the first shader error." >&2
 	fi
 	exit "$XCODEBUILD_STATUS"
+fi
+
+if [[ "$APP_STORE_EXPORT" == 1 ]]; then
+	rm -rf "$EXPORT_DIR"
+	mkdir -p "$EXPORT_DIR"
+	cat > "$BUILD_DIR/ExportOptions.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>method</key>
+	<string>app-store-connect</string>
+	<key>destination</key>
+	<string>export</string>
+	<key>signingStyle</key>
+	<string>automatic</string>
+	<key>teamID</key>
+	<string>$TEAM_ID</string>
+</dict>
+</plist>
+EOF
+	xcodebuild -exportArchive -allowProvisioningUpdates \
+		-archivePath "$ARCHIVE_PATH" \
+		-exportPath "$EXPORT_DIR" \
+		-exportOptionsPlist "$BUILD_DIR/ExportOptions.plist"
+
+	# The archive is signed for development; only the exported app carries the entitlements Apple sees.
+	EXPORTED_IPA="$(find "$EXPORT_DIR" -maxdepth 1 -name '*.ipa' -print -quit)"
+	CHECK_DIR="$BUILD_DIR/app-store-check"
+	rm -rf "$CHECK_DIR"
+	unzip -q "$EXPORTED_IPA" -d "$CHECK_DIR"
+	if ! python3 "$ROOT_DIR/scripts/check_app_store.py" "$CHECK_DIR/Payload/ARMSX2iOS.app"; then
+		rm -f "$EXPORTED_IPA"
+		exit 1
+	fi
+	echo "Created App Store IPA:"
+	echo "  $EXPORTED_IPA"
+	exit 0
 fi
 
 if [[ ! -d "$APP_PATH" ]]; then
