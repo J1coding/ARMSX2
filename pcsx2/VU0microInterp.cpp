@@ -292,9 +292,15 @@ static void WaitForVfResult(u32 vf)
 
 void vu0SyncForTransfer(u32 reg, bool ee_writes)
 {
-	SyncForTransfer(1ull << reg, ee_writes);
+	const u64 mask = 1ull << reg;
+	SyncForTransfer(mask, ee_writes);
 	if (!ee_writes && reg > 0 && reg < 32)
+	{
+		const u64 before = cpuRegs.cycle;
 		WaitForVfResult(reg);
+		if (cpuRegs.cycle != before)
+			SyncForTransfer(mask, ee_writes);
+	}
 }
 
 void vu0PayOwedSync()
