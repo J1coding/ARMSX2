@@ -5338,3 +5338,182 @@ TEST(EeInterpBlockCache, NonChopFpuConfigForcesChopZeroOnInterpreterThread)
 	EmuConfig.Cpu.FPUFPCR = saved_cfg_fpcr;
 	FPControlRegister::SetCurrent(saved_host_fpcr);
 }
+
+TEST(EeInterpBlockCache, TapeLdlLdrAndSdlSdrFusionExact)
+{
+	const ScopedInterpCacheEnv env;
+
+	// Part A: LDL+LDR / LDR+LDL / SDL+SDR / SDR+SDL across all 8 byte alignments,
+	// plus non-fusion cases (rt == rs load, rt == $zero load, mismatched offsets)
+	// and valid fusion for rt == rs / rt == $zero stores.
+	{
+		std::vector<u32> prog = {
+			LUI(reg::a0, kScratch >> 16),
+			ORI(reg::a1, reg::a0, 0x100), // SDL+SDR base
+			ORI(reg::a2, reg::a0, 0x200), // SDR+SDL base
+		};
+		// Store all 8 alignments via SDL+SDR and SDR+SDL, load back via LDL+LDR and LDR+LDL.
+		const u32 scratch_regs[8] = {reg::t0, reg::t1, reg::t2, reg::t3, reg::t4, reg::t5, reg::t6, reg::t7};
+		for (u32 off = 0; off < 8; ++off)
+		{
+			const s16 immR1 = static_cast<s16>(off * 16u + off);
+			const s16 immL1 = static_cast<s16>(immR1 + 7);
+			prog.push_back(SDL(scratch_regs[off], immL1, reg::a1));
+			prog.push_back(SDR(scratch_regs[off], immR1, reg::a1));
+
+			const s16 immR2 = static_cast<s16>(off * 16u + off);
+			const s16 immL2 = static_cast<s16>(immR2 + 7);
+			prog.push_back(SDR(scratch_regs[off], immR2, reg::a2));
+			prog.push_back(SDL(scratch_regs[off], immL2, reg::a2));
+		}
+		for (u32 off = 0; off < 8; ++off)
+		{
+			const s16 immR = static_cast<s16>(off * 16u + off);
+			const s16 immL = static_cast<s16>(immR + 7);
+			prog.push_back(LDL(reg::s0 + off, immL, reg::a1));
+			prog.push_back(LDR(reg::s0 + off, immR, reg::a1));
+			// Test LDR+LDL order into a different temp pair.
+			const u32 tmp = (off < 4) ? (reg::v0 + (off & 1u)) : reg::k0;
+			prog.push_back(LDR(tmp, immR, reg::a2));
+			prog.push_back(LDL(tmp, immL, reg::a2));
+			prog.push_back(SD(tmp, static_cast<s16>(0x300 + off * 8u), reg::a0));
+		}
+		// Valid store fusions with rt == rs and rt == $zero.
+		prog.push_back(SDL(reg::zero, 0x387, reg::a0));
+		prog.push_back(SDR(reg::zero, 0x380, reg::a0));
+		prog.push_back(SDL(reg::k1, 0x007, reg::k1));
+		prog.push_back(SDR(reg::k1, 0x000, reg::k1));
+
+		// Non-fusing loads: rt == $zero, mismatched offset (immL != immR + 7), and rt == rs.
+		prog.push_back(LDL(reg::zero, 0x007, reg::a1));
+		prog.push_back(LDR(reg::zero, 0x000, reg::a1));
+		prog.push_back(LDL(reg::v0, 0x006, reg::a1));
+		prog.push_back(LDR(reg::v0, 0x000, reg::a1));
+		prog.push_back(LDL(reg::s7, 0x007, reg::s7));
+		prog.push_back(LDR(reg::s7, 0x000, reg::s7));
+
+		prog.push_back(JR(reg::ra));
+		prog.push_back(NOP);
+
+		const u64 fused_before = NoJITImprovements::GetTapeFusedOpCountForTest();
+		const std::vector<MemWindow> mem_win = {{kScratch, std::vector<u8>(0x400)}};
+		const RunResult res = RunAndCompare(
+			kProgPc, prog,
+			[]() {
+				for (u32 off = 0; off < 0x400; off += 4)
+					memWrite32(kScratch + off, 0xA5A55A5Au ^ (off * 0x01010101u));
+				for (u32 i = 0; i < 8; ++i)
+					cpuRegs.GPR.r[reg::t0 + i].UD[0] = 0x0123456789ABCDEFULL ^ (0x1111111111111111ULL * i);
+				cpuRegs.GPR.n.k1.UD[0] = kScratch + 0x390u;
+				cpuRegs.GPR.n.s7.UD[0] = kScratch + 0x100u;
+				memWrite64(kScratch + 0x100u, kScratch + 0x200u);
+			},
+			{}, mem_win);
+
+		for (u32 off = 0; off < 8; ++off)
+			EXPECT_EQ(res.cached_cold.regs.GPR.r[reg::s0 + off].UD[0], cpuRegs.GPR.r[reg::s0 + off].UD[0]);
+		// 16 store pairs + 16 load pairs + 2 edge store pairs (rt==0, rt==rs) + 2 $zero-load NOPs = 36.
+		EXPECT_EQ(NoJITImprovements::GetTapeFusedOpCountForTest() - fused_before, 36u);
+	}
+
+	// Part B: Page-edge 0xFF8 (inside page), 0xFF9..0xFFF (page crossing), and TLB miss on op2.
+	{
+		constexpr u32 kCrossBase = 0x00020000u;
+		constexpr u32 kFaultBase = 0x00080000u;
+
+		struct ScopedUnmapHighPage
+		{
+			ScopedUnmapHighPage() { vtlb_VMapUnmap(kFaultBase + 0x1000u, 0x1000u); }
+			~ScopedUnmapHighPage() { vtlb_VMap(kFaultBase + 0x1000u, kFaultBase + 0x1000u, 0x1000u); }
+		} unmap_guard;
+
+		const std::vector<u32> tlb_handler = {
+			MFC0(reg::k0, kCp0Epc),
+			MFC0(reg::k1, 8), // BadVAddr
+			SLL(reg::v0, reg::s6, 3),
+			ADDU(reg::v0, reg::a0, reg::v0),
+			SW(reg::k0, 0x00, reg::v0),
+			SW(reg::k1, 0x04, reg::v0),
+			ADDIU(reg::k0, reg::k0, 4),
+			MTC0(reg::k0, kCp0Epc),
+			ADDIU(reg::s6, reg::s6, 1),
+			ERET,
+		};
+		const ScopedVectorHandler tlb_guard(kTlbVector, tlb_handler);
+
+		std::vector<u32> prog = {
+			LUI(reg::a0, kScratch >> 16),
+			LUI(reg::a1, kCrossBase >> 16),
+			LUI(reg::a2, kFaultBase >> 16),
+			// 0xFF8: stays in page (fast fused path).
+			SDL(reg::t0, 0x0FFF, reg::a1),
+			SDR(reg::t0, 0x0FF8, reg::a1),
+			LDL(reg::s0, 0x0FFF, reg::a1),
+			LDR(reg::s0, 0x0FF8, reg::a1),
+		};
+		// 0xFF9..0xFFF: cross page boundary (Slow_PairFallback).
+		for (u32 off = 0xFF9u; off <= 0xFFFu; ++off)
+		{
+			const s16 immR = static_cast<s16>(off);
+			const s16 immL = static_cast<s16>(off + 7u);
+			prog.push_back(SDL(reg::t1, immL, reg::a1));
+			prog.push_back(SDR(reg::t1, immR, reg::a1));
+			prog.push_back(LDL(reg::s1, immL, reg::a1));
+			prog.push_back(LDR(reg::s1, immR, reg::a1));
+			prog.push_back(SD(reg::s1, static_cast<s16>(0x20 + (off - 0xFF9u) * 8u), reg::a0));
+		}
+		const u32 fault_ldr_idx = static_cast<u32>(prog.size()) + 1u;
+		prog.push_back(LDL(reg::s2, 0x1002, reg::a2)); // op1: 0x00081002 -> unmapped -> EPC = fault_ldr_idx - 1
+		prog.push_back(LDR(reg::s2, 0x0FFB, reg::a2)); // op2: 0x00080FFB -> mapped
+		const u32 fault_sdl_idx = static_cast<u32>(prog.size()) + 1u;
+		prog.push_back(SDR(reg::t0, 0x0FFC, reg::a2)); // op1: mapped
+		prog.push_back(SDL(reg::t0, 0x1003, reg::a2)); // op2: unmapped -> EPC = fault_sdl_idx
+		prog.push_back(JR(reg::ra));
+		prog.push_back(NOP);
+
+		const std::vector<MemWindow> mem_win = {
+			{kScratch, std::vector<u8>(0x80)},
+			{kCrossBase + 0x0FF0u, std::vector<u8>(0x20)},
+			{kFaultBase + 0x0FF8u, std::vector<u8>(8)},
+		};
+		const RunResult res = RunAndCompare(
+			kProgPc, prog,
+			[]() {
+				cpuRegs.GPR.n.t0.UD[0] = 0x1122334455667788ULL;
+				cpuRegs.GPR.n.t1.UD[0] = 0x99AABBCCDDEEFF00ULL;
+				memWrite64(kFaultBase + 0x0FF8u, 0xCAFEBABEDEADBEEFULL);
+			},
+			{}, mem_win);
+
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.s6.UL[0], 2u);
+		EXPECT_EQ(memRead32(kScratch + 0x00), kProgPc + (fault_ldr_idx - 1u) * 4u);
+		EXPECT_EQ(memRead32(kScratch + 0x04), kFaultBase + 0x1000u);
+		EXPECT_EQ(memRead32(kScratch + 0x08), kProgPc + fault_sdl_idx * 4u);
+		EXPECT_EQ(memRead32(kScratch + 0x0C), kFaultBase + 0x1000u);
+	}
+
+	// Part C: Intra-pair SMC where SDL #1 overwrites SDR #2 in the same code page.
+	{
+		const u32 patch_op2 = ADDIU(reg::s0, reg::zero, 99);
+		const std::vector<u32> prog = {
+			LUI(reg::a0, kProgPc >> 16),
+			ADDIU(reg::a1, reg::a0, 0x10),
+			NOP,
+			NOP,
+			SDL(reg::t2, 0x07, reg::a1), // overwrites idx 4..5 (patch_op2 lands at idx 5)
+			SDR(reg::t2, 0x00, reg::a1),
+			JR(reg::ra),
+			NOP,
+		};
+
+		const RunResult res = RunAndCompare(
+			kProgPc, prog,
+			[&]() {
+				cpuRegs.GPR.n.t2.UD[0] = static_cast<u64>(prog[4]) | (static_cast<u64>(patch_op2) << 32);
+			},
+			[&]() { LoadWords(kProgPc, prog); });
+
+		EXPECT_EQ(res.cached_cold.regs.GPR.n.s0.UL[0], 99u);
+		EXPECT_EQ(res.cached_warm.regs.GPR.n.s0.UL[0], 99u);
+	}
+}
