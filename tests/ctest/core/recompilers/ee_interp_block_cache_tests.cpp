@@ -3872,9 +3872,9 @@ struct SpinEventHook
 	static inline u32 calls = 0;
 	static inline void (*on_fire)() = nullptr;
 
-	CpuEventTestFn saved = g_intEventTestShared;
-	SpinEventHook() { g_intEventTestShared = &Run; }
-	~SpinEventHook() { g_intEventTestShared = saved; }
+	CpuEventTestFn saved = g_eventTestShared;
+	SpinEventHook() { g_eventTestShared = &Run; }
+	~SpinEventHook() { g_eventTestShared = saved; }
 
 	static void Run()
 	{
@@ -4509,9 +4509,9 @@ namespace
 struct ResetInEventTest
 {
 	static inline u32 calls = 0;
-	CpuEventTestFn saved = g_intEventTestShared;
-	ResetInEventTest() { g_intEventTestShared = &Run; }
-	~ResetInEventTest() { g_intEventTestShared = saved; }
+	CpuEventTestFn saved = g_eventTestShared;
+	ResetInEventTest() { g_eventTestShared = &Run; }
+	~ResetInEventTest() { g_eventTestShared = saved; }
 	static void Run()
 	{
 		if (++calls == 1)
