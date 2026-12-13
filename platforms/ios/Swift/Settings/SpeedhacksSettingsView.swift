@@ -12,10 +12,13 @@ struct SpeedhacksSettingsView: View {
         "settings.emulator.vu1-thread",
         "settings.emulator.vu1-instant",
         "settings.emulator.vu-flag-hack",
+        "settings.emulator.vu1-fast-math",
         "settings.emulator.wait-loop-detection",
         "settings.emulator.intc-stat-hack",
         "settings.emulator.fast-cdvd",
     ]
+
+    private static let withoutJIT = !ARMSX2Bridge.isJITAvailable() || ARMSX2Bridge.isNoJITFallbackActive()
 
     var body: some View {
         SettingsForm(order: Self.order) {
@@ -41,6 +44,12 @@ struct SpeedhacksSettingsView: View {
                                line: "Faster, can break some games.",
                                info: "Skips some flag work in the vector units. Faster and safe for most games, but a few show graphics errors.",
                                default: true)
+                if Self.withoutJIT {
+                    SettingsToggle("Fast VU1 Math", id: "settings.emulator.vu1-fast-math", isOn: $settings.vu1FastMath,
+                                   line: "Faster in 3D-heavy games, less exact.",
+                                   info: "Without JIT, VU1 normally does its math exactly as a PS2 does. This uses the phone's own float math instead, as the JIT does. Game logic stays exact, but some models or effects can look slightly off.",
+                                   default: false)
+                }
                 SettingsToggle("Wait Loop Detection", id: "settings.emulator.wait-loop-detection",
                                isOn: $settings.waitLoop, line: "Safe, saves a little power.",
                                info: "Skips the time a game spends waiting in an idle loop. Safe, and saves some CPU time.",
