@@ -1576,9 +1576,20 @@ static __fi u32 _vuEfuDiv(u32 a, u32 b)
 }
 
 static __fi u32 _vuEfuRecip(u32 d) { return _vuEfuDiv(0x3F800000, d); }
-static __fi u32 _vuEfuMul(u32 a, u32 b) { return EeFpuModel::Mul(a, b).bits; }
-static __fi u32 _vuEfuAdd(u32 a, u32 b) { return EeFpuModel::AddSub(a, b, false).bits; }
-static __fi u32 _vuEfuSub(u32 a, u32 b) { return EeFpuModel::AddSub(a, b, true).bits; }
+// The host's own floats where they give the full model's answer (EeFpuModel::Chop), as the FMAC lanes do.
+static __fi u32 _vuEfuMul(u32 a, u32 b)
+{
+	u32 product;
+	return EeFpuModel::Chop::Mul(a, b, product) ? product : EeFpuModel::Mul(a, b).bits;
+}
+static __fi u32 _vuEfuAddSub(u32 a, u32 b, bool issub)
+{
+	if (EeFpuModel::Chop::AddSubOperand(a) && EeFpuModel::Chop::AddSubOperand(b))
+		return EeFpuModel::Chop::AddSub(a, b, issub);
+	return EeFpuModel::AddSub(a, b, issub).bits;
+}
+static __fi u32 _vuEfuAdd(u32 a, u32 b) { return _vuEfuAddSub(a, b, false); }
+static __fi u32 _vuEfuSub(u32 a, u32 b) { return _vuEfuAddSub(a, b, true); }
 
 // x*x + y*y + z*z, accumulated left to right.
 static __fi u32 _vuEfuSquareSum(u32 x, u32 y, u32 z)
