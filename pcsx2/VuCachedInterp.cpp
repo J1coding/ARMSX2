@@ -687,6 +687,17 @@ static VU_RET_TYPE Op_DivSetImmediate(VU_ARGS)
 	VU_NEXT();
 }
 
+// A divide whose flags land inside a stall: the status instances already out see them from this pair on.
+static VU_RET_TYPE Op_DivLand(VU_ARGS)
+{
+	for (u32 k = 0; k < 4; ++k)
+	{
+		if (op->mask & (1u << k))
+			ctx->statusRing[k].sticky = WithDivBits(ctx->statusRing[k].sticky, ctx->divFlag);
+	}
+	VU_NEXT();
+}
+
 static VU_RET_TYPE Op_BackupVF(VU_ARGS)
 {
 	ctx->vfBackup = vu->VF[op->fs];
@@ -2162,6 +2173,14 @@ static u32 DropUnreadFlags(std::vector<VuTapeOp>& tape, std::vector<FlagFmac>& f
 			read(status[op.extra]);
 			status[op.flags & 3u] = nullptr;
 		}
+		else if (op.fn == Op_DivLand)
+		{
+			for (u32 k = 0; k < 4; ++k)
+			{
+				if (op.mask & (1u << k))
+					read(status[k]);
+			}
+		}
 	}
 	for (u32 slot = 0; slot < 4; slot++)
 	{
@@ -2221,6 +2240,10 @@ static u8 FindOldFlagReads(const std::vector<VuTapeOp>& tape, const std::vector<
 		{
 			read(0, 1u << op.extra);
 			known[0] |= 1u << (op.flags & 3u);
+		}
+		else if (op.fn == Op_DivLand)
+		{
+			read(0, op.mask);
 		}
 		else if (op.fn == Op_Fmand || op.fn == Op_Fmeq || op.fn == Op_Fmor)
 		{
@@ -2620,6 +2643,8 @@ private:
 			m_scratchFmacs.clear();
 			PreparedFt prepared;
 			u32 cumCyc = 0;
+			u32 divLandAt = 0; // the cycle a divide's flags land inside a stall, while that is still ahead
+			u8 divLandSkip = 0; // the status instances written since, which land after it
 			for (u32 i = 0; i < br.count; ++i)
 			{
 				const vuaot::MvuOp& o = br.ops[i];
@@ -2628,14 +2653,25 @@ private:
 				const u32 qBefore = qRem;
 				qRem = (qRem > step) ? (qRem - step) : 0u;
 				const bool divCommitImm = o.doDivFlag && (qBefore > 4u) && (qRem == 0u);
-				if (o.doDivFlag && (qBefore > 4u) && (qRem > 0u) && (qRem < 4u))
-				{
-					fallback = true;
-					blk->scalarFallback = true;
-					break;
-				}
 				cumCyc += step;
 				const u16 pairCyc = static_cast<u16>(cumCyc);
+				if (divLandAt && cumCyc >= divLandAt)
+				{
+					VuTapeOp land{};
+					land.fn = Op_DivLand;
+					land.mask = static_cast<u8>(~divLandSkip & 0xFu);
+					m_scratchTape.push_back(land);
+					divLandAt = 0;
+				}
+				// mVU publishes these flags 4 cycles on, with this pair's status write; the stepper has them qRem cycles on.
+				const bool divInStall = o.doDivFlag && (qBefore > 4u) && (qRem > 0u) && (qRem < 4u);
+				if (divInStall)
+				{
+					divLandAt = cumCyc + qRem;
+					divLandSkip = 0;
+				}
+				if (divLandAt && (o.sFlag.doFlag || o.lOp.isFSSET || o.doDivFlag))
+					divLandSkip |= static_cast<u8>(1u << (o.sFlag.write & 3u));
 
 				if (divCommitImm)
 				{
@@ -2664,12 +2700,12 @@ private:
 				else if (!o.swapOps)
 				{
 					EmitUpper(m_scratchTape, m_scratchFmacs, prepared, o, p);
-					if (!divCommitImm && !o.lOp.isFSSET)
+					if (!divCommitImm && (!o.lOp.isFSSET || divInStall))
 						EmitDivSet(m_scratchTape, o);
 					EmitLower(m_scratchTape, m_vuIndex, o, p, pairCyc);
 					NoteLowerWrites(prepared, o, p.lower);
-					// A divide that lands in the same cycle as an FSSET goes on top of it.
-					if (!divCommitImm && o.lOp.isFSSET)
+					// A divide that lands in the same cycle as an FSSET goes on top of it, one that lands first under it.
+					if (!divCommitImm && o.lOp.isFSSET && !divInStall)
 						EmitDivSet(m_scratchTape, o);
 				}
 				else if (o.backupVF)
@@ -2700,10 +2736,12 @@ private:
 				}
 				else
 				{
+					if (divInStall && o.lOp.isFSSET)
+						EmitDivSet(m_scratchTape, o);
 					EmitLower(m_scratchTape, m_vuIndex, o, p, pairCyc);
 					NoteLowerWrites(prepared, o, p.lower);
 					EmitUpper(m_scratchTape, m_scratchFmacs, prepared, o, p);
-					if (!divCommitImm)
+					if (!divCommitImm && !(divInStall && o.lOp.isFSSET))
 						EmitDivSet(m_scratchTape, o);
 				}
 
@@ -2722,6 +2760,12 @@ private:
 					else if (p.lower.op == vuaot::LOp::RSQRT)
 						qRem = 13u;
 				}
+			}
+			// A block that ends before the flags land leaves no pair to carry them.
+			if (divLandAt)
+			{
+				fallback = true;
+				blk->scalarFallback = true;
 			}
 		}
 
