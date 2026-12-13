@@ -2084,37 +2084,33 @@ namespace NoJITImprovements
 			}
 		}
 
-		// Jumps and branches that link or jump to a register leave no lap the tape chains around, so they are not pure.
-		static bool IsSpinPureOp(u32 code, u32& writes)
+		// A JAL or BAL links a fixed return a lap may not come back through; JR and JALR go where a register says.
+		static bool IsSpinPureOp(u32 code)
 		{
-			const u32 rt = (code >> 16) & 0x1Fu;
-			const u32 rd = (code >> 11) & 0x1Fu;
 			switch (code >> 26)
 			{
 				case 0x00:
 					switch (code & 0x3Fu)
 					{
+						case 0x08:
+							return true;
+						case 0x09:
 						case 0x00: case 0x02: case 0x03: case 0x04: case 0x06: case 0x07: case 0x0A: case 0x0B:
 						case 0x14: case 0x16: case 0x17: case 0x21: case 0x23: case 0x24: case 0x25: case 0x26:
 						case 0x27: case 0x2A: case 0x2B: case 0x2D: case 0x2F: case 0x38: case 0x3A: case 0x3B:
 						case 0x3C: case 0x3E: case 0x3F:
-							writes |= 1u << rd;
 							return true;
 						default:
 							return false;
 					}
 				case 0x01:
-					return rt <= 0x03u;
+					return ((code >> 16) & 0x1Fu) <= 0x03u;
 				case 0x02: case 0x04: case 0x05: case 0x06: case 0x07: case 0x14: case 0x15: case 0x16: case 0x17:
 					return true;
 				case 0x09: case 0x0A: case 0x0B: case 0x0C: case 0x0D: case 0x0E: case 0x0F: case 0x19:
-					writes |= 1u << rt;
 					return true;
 				default:
-					if (!IsSpinLoad(code))
-						return false;
-					writes |= 1u << rt;
-					return true;
+					return IsSpinLoad(code);
 			}
 		}
 
@@ -2160,14 +2156,11 @@ namespace NoJITImprovements
 
 		// One body or delay word of a pure block: a load as above, anything else through its interpreter function.
 		static bool SpinRunWord(const EEBlockHeader* b, u32 w, GPR_reg* gpr, const vtlb_private::VTLBVirtual* vmap,
-			const EeExecCtx* ctx, u32& load_bases)
+			const EeExecCtx* ctx)
 		{
 			const u32 code = g_ee_pool_code[b->pool_offset + w];
 			if (IsSpinLoad(code))
-			{
-				load_bases |= 1u << ((code >> 21) & 0x1Fu);
 				return SpinLoad(code, gpr, vmap, ctx);
-			}
 			cpuRegs.code = code;
 			g_ee_pool_fn[b->pool_offset + w]();
 			return true;
@@ -2181,7 +2174,7 @@ namespace NoJITImprovements
 			return (next && IsChainable(next, pc, ctx)) ? next : nullptr;
 		}
 
-		constexpr u32 kSpinMaxBlocks = 4;
+		constexpr u32 kSpinMaxBlocks = 8;
 		constexpr u8 kSpinMissLimit = 4;
 
 		// A taken or fallen-through branch with its delay slot on the tape.
@@ -2213,8 +2206,7 @@ namespace NoJITImprovements
 			const u32 rem = *ctx->cpuBlockCycles;
 			u32 lap_rem = rem;
 			u64 lap_cycles = 0;
-			u32 writes = 0;
-			u32 load_bases = 0;
+			u32 last_tar = tar;
 			bool closed = false;
 			bool goes_on = false;
 			u32 pc = tar;
@@ -2225,28 +2217,39 @@ namespace NoJITImprovements
 				if (!b || (b->flags & BLOCK_FLAG_PURE) == 0)
 					break;
 				goes_on = b->goes_on;
-				writes |= b->gpr_writes;
 				const bool ends_branch = (b->flags & BLOCK_FLAG_ENDS_WITH_BRANCH) != 0;
 				const u32 body = b->instruction_count - (ends_branch ? 1u : 0u);
 				bool ran = true;
 				for (u32 w = 0; ran && w < body; ++w)
-					ran = SpinRunWord(b, w, gpr, vmap, ctx, load_bases);
+					ran = SpinRunWord(b, w, gpr, vmap, ctx);
 				if (!ran)
 					break;
 				bool taken = false;
+				u32 to = b->taken_pc;
 				if (ends_branch)
 				{
-					taken = SpinBranchTaken(g_ee_pool_code[b->pool_offset + body], gpr);
+					const u32 code = g_ee_pool_code[b->pool_offset + body];
+					taken = SpinBranchTaken(code, gpr);
+					if ((code >> 26) == 0)
+					{
+						to = gpr[(code >> 21) & 0x1Fu].UL[0];
+						if ((code & 0x3Fu) == 0x09 && ((code >> 11) & 0x1Fu) != 0)
+							gpr[(code >> 11) & 0x1Fu].UD[0] = static_cast<u32>(b->start_pc + ((body + 2u) << 2));
+					}
 					const bool likely = (b->flags & BLOCK_FLAG_IS_LIKELY_BRANCH) != 0;
-					if ((taken || !likely) && !SpinRunWord(b, b->instruction_count, gpr, vmap, ctx, load_bases))
+					if ((taken || !likely) && !SpinRunWord(b, b->instruction_count, gpr, vmap, ctx))
 						break;
 				}
+				// The same target twice in a row sends a WaitLoop exit to intCheckWaitLoop.
+				if (taken && (b->flags & BLOCK_FLAG_MAY_WAITLOOP) != 0 && to == last_tar)
+					break;
 				if (taken)
 				{
+					last_tar = to;
 					const u32 bc = lap_rem + static_cast<u32>(b->taken_total) * ctx->eighths;
 					lap_cycles += std::max(1u, bc >> 3);
 					lap_rem = bc & 7u;
-					pc = b->taken_pc;
+					pc = to;
 					link = b->taken_link;
 				}
 				else
@@ -2257,8 +2260,7 @@ namespace NoJITImprovements
 				}
 				closed = (pc == tar);
 			}
-			const bool fixed = closed && lap_cycles != 0 && lap_rem == rem && (load_bases & writes) == 0 &&
-							   std::memcmp(start, gpr, sizeof(start)) == 0;
+			const bool fixed = closed && lap_cycles != 0 && lap_rem == rem && std::memcmp(start, gpr, sizeof(start)) == 0;
 			std::memcpy(gpr, start, sizeof(start));
 			cpuRegs.code = saved_code;
 			return fixed ? lap_cycles : 0;
@@ -2934,8 +2936,8 @@ namespace NoJITImprovements
 						return false;
 					continue;
 				}
-				u32 writes = 0;
-				if ((opcode != 0 && (opcode < 0x09u || opcode > 0x0Fu) && opcode != 0x19u) || !IsSpinPureOp(w, writes))
+				if ((opcode != 0 && (opcode < 0x09u || opcode > 0x0Fu) && opcode != 0x19u) || !IsSpinPureOp(w) ||
+					(opcode == 0 && (w & 0x3Eu) == 0x08u))
 					return false;
 			}
 			return false;
@@ -3018,7 +3020,6 @@ namespace NoJITImprovements
 				hdr.fallthrough_link = &hdr;
 				hdr.taken_pc = 0;
 				hdr.fallthrough_pc = pc + 12u;
-				hdr.gpr_writes = 0;
 				if (phys_page != kRomPageSentinel)
 				{
 					hdr.page_gen = s_page_gen[phys_page];
@@ -3222,20 +3223,18 @@ namespace NoJITImprovements
 				flags |= BLOCK_FLAG_NO_CHAIN_IN;
 
 			// intCheckWaitLoop owns MAY_WAITLOOP blocks, and a branch with its delay slot left out stops the tape.
-			u32 gpr_writes = 0;
 			bool pure = phys_page != kRomPageSentinel &&
-						(flags & BLOCK_FLAG_MAY_WAITLOOP) == 0 &&
 						(flags & (BLOCK_FLAG_ENDS_WITH_BRANCH | BLOCK_FLAG_HAS_CACHED_DELAY)) != BLOCK_FLAG_ENDS_WITH_BRANCH;
 			for (u32 w = 0; pure && w < count + has_cached_delay; ++w)
-				pure = IsSpinPureOp(dst_code[w], gpr_writes);
+				pure = IsSpinPureOp(dst_code[w]);
+			const bool wait = (flags & BLOCK_FLAG_MAY_WAITLOOP) != 0;
 			if (pure)
 				flags |= BLOCK_FLAG_PURE;
-			if (pure && has_cached_delay != 0 && taken_pc == pc && IsCountdown(dst_code, count - 1u))
+			if (pure && !wait && has_cached_delay != 0 && taken_pc == pc && IsCountdown(dst_code, count - 1u))
 				flags |= BLOCK_FLAG_COUNTDOWN;
 			if (has_cached_delay != 0)
 			{
-				const bool spin = pure && taken_pc <= pc;
-				const bool wait = (flags & BLOCK_FLAG_MAY_WAITLOOP) != 0;
+				const bool spin = pure && !wait && taken_pc <= pc;
 				dst_tape[tape_len - 1u].fn = spin ? Op_Term_BranchExit<Exit::Spin> :
 											 wait ? Op_Term_BranchExit<Exit::WaitLoop> :
 													Op_Term_BranchExit<Exit::Plain>;
@@ -3263,7 +3262,6 @@ namespace NoJITImprovements
 			hdr.fallthrough_link = &hdr;
 			hdr.taken_pc = taken_pc;
 			hdr.fallthrough_pc = fallthrough_pc;
-			hdr.gpr_writes = gpr_writes & ~1u;
 
 			if (phys_page != kRomPageSentinel)
 			{
