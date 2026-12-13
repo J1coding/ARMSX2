@@ -1184,6 +1184,95 @@ TEST(VuCachedInterp, StickyOnlyFmacsKeepTheStatusExact)
 	EXPECT_GT(VuCachedInterp::GetStats(1).stickyFmacs, 0u);
 }
 
+// A divide, then an FMAC that waits on the one before it: the flags can land 1 to 3 cycles into the wait, and the
+// status reads after that see them at the same cycle the stepper does, on the tape.
+TEST(VuCachedInterp, ADivideLandingInsideAStallStaysOnTheTape)
+{
+	ASSERT_TRUE(RecompilerTestEnvironment::IsReady());
+	const u32 nopL = VIADD_L(vi::vi0, vi::vi0, vi::vi0);
+	std::mt19937 rng(0xD1F1u);
+	const auto pick = [&rng](u32 n) { return static_cast<u32>(rng() % n); };
+	const auto anyMask = [&]() {
+		const u32 m = 1u + pick(15);
+		return (m & 1u ? mask::x : 0u) | (m & 2u ? mask::y : 0u) | (m & 4u ? mask::z : 0u) | (m & 8u ? mask::w : 0u);
+	};
+	const auto read = [&]() -> u32 {
+		const u32 it = 4u + pick(8);
+		switch (pick(5))
+		{
+			case 0: return VFSEQ_L(it, pick(0x1000));
+			case 1: return VFSOR_L(it, pick(0x1000));
+			case 2: return VFSSET_L(pick(0x1000));
+			default: return VFSAND_L(it, 0xFFF);
+		}
+	};
+	const auto divide = [&]() -> u32 {
+		const u32 fs = 13u + pick(4), ft = 13u + pick(4);
+		switch (pick(3))
+		{
+			case 0: return VSQRT_L(ft, pick(4));
+			case 1: return VRSQRT_L(fs, pick(4), ft, pick(4));
+			default: return VDIV_L(fs, pick(4), ft, pick(4));
+		}
+	};
+
+	u64 fallbacks = 0;
+	for (u32 n = 0; n < 3000; ++n)
+	{
+		std::vector<VuOp> prog;
+		u32 last = 1u + pick(8);
+		for (u32 round = 1u + pick(4); round > 0; --round)
+		{
+			// The FMAC in the divide's pair, then up to two pairs, then one that waits on it.
+			prog.push_back({divide(), VADD_U(anyMask(), last, 1u + pick(8), 1u + pick(8))});
+			for (u32 gap = pick(3); gap > 0; --gap)
+				prog.push_back({pick(2) ? read() : nopL, pick(2) ? VMUL_U(anyMask(), 9u + pick(3), 1u + pick(8), 1u + pick(8)) : VNOP_U()});
+			const u32 next = 1u + pick(8);
+			prog.push_back({pick(2) ? read() : nopL, VMUL_U(mask::xyzw, next, last, 1u + pick(8))});
+			last = next;
+			for (u32 tail = pick(6); tail > 0; --tail)
+				prog.push_back({pick(3) ? read() : nopL, pick(3) ? VMADDq_U(anyMask(), 9u + pick(3), 1u + pick(8)) : VNOP_U()});
+		}
+		for (u32 i = 0; i < 6; ++i)
+			prog.push_back({read(), VNOP_U()});
+		prog.push_back(EBitNopPair());
+		prog.push_back(NopPair());
+
+		std::array<u32, 20 * 4> quads;
+		for (u32& q : quads)
+		{
+			const u32 r = rng();
+			q = pick(4) ? (r & 0x807FFFFFu) | 0x3F000000u : (pick(2) ? 0u : r & 0x80000000u);
+		}
+		const u32 status = pick(0x1000);
+		for (int vuIdx : {1, 0})
+		{
+			const auto seed = [&] {
+				VURegs& vu = vuRegs[vuIdx];
+				std::memcpy(&vu.VF[1], quads.data(), sizeof(quads));
+				vu.VI[REG_STATUS_FLAG].UL = vu.statusflag = status;
+			};
+			VuCachedInterp::ResetStats(vuIdx);
+			AssertExactParity(vuIdx, "whole", prog, seed);
+			fallbacks += VuCachedInterp::GetStats(vuIdx).scalarFallbacks;
+
+			const ParityState ref = RunSinglePass(vuIdx, prog, seed, 20000, false);
+			RunSinglePass(vuIdx, prog, seed, 3u + n % 40u, true);
+			for (u32 i = 0; i < 500 && (VU0.VI[REG_VPU_STAT].UL & RunBit(vuIdx)); ++i)
+				GetInterp(vuIdx).Execute(3u + n % 40u);
+			EXPECT_EQ(vuRegs[vuIdx].VI[REG_STATUS_FLAG].UL & 0xFFFu, ref.regs.VI[REG_STATUS_FLAG].UL & 0xFFFu);
+			EXPECT_EQ(vuRegs[vuIdx].VI[REG_Q].UL, ref.regs.VI[REG_Q].UL);
+			for (int r = 0; r < 16; ++r)
+				EXPECT_EQ(vuRegs[vuIdx].VI[r].US[0], ref.regs.VI[r].US[0]) << "VI[" << r << "] in slices";
+			for (int r = 9; r < 12; ++r)
+				for (int l = 0; l < 4; ++l)
+					EXPECT_EQ(vuRegs[vuIdx].VF[r].UL[l], ref.regs.VF[r].UL[l]) << "VF[" << r << "] in slices";
+			ASSERT_FALSE(HasFailure()) << "program " << n << " on VU" << vuIdx;
+		}
+	}
+	EXPECT_EQ(fallbacks, 0u);
+}
+
 // The tape divides on the host where the exponents are ordinary and the answer is kept; the stepper's run keeps it.
 TEST(VuCachedInterp, DivMatchesAtTheEdgesOfTheHostsRange)
 {
