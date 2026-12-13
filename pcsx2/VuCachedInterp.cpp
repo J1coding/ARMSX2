@@ -433,14 +433,44 @@ static __fi void CommitFast(VuExecCtx* ctx, const VuTapeOp* op, VURegs* vu, VuVe
 		vst1q_u32(vu->VF[op->fd].UL, vbslq_u32(lanes, res, vld1q_u32(vu->VF[op->fd].UL)));
 }
 
+// vu1FastMath: host fmul and fadd, chopped and flushed by the FPCR, with operands and results clamped to the largest
+// finite value as the JIT's clamping does.
 template <FmacKind Kind, FtSource Ft>
+static __fi uint32x4_t HostFmacLanes(uint32x4_t a, uint32x4_t b, const FtParts& parts, uint32x4_t acc, uint32x4_t& product)
+{
+	constexpr bool isSub = Kind == FmacKind::Sub || Kind == FmacKind::Msub;
+	const auto clamp = [](uint32x4_t v) {
+		const uint32x4_t big = vcgeq_u32(vandq_u32(v, vdupq_n_u32(0x7F800000u)), vdupq_n_u32(0x7F800000u));
+		return vbslq_u32(big, vorrq_u32(vandq_u32(v, vdupq_n_u32(0x80000000u)), vdupq_n_u32(0x7F7FFFFFu)), v);
+	};
+	const auto addSub = [](uint32x4_t x, uint32x4_t y) {
+		const float32x4_t fx = vreinterpretq_f32_u32(x), fy = vreinterpretq_f32_u32(y);
+		return vreinterpretq_u32_f32(isSub ? vsubq_f32(fx, fy) : vaddq_f32(fx, fy));
+	};
+	if constexpr (Ft >= FtSource::Lane0)
+		b = vdupq_laneq_u32(parts.b, static_cast<int>(Ft) - static_cast<int>(FtSource::Lane0));
+	a = clamp(a);
+	if constexpr (Kind == FmacKind::Add || Kind == FmacKind::Sub)
+		return product = clamp(addSub(a, clamp(b)));
+	if constexpr (Ft == FtSource::One)
+	{
+		product = a;
+		return clamp(addSub(clamp(acc), a));
+	}
+	product = clamp(vreinterpretq_u32_f32(vmulq_f32(vreinterpretq_f32_u32(a), vreinterpretq_f32_u32(clamp(b)))));
+	if constexpr (Kind == FmacKind::Mul)
+		return product;
+	return clamp(addSub(clamp(acc), product));
+}
+
+template <FmacKind Kind, FtSource Ft, bool Host>
 static __fi uint32x4_t FmacLanes(const VuExecCtx* ctx, const VuTapeOp* op, const VURegs* vu, const VuVecs& vec, const FtParts& parts,
 	uint32x4_t& product, uint32x4_t& undecided)
 {
 	using namespace VuNeonInterp::detail;
 	constexpr bool isSub = Kind == FmacKind::Sub || Kind == FmacKind::Msub;
 	uint32x4_t a = vld1q_u32(vu->VF[op->fs].UL);
-	uint32x4_t b;
+	uint32x4_t b = vdupq_n_u32(0u);
 	if constexpr (Ft == FtSource::Reg || Ft == FtSource::Cross)
 		b = vld1q_u32(vu->VF[op->ft].UL);
 	else if constexpr (Ft == FtSource::Broadcast)
@@ -451,6 +481,11 @@ static __fi uint32x4_t FmacLanes(const VuExecCtx* ctx, const VuTapeOp* op, const
 	{
 		a = RotateFs(a);
 		b = RotateFt(b);
+	}
+	if constexpr (Host)
+	{
+		undecided = vdupq_n_u32(0u);
+		return HostFmacLanes<Kind, Ft>(a, b, parts, vec.acc, product);
 	}
 
 	if constexpr (Kind == FmacKind::Add || Kind == FmacKind::Sub)
@@ -495,7 +530,7 @@ static __noinline VU_RET_TYPE Op_FmacSlow(VU_ARGS)
 #if VU_NEON_INTERP
 	uint32x4_t product;
 	uint32x4_t undecided;
-	const uint32x4_t fast = FmacLanes<Kind, Ft>(ctx, op, vu, vec, parts, product, undecided);
+	const uint32x4_t fast = FmacLanes<Kind, Ft, false>(ctx, op, vu, vec, parts, product, undecided);
 	const uint32x4_t fastMac = vandq_u32(SignZero(fast), vec.signZero);
 	res = std::bit_cast<Words>(fast);
 	mac = std::bit_cast<Words>(fastMac);
@@ -545,8 +580,9 @@ constexpr int SlowFlags(int flags)
 	return flags == kFlagsStickySet ? kFlagsSticky : flags == kFlagsFullSet ? kFlagsFull : flags;
 }
 
-// Full: all four lanes, and not into VF0. Prep 1 or 2 first prepares ft as Op_PrepareFt or Op_PrepareFtQI do.
-template <FmacKind Kind, FtSource Ft, bool IsAcc, int Flags, bool Full, int Prep = 0>
+// Full: all four lanes, and not into VF0. Prep 1 or 2 first prepares ft as Op_PrepareFt or Op_PrepareFtQI do. Host:
+// vu1FastMath, see HostFmacLanes.
+template <FmacKind Kind, FtSource Ft, bool IsAcc, int Flags, bool Full, int Prep = 0, bool Host = false>
 static VU_RET_TYPE Op_Fmac(VU_ARGS)
 {
 #if VU_NEON_INTERP
@@ -556,7 +592,7 @@ static VU_RET_TYPE Op_Fmac(VU_ARGS)
 		parts = VuNeonInterp::detail::PrepareFt(vdupq_n_u32(BroadcastFt(ctx, op, vu)));
 	uint32x4_t product;
 	uint32x4_t undecided;
-	const uint32x4_t res = FmacLanes<Kind, Ft>(ctx, op, vu, vec, parts, product, undecided);
+	const uint32x4_t res = FmacLanes<Kind, Ft, Host>(ctx, op, vu, vec, parts, product, undecided);
 	const uint32x4_t lanes = Full ? vdupq_n_u32(~0u) : ActiveLanes(op);
 	if (vmaxvq_u32(Full ? undecided : vandq_u32(undecided, lanes)) != 0u) [[unlikely]]
 		VU_TAIL((Op_FmacSlow<Kind, Ft, IsAcc, SlowFlags(Flags)>));
@@ -1435,9 +1471,18 @@ static VU_RET_TYPE Op_Term_EBit(VU_ARGS)
 //  Tape emitter (converts vuaot::BlockResult -> VuTapeOp[])
 // ---------------------------------------------------------------------------
 
+// Set by Compile for the tape it emits: VU1 with vu1FastMath. The setting applies when the tapes are next compiled.
+static thread_local bool s_emitHostMath = false;
+
 template <FmacKind Kind, FtSource Ft, int Flags>
 static VuTapeFn PickFmac(bool acc, bool full)
 {
+	if (s_emitHostMath)
+	{
+		if (full)
+			return acc ? Op_Fmac<Kind, Ft, true, Flags, true, 0, true> : Op_Fmac<Kind, Ft, false, Flags, true, 0, true>;
+		return acc ? Op_Fmac<Kind, Ft, true, Flags, false, 0, true> : Op_Fmac<Kind, Ft, false, Flags, false, 0, true>;
+	}
 	if (full)
 		return acc ? Op_Fmac<Kind, Ft, true, Flags, true> : Op_Fmac<Kind, Ft, false, Flags, true>;
 	return acc ? Op_Fmac<Kind, Ft, true, Flags, false> : Op_Fmac<Kind, Ft, false, Flags, false>;
@@ -2616,6 +2661,7 @@ private:
 
 		u8 wordMask[4096] = {};
 		vuaot::g_pipeReadMask = wordMask;
+		s_emitHostMath = m_vuIndex != 0 && EmuConfig.Speedhacks.vu1FastMath;
 		vuaot::BlockResult br = m_analyzer->Analyze(startPC, entry, maxPairs);
 		if (br.endKind == vuaot::BlockEnd::Cut)
 		{

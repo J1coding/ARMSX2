@@ -1469,7 +1469,10 @@ struct Pcsx2Config
 			// With iopThread: EE-started SIF0/SIF1 DMA does not hold the IOP. The EE posts the pump as an item stamped
 			// with its cycle, and the IOP runs it when its own clock reaches the stamp (IopThread::DeferSifPump). INI
 			// only, no UI, experimental. After DynamicEECycleRate so that no existing bit moves.
-			iopThreadDeferSif : 1;
+			iopThreadDeferSif : 1,
+			// The interpreted VU1 multiplies and adds on host floats, clamped as the JIT does: faster, not exact. VU0
+			// stays exact, so game logic does too. Off by default.
+			vu1FastMath : 1;
 		BITFIELD_END
 
 		// The player's choices for the VU1 and IOP threads ("VU1ThreadChoice", "IOPThreadChoice"). Not compared: what

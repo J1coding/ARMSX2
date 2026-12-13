@@ -1317,6 +1317,31 @@ TEST(VuCachedInterp, RoundsTowardZeroInEveryRoundMode)
 	}
 }
 
+// Fast VU1 math clamps a product as the JIT does, to the largest finite float; the PS2, and VU0, give 0x7FFFFFFF.
+TEST(VuCachedInterp, Vu1FastMathClampsAndVu0StaysExact)
+{
+	ASSERT_TRUE(RecompilerTestEnvironment::IsReady());
+	const std::vector<VuOp> prog = {{VIADD_L(vi::vi0, vi::vi0, vi::vi0), VMUL_U(mask::xyzw, vf::vf3, vf::vf1, vf::vf2)}, EBitNopPair(), NopPair()};
+	const bool saved = EmuConfig.Speedhacks.vu1FastMath;
+	EmuConfig.Speedhacks.vu1FastMath = true;
+	for (int vuIdx : {0, 1})
+	{
+		const auto seed = [&] {
+			for (u32& lane : vuRegs[vuIdx].VF[1].UL)
+				lane = 0x7F7FFFFFu;
+			vuRegs[vuIdx].VF[2].f = {2.0f, 2.0f, 2.0f, 2.0f};
+		};
+		EXPECT_EQ(RunSinglePass(vuIdx, prog, seed, 20000, true).regs.VF[3].UL[0], vuIdx ? 0x7F7FFFFFu : 0x7FFFFFFFu) << "VU" << vuIdx;
+	}
+	EmuConfig.Speedhacks.vu1FastMath = false;
+	EXPECT_EQ(RunSinglePass(1, prog, [] {
+		for (u32& lane : VU1.VF[1].UL)
+			lane = 0x7F7FFFFFu;
+		VU1.VF[2].f = {2.0f, 2.0f, 2.0f, 2.0f};
+	}, 20000, true).regs.VF[3].UL[0], 0x7FFFFFFFu);
+	EmuConfig.Speedhacks.vu1FastMath = saved;
+}
+
 // Every store first moves a kick that is under way on: it changes a quadword that has not left, not one that has.
 TEST(VuCachedInterp, AStoreDuringAKickChangesOnlyWhatHasNotLeft)
 {
