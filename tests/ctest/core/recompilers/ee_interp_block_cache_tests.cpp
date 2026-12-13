@@ -4031,8 +4031,12 @@ TEST(EeInterpBlockCache, SpinLoopFastForwardMatchesTheTapeAtEveryEvent)
 	}
 	EXPECT_GT(skips, 0u);
 
-	// Four blocks still make a lap.
-	EXPECT_GT(RunSpin("four blocks", LongerSpinProgram(1), 20011, u64{1} << 30, true).skips, 0u);
+	// Eight blocks still make a lap, and so does one that sets a load's base before the load.
+	EXPECT_GT(RunSpin("eight blocks", LongerSpinProgram(5), 20011, u64{1} << 30, true).skips, 0u);
+	std::vector<u32> written_base = prog;
+	written_base[3] = ADDIU(reg::t3, reg::gp, 0);
+	written_base[4] = LW(reg::v0, 4, reg::t3);
+	EXPECT_GT(RunSpin("written base", written_base, 20011, u64{1} << 30, true).skips, 0u);
 
 	// After an event at the back edge that is due again at once, the next event test is A's not-taken BEQ, inside
 	// the spin. It tests the cycle the last taken exit already tested, so it can only fire as the first test after
@@ -4060,6 +4064,59 @@ TEST(EeInterpBlockCache, SpinLoopFastForwardMatchesTheTapeAtEveryEvent)
 			[&](const EeSnapshot& s) { return s.regs.pc == beq_pc; });
 		EXPECT_GT(at_beq, 0u) << "no event test fired at the not-taken BEQ";
 	}
+}
+
+// Burnout 3's race wait (0x001f24e0): each lap calls a helper through JALR that keeps the smallest wait it was
+// handed, with a LUI base and a load, and comes back through JR. Only the first lap stores, so the six blocks after
+// it make a lap that may be skipped.
+TEST(EeInterpBlockCache, SpinLoopThroughACallIsSkipped)
+{
+	const ScopedInterpCacheEnv env;
+	const u32 helper = kProgPc + 4 * 18;
+	const std::vector<u32> prog = {
+		LUI(reg::gp, kSpinData >> 16),          // 0
+		LUI(reg::s1, helper >> 16),             // 1
+		ORI(reg::s1, reg::s1, helper & 0xFFFFu), // 2
+		ADDIU(reg::s2, reg::zero, 5),           // 3
+		LW(reg::v1, 0, reg::gp),                // 4: A
+		OR(reg::s0, reg::zero, reg::zero),      // 5
+		LW(reg::v0, 4, reg::gp),                // 6
+		BNEL(reg::v1, reg::v0, Off(7, 12)),     // 7
+		ADDIU(reg::s0, reg::zero, 1),           // 8
+		MFC0(reg::t7, kCp0Count),               // 9: the words are equal
+		JR(reg::ra),                            // 10
+		NOP,                                    // 11
+		JALR(reg::t8, reg::s1),                 // 12: B
+		OR(reg::a1, reg::s2, reg::zero),        // 13
+		BNE(reg::s0, reg::zero, Off(14, 4)),    // 14: C
+		LUI(reg::s0, 1),                        // 15
+		JR(reg::ra),                            // 16
+		NOP,                                    // 17
+		LUI(reg::v1, kSpinData >> 16),          // 18: the helper
+		LW(reg::v1, 12, reg::v1),               // 19
+		SLTU(reg::v1, reg::a1, reg::v1),        // 20
+		BNE(reg::v1, reg::zero, Off(21, 25)),   // 21
+		NOP,                                    // 22
+		BEQ(reg::zero, reg::zero, Off(23, 28)), // 23
+		NOP,                                    // 24
+		LUI(reg::v1, kSpinData >> 16),          // 25: a smaller wait
+		BEQ(reg::zero, reg::zero, Off(26, 23)), // 26
+		SW(reg::a1, 12, reg::v1),               // 27
+		JR(reg::t8),                            // 28
+		NOP,                                    // 29
+	};
+	const auto longest = []() { memWrite32(kSpinData + 12, 100); };
+	u64 skips = 0;
+	for (const bool die : {true, false})
+	{
+		for (const u64 period : {u64{1} << 30, u64{37}})
+		{
+			for (const u64 n : {1u, 2u, 3u, 17u, 64u, 97u, 255u, 1000u, 20011u})
+				skips += RunSpin("call", prog, n, period, die, longest).skips;
+		}
+	}
+	EXPECT_GT(skips, 0u);
+
 }
 
 // A straight run longer than a block goes on into a second block with the same issue path, so cycles match the step
@@ -4171,11 +4228,6 @@ TEST(EeInterpBlockCache, SpinLoopFastForwardRefusesWhatCanEndTheLap)
 		std::memcpy(eeMem->ROM, saved_rom, sizeof(saved_rom));
 	}
 
-	std::vector<u32> written_base = base;
-	written_base[3] = ADDIU(reg::t3, reg::gp, 0);
-	written_base[4] = LW(reg::v0, 4, reg::t3);
-	ExpectNoSkip("a load whose base the lap writes", written_base);
-
 	std::vector<u32> counting = base;
 	counting[12] = ADDIU(reg::a1, reg::a1, 1);
 	ExpectNoSkip("a lap that counts", counting);
@@ -4186,7 +4238,7 @@ TEST(EeInterpBlockCache, SpinLoopFastForwardRefusesWhatCanEndTheLap)
 		ExpectNoSkip("a MAY_WAITLOOP block", {J(kHead - 8), NOP}, [&]() { LoadWords(kHead - 8, base); });
 	}
 
-	ExpectNoSkip("a lap of five blocks", LongerSpinProgram(2));
+	ExpectNoSkip("a lap of nine blocks", LongerSpinProgram(6));
 
 	// The inner back edge sees the same registers on every pass of the outer loop, but the lap it starts leaves
 	// through the outer loop's store.
