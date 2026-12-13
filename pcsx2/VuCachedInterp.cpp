@@ -20,6 +20,7 @@
 #include <bit>
 #include <cstring>
 #include <memory>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -544,11 +545,15 @@ constexpr int SlowFlags(int flags)
 	return flags == kFlagsStickySet ? kFlagsSticky : flags == kFlagsFullSet ? kFlagsFull : flags;
 }
 
-// Full: all four lanes, and not into VF0.
-template <FmacKind Kind, FtSource Ft, bool IsAcc, int Flags, bool Full>
+// Full: all four lanes, and not into VF0. Prep 1 or 2 first prepares ft as Op_PrepareFt or Op_PrepareFtQI do.
+template <FmacKind Kind, FtSource Ft, bool IsAcc, int Flags, bool Full, int Prep = 0>
 static VU_RET_TYPE Op_Fmac(VU_ARGS)
 {
 #if VU_NEON_INTERP
+	if constexpr (Prep == 1)
+		parts = VuNeonInterp::detail::PrepareFt(vld1q_u32(vu->VF[op->ft].UL));
+	else if constexpr (Prep == 2)
+		parts = VuNeonInterp::detail::PrepareFt(vdupq_n_u32(BroadcastFt(ctx, op, vu)));
 	uint32x4_t product;
 	uint32x4_t undecided;
 	const uint32x4_t res = FmacLanes<Kind, Ft>(ctx, op, vu, vec, parts, product, undecided);
@@ -1553,6 +1558,75 @@ static void FusePairs(std::vector<VuTapeOp>& tape)
 	}
 }
 #endif
+
+template <int Prep, FmacKind Kind, FtSource Ft, int Flags>
+static void AddPreparing(std::unordered_map<VuTapeFn, VuTapeFn>& map)
+{
+	map[Op_Fmac<Kind, Ft, false, Flags, false>] = Op_Fmac<Kind, Ft, false, Flags, false, Prep>;
+	map[Op_Fmac<Kind, Ft, false, Flags, true>] = Op_Fmac<Kind, Ft, false, Flags, true, Prep>;
+	map[Op_Fmac<Kind, Ft, true, Flags, false>] = Op_Fmac<Kind, Ft, true, Flags, false, Prep>;
+	map[Op_Fmac<Kind, Ft, true, Flags, true>] = Op_Fmac<Kind, Ft, true, Flags, true, Prep>;
+}
+
+template <int Prep, FmacKind Kind, FtSource Ft>
+static void AddPreparing(std::unordered_map<VuTapeFn, VuTapeFn>& map)
+{
+	AddPreparing<Prep, Kind, Ft, kFlagsNone>(map);
+	AddPreparing<Prep, Kind, Ft, kFlagsSticky>(map);
+	AddPreparing<Prep, Kind, Ft, kFlagsFull>(map);
+	AddPreparing<Prep, Kind, Ft, kFlagsStickySet>(map);
+	AddPreparing<Prep, Kind, Ft, kFlagsFullSet>(map);
+}
+
+template <int Prep, FmacKind Kind>
+static void AddPreparing(std::unordered_map<VuTapeFn, VuTapeFn>& map)
+{
+	AddPreparing<Prep, Kind, FtSource::Lane0>(map);
+	if constexpr (Prep == 1)
+	{
+		AddPreparing<Prep, Kind, FtSource::Lane1>(map);
+		AddPreparing<Prep, Kind, FtSource::Lane2>(map);
+		AddPreparing<Prep, Kind, FtSource::Lane3>(map);
+	}
+}
+
+// For each FMAC that reads the prepared ft, the one that prepares it first. Q and I prepare into lane 0.
+template <int Prep>
+static const std::unordered_map<VuTapeFn, VuTapeFn>& PreparingFmacs()
+{
+	static const std::unordered_map<VuTapeFn, VuTapeFn> map = [] {
+		std::unordered_map<VuTapeFn, VuTapeFn> m;
+		AddPreparing<Prep, FmacKind::Mul>(m);
+		AddPreparing<Prep, FmacKind::Madd>(m);
+		AddPreparing<Prep, FmacKind::Msub>(m);
+		return m;
+	}();
+	return map;
+}
+
+// An Op_PrepareFt or Op_PrepareFtQI and the FMAC right after it become that FMAC, preparing ft itself:
+// one dispatch fewer. No op on the tape is reached by its index, so the tape only shrinks.
+static void FoldPrepares(std::vector<VuTapeOp>& tape)
+{
+	size_t out = 0;
+	for (size_t i = 0; i < tape.size(); i++)
+	{
+		const VuTapeFn fn = tape[i].fn;
+		if ((fn == Op_PrepareFt || fn == Op_PrepareFtQI) && i + 1 < tape.size())
+		{
+			const auto& map = (fn == Op_PrepareFt) ? PreparingFmacs<1>() : PreparingFmacs<2>();
+			if (const auto it = map.find(tape[i + 1].fn); it != map.end())
+			{
+				tape[out] = tape[i + 1];
+				tape[out++].fn = it->second;
+				i++;
+				continue;
+			}
+		}
+		tape[out++] = tape[i];
+	}
+	tape.resize(out);
+}
 
 // An FMAC on the tape that computes flags, and the handlers it gets if nothing reads them.
 struct FlagFmac
@@ -2873,6 +2947,7 @@ private:
 				}
 				blk->prepareFtCount = prepCount;
 #endif
+				FoldPrepares(m_scratchTape);
 #if VU_TAPE_DIRECT_THREADED
 				FusePairs(m_scratchTape);
 #endif
