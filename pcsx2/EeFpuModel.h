@@ -110,7 +110,12 @@ namespace EeFpuModel
 			return g_divide[Slot(key)].load(std::memory_order_relaxed) ^ key;
 		}
 
-		// Works out every reciprocal on a background thread; stopping does not wait for it.
+		// One bit per square root the cap leaves open, indexed by the significand and the exponent's parity: 1 is T+1.
+		// Written only before g_roots_ready is set.
+		extern u64 g_root_up[1u << 18];
+		extern std::atomic<bool> g_roots_ready;
+
+		// Works out every root first, then every reciprocal on a background thread; stopping does not wait for it.
 		void StartFill();
 		void StopFill();
 	} // namespace Kept
@@ -128,6 +133,9 @@ namespace EeFpuModel
 		u64 DivideRecurrenceRuns();
 		// The whole of what StartFill does, on this thread.
 		void FillReciprocals();
+		void FillRoots();
+		// The root's 24-bit significand from the digits, cap shortcut included, without the table.
+		u32 SqrtSignificand(u32 m);
 	} // namespace Internal
 #endif
 

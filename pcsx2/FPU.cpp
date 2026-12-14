@@ -792,42 +792,62 @@ static u32 eeISqrt48(u64 x)
 	return (u32)r;
 }
 
-static u32 eeSqrtSignificand(u32 m)
+// The digits for N radicands side by side, so the root table fills in vector registers.
+template <int N>
+static __fi void eeSqrtDigits(const u32* m, u32* out)
 {
+	EeSrtRemainder rem[N];
+	u32 root[N];
+	EeSrtDigitMask digit[N];
+	for (int k = 0; k < N; ++k)
 	{
-		// The radicand in the law's frame, which places it 22 bits further up
-		// than the recurrence does. See the comment above eeDivideCap().
-		const u64 x = (u64)m << 22;
-		const u32 root = eeISqrt48(x);
-		if ((2ull * root + 1ull - (x - (u64)root * root)) > (1u << 23))
-			return root;
+		rem[k] = {m[k], 0};
+		root[k] = 0;
+		digit[k] = {~0u, 0}; // +1
 	}
-#ifdef PCSX2_RECOMPILER_TESTS
-	s_ee_recurrence_runs.fetch_add(1, std::memory_order_relaxed);
-#endif
-
-	EeSrtRemainder rem = {m, 0};
-	u32 root = 0;
-	EeSrtDigitMask digit = {~0u, 0}; // +1
 
 	for (int i = 0; i < 24; ++i)
 	{
 		const u32 w = 1u << (24 - i);
-		const u32 base_plus = root + w, base_minus = root - w;
-		const u32 root_plus = base_plus + w, root_minus = base_minus - w;
-		const u32 addend = (~base_plus & digit.plus) | (base_minus & digit.minus);
-		const u32 any = digit.plus | digit.minus;
-		root = (root_plus & digit.plus) | (root_minus & digit.minus) | (root & ~any);
-		const EeSrtRemainder cur = {rem.sum, rem.carry - digit.plus};
-		const EeSrtRemainder next = eeSrtCarrySave(cur.sum, cur.carry, addend);
-		digit = eeSrtDigit(eeSrtSelect(cur, next, digit));
-		rem.sum = next.sum << 1;
-		rem.carry = next.carry << 1;
+		for (int k = 0; k < N; ++k)
+		{
+			const u32 base_plus = root[k] + w, base_minus = root[k] - w;
+			const u32 root_plus = base_plus + w, root_minus = base_minus - w;
+			const u32 addend = (~base_plus & digit[k].plus) | (base_minus & digit[k].minus);
+			const u32 any = digit[k].plus | digit[k].minus;
+			root[k] = (root_plus & digit[k].plus) | (root_minus & digit[k].minus) | (root[k] & ~any);
+			const EeSrtRemainder cur = {rem[k].sum, rem[k].carry - digit[k].plus};
+			const EeSrtRemainder next = eeSrtCarrySave(cur.sum, cur.carry, addend);
+			digit[k] = eeSrtDigit(eeSrtSelect(cur, next, digit[k]));
+			rem[k].sum = next.sum << 1;
+			rem[k].carry = next.carry << 1;
+		}
 	}
 	// The last digit carries weight 2^1, below the root's least significant
 	// bit, so it only reaches the result by borrowing out of it.
-	root += eeSrtDigitValue(digit) << 1;
-	return (root >> 2) & 0xFFFFFFu;
+	for (int k = 0; k < N; ++k)
+		out[k] = ((root[k] + (eeSrtDigitValue(digit[k]) << 1)) >> 2) & 0xFFFFFFu;
+}
+
+// The radicand in the law's frame, which places it 22 bits further up than the
+// recurrence does. See the comment above eeDivideCap().
+static __fi bool eeSqrtCapped(u32 m, u32& root)
+{
+	const u64 x = (u64)m << 22;
+	root = eeISqrt48(x);
+	return (2ull * root + 1ull - (x - (u64)root * root)) > (1u << 23);
+}
+
+static u32 eeSqrtSignificand(u32 m)
+{
+	u32 root;
+	if (eeSqrtCapped(m, root))
+		return root;
+#ifdef PCSX2_RECOMPILER_TESTS
+	s_ee_recurrence_runs.fetch_add(1, std::memory_order_relaxed);
+#endif
+	eeSqrtDigits<1>(&m, &root);
+	return root;
 }
 
 static __noinline EEFPU_MODEL_CALL u32 eeSqrtMiss(u32 m)
@@ -846,8 +866,18 @@ EEFPU_MODEL_CALL u32 eeSqrtBits(u32 t)
 		          // EeRecFpu.SqrtSOfNegativeZeroIsPositiveZero.
 
 	const u32 m = (0x800000u | (t & 0x7FFFFFu)) << ((E & 1u) ? 1 : 2);
-	const u64 kept = s_ee_sqrt_kept[Kept::Slot(m)].load(std::memory_order_relaxed);
-	const u32 root = ((kept >> 24) == m) ? (u32)kept : eeSqrtMiss(m);
+	u32 root;
+	if (Kept::g_roots_ready.load(std::memory_order_acquire)) [[likely]]
+	{
+		// The double's root truncates to floor(sqrt) for all 2^24 radicands in every rounding mode.
+		const u32 i = (t & 0x7FFFFFu) | ((E & 1u) << 23);
+		root = (u32)std::sqrt((double)((u64)m << 22)) + (u32)((Kept::g_root_up[i >> 6] >> (i & 63u)) & 1u);
+	}
+	else
+	{
+		const u64 kept = s_ee_sqrt_kept[Kept::Slot(m)].load(std::memory_order_relaxed);
+		root = ((kept >> 24) == m) ? (u32)kept : eeSqrtMiss(m);
+	}
 	return (((E + 127u) >> 1) << 23) | (root & 0x7FFFFFu);
 }
 
@@ -1407,6 +1437,8 @@ namespace Kept
 {
 std::atomic<u8> g_recip[1u << 21];
 std::atomic<u64> g_divide[1u << BITS];
+u64 g_root_up[1u << 18];
+std::atomic<bool> g_roots_ready{false};
 
 static constexpr u32 FILL_CHUNK = 1024;
 static std::atomic<u32> s_fill_next{0};
@@ -1429,6 +1461,50 @@ static void FillRecipChunk(u32 first)
 	}
 }
 
+// Only the rows the cap leaves open can be T+1, and those run the digits eight at a time.
+static void FillRootChunk(u32 first)
+{
+	constexpr int N = 8;
+	u32 m[N], idx[N], low[N], got[N];
+	int n = 0;
+	const auto flush = [&](int lanes) {
+		if (lanes == N)
+			COP1::eeSqrtDigits<N>(m, got);
+		else
+			for (int k = 0; k < lanes; ++k)
+				COP1::eeSqrtDigits<1>(&m[k], &got[k]);
+		for (int k = 0; k < lanes; ++k)
+			if (got[k] != (low[k] & 0xFFFFFFu))
+				g_root_up[idx[k] >> 6] |= u64{1} << (idx[k] & 63u);
+	};
+	for (u32 i = first; i < first + FILL_CHUNK; ++i)
+	{
+		const u32 mi = (0x800000u | (i & 0x7FFFFFu)) << ((i & 0x800000u) ? 1 : 2);
+		u32 r;
+		if (COP1::eeSqrtCapped(mi, r))
+			continue;
+		m[n] = mi;
+		idx[n] = i;
+		low[n] = r;
+		if (++n == N)
+		{
+			flush(N);
+			n = 0;
+		}
+	}
+	flush(n);
+}
+
+// On the caller's thread: a fifth of a second on a Mac, and a fill thread beside the game cost other games 0.5%.
+static void FillRoots()
+{
+	if (g_roots_ready.load(std::memory_order_acquire))
+		return;
+	for (u32 next = 0; next < (1u << 24); next += FILL_CHUNK)
+		FillRootChunk(next);
+	g_roots_ready.store(true, std::memory_order_release);
+}
+
 static void FillThread()
 {
 	Threading::SetNameOfCurrentThread("Divide answers");
@@ -1447,6 +1523,7 @@ static void FillThread()
 
 void StartFill()
 {
+	FillRoots();
 	s_fill_stop = false;
 	if (s_fill_next < 0x800000u && !s_fill_running.exchange(true))
 		std::thread(FillThread).detach();
@@ -1465,6 +1542,16 @@ void FillReciprocals()
 {
 	for (u32 next = 0; next < 0x800000u; next += Kept::FILL_CHUNK)
 		Kept::FillRecipChunk(next);
+}
+
+void FillRoots()
+{
+	Kept::FillRoots();
+}
+
+u32 SqrtSignificand(u32 m)
+{
+	return COP1::eeSqrtSignificand(m);
 }
 
 u32 DivideSignificand(u32 ma, u32 mb)
