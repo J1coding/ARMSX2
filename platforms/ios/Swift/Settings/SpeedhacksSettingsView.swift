@@ -18,7 +18,7 @@ struct SpeedhacksSettingsView: View {
         "settings.emulator.fast-cdvd",
     ]
 
-    private static let withoutJIT = !ARMSX2Bridge.isJITAvailable() || ARMSX2Bridge.isNoJITFallbackActive()
+    static let withoutJIT = !ARMSX2Bridge.isJITAvailable() || ARMSX2Bridge.isNoJITFallbackActive()
 
     var body: some View {
         SettingsForm(order: Self.order) {

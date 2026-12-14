@@ -275,6 +275,7 @@ final class PerGameSettingsControllerCoordinator {
                 "per-game.cpu.ee-cycle-rate",
                 "per-game.cpu.ee-cycle-skip",
                 "per-game.cpu.vu1-thread",
+                "per-game.cpu.vu1-fast-math",
                 "per-game.cpu.ee-core",
                 "per-game.cpu.iop-recompiler",
                 "per-game.cpu.vu0-recompiler",
@@ -288,6 +289,7 @@ final class PerGameSettingsControllerCoordinator {
 #if ARMSX2_APP_STORE
             order.removeAll { $0.hasSuffix("-recompiler") || $0 == "per-game.cpu.ee-core" }
 #endif
+            if !SpeedhacksSettingsView.withoutJIT { order.removeAll { $0 == "per-game.cpu.vu1-fast-math" } }
             return order
 
         case .gameController:
