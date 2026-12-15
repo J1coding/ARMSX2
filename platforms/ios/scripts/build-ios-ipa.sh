@@ -4,7 +4,9 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # --fast builds a development IPA with the Swift UI at -Onone.
 # --app-store archives the App Store flavour and exports it signed for App Store Connect.
-# It needs TEAM_ID and never uploads.
+# It needs TEAM_ID and never uploads. ASC_KEY_ID and ASC_ISSUER_ID sign with an App Store Connect API key
+# from ~/.appstoreconnect/private_keys instead of an Xcode account. PROFILE, the name of an installed
+# App Store profile, signs manually with it and an Apple Distribution certificate from the keychain.
 FAST_SETTINGS=()
 APP_STORE_EXPORT=0
 if [[ "${1:-}" == "--app-store" ]]; then
@@ -14,6 +16,19 @@ if [[ "${1:-}" == "--app-store" ]]; then
 	fi
 	APP_STORE_EXPORT=1
 	export APP_STORE=ON
+	ASC_AUTH=()
+	if [[ -n "${ASC_KEY_ID:-}" ]]; then
+		ASC_AUTH=(-authenticationKeyPath "$HOME/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8"
+			-authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "${ASC_ISSUER_ID:?ASC_KEY_ID needs ASC_ISSUER_ID}")
+	fi
+	PROVISIONING_UPDATES=(-allowProvisioningUpdates)
+	EXPORT_SIGNING="<key>signingStyle</key><string>automatic</string>"
+	if [[ -n "${PROFILE:-}" ]]; then
+		PROVISIONING_UPDATES=()
+		EXPORT_SIGNING="<key>signingStyle</key><string>manual</string>
+	<key>signingCertificate</key><string>Apple Distribution</string>
+	<key>provisioningProfiles</key><dict><key>${BUNDLE_ID:-com.armsx2.ios}</key><string>$PROFILE</string></dict>"
+	fi
 	BUILD_DIR="${BUILD_DIR:-$ROOT_DIR/build/device-appstore}"
 elif [[ "${1:-}" == "--fast" ]]; then
 	BUILD_DIR="${BUILD_DIR:-$ROOT_DIR/build/device-fast}"
@@ -135,7 +150,7 @@ fi
 XCODEBUILD_ACTION=(CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build)
 if [[ "$APP_STORE_EXPORT" == 1 ]]; then
 	rm -rf "$ARCHIVE_PATH"
-	XCODEBUILD_ACTION=(-allowProvisioningUpdates -archivePath "$ARCHIVE_PATH" archive)
+	XCODEBUILD_ACTION=(${PROVISIONING_UPDATES[@]+"${PROVISIONING_UPDATES[@]}"} ${ASC_AUTH[@]+"${ASC_AUTH[@]}"} -archivePath "$ARCHIVE_PATH" archive)
 fi
 
 set +e
@@ -172,14 +187,13 @@ if [[ "$APP_STORE_EXPORT" == 1 ]]; then
 	<string>app-store-connect</string>
 	<key>destination</key>
 	<string>export</string>
-	<key>signingStyle</key>
-	<string>automatic</string>
+	$EXPORT_SIGNING
 	<key>teamID</key>
 	<string>$TEAM_ID</string>
 </dict>
 </plist>
 EOF
-	xcodebuild -exportArchive -allowProvisioningUpdates \
+	xcodebuild -exportArchive ${PROVISIONING_UPDATES[@]+"${PROVISIONING_UPDATES[@]}"} ${ASC_AUTH[@]+"${ASC_AUTH[@]}"} \
 		-archivePath "$ARCHIVE_PATH" \
 		-exportPath "$EXPORT_DIR" \
 		-exportOptionsPlist "$BUILD_DIR/ExportOptions.plist"
