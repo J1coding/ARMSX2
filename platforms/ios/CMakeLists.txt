@@ -291,6 +291,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
 	if(ARMSX2_APP_STORE)
 		execute_process(COMMAND plutil -remove LSApplicationQueriesSchemes "${CMAKE_BINARY_DIR}/Info.plist"
 			COMMAND_ERROR_IS_FATAL ANY)
+		# The app's only encryption is Apple's HTTPS, so App Store Connect skips the export compliance question.
+		execute_process(COMMAND plutil -replace ITSAppUsesNonExemptEncryption -bool NO "${CMAKE_BINARY_DIR}/Info.plist"
+			COMMAND_ERROR_IS_FATAL ANY)
 	endif()
 
 	if(ARMSX2_REAL_DEVICE OR ARMSX2_MAC_CATALYST)
