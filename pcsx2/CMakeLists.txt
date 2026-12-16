@@ -69,9 +69,12 @@ elseif(PCSX2_PGO_PROFILE)
 		message(FATAL_ERROR "PCSX2_PGO_PROFILE must name an existing absolute .profdata file: '${PCSX2_PGO_PROFILE}'")
 	endif()
 	# Indirect-call promotion hurts direct-threaded VU1 tapes (+1.0% to +2.6% regression), so keep ICP off.
-	target_compile_options(PCSX2_FLAGS INTERFACE
+	# Applied at the end of this file to the emulation sources only: training runs the null renderer, so the
+	# profile would mark the GS renderers cold.
+	# A source's options take no SHELL: groups, so -mllvm and its argument go in as two entries.
+	set(PCSX2_PGO_USE_OPTIONS
 		"-fprofile-use=${PCSX2_PGO_PROFILE}"
-		"SHELL:-mllvm -disable-icp"
+		-mllvm -disable-icp
 		-Wno-profile-instr-out-of-date
 		-Wno-profile-instr-unprofiled
 	)
@@ -2432,3 +2435,9 @@ source_group(Resources/GUI FILES ${pcsx2GuiResources})
 source_group(Resources/PAD FILES ${pcsx2PADResources})
 source_group(Resources/Recording FILES ${pcsx2RecordingVirtualPadResources})
 source_group(Resources REGULAR_EXPRESSION ${CMAKE_CURRENT_BINARY_DIR}/*)
+
+if(PCSX2_PGO_PROFILE)
+	get_target_property(pcsx2PgoSources PCSX2 SOURCES)
+	list(FILTER pcsx2PgoSources INCLUDE REGEX "(^|/)(no-jit-improvements|VuCachedInterp|R3000A[A-Za-z0-9_]*|Interpreter|R5900IssueModel|R5900|R5900OpcodeImpl|FPU|MMI|COP0|COP2|VU[A-Za-z0-9_]*|MTVU|Iop(Counters|Dma|Bios|Mem|HwRead|HwWrite|Irq)|Counters|Vif[A-Za-z0-9_]*|Gif[A-Za-z0-9_]*|vtlb|Memory|Dmac|Hw[A-Za-z0-9_]*|Sif[A-Za-z0-9_]*|sif[A-Za-z0-9_]*|SPU2/[A-Za-z0-9_]+)\\.cpp$")
+	set_property(SOURCE ${pcsx2PgoSources} TARGET_DIRECTORY PCSX2 APPEND PROPERTY COMPILE_OPTIONS ${PCSX2_PGO_USE_OPTIONS})
+endif()

@@ -31,10 +31,10 @@ class TestPcsx2PgoWiring(unittest.TestCase):
         self.assertIn("target_compile_options(PCSX2_FLAGS INTERFACE -fprofile-generate)", cmake_text)
         self.assertIn("target_link_options(PCSX2 PUBLIC -fprofile-generate)", cmake_text)
 
-        # Profile-use flags: must pass -mllvm -disable-icp via SHELL: and preserve -mno-outline
+        # Profile-use flags: must pass -mllvm -disable-icp and preserve -mno-outline
         self.assertIn("-mno-outline", cmake_text)
         self.assertIn('"-fprofile-use=${PCSX2_PGO_PROFILE}"', cmake_text)
-        self.assertIn('"SHELL:-mllvm -disable-icp"', cmake_text)
+        self.assertIn("-mllvm -disable-icp", cmake_text)
         self.assertIn("-Wno-profile-instr-out-of-date", cmake_text)
         self.assertIn("-Wno-profile-instr-unprofiled", cmake_text)
 
