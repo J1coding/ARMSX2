@@ -17,6 +17,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     case diagnostics
     case settingsPresets
     case retroAchievements
+    case discord
     case overlay
     case gameController
     case controllerMacros
@@ -58,7 +59,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         ("Playing", [.settingsPresets, .emulator, .graphics, .framePacing, .audio, .overlay]),
         ("Controls", [.virtualPad, .gameController]),
         ("Look", [.appearance, .shaders, .texturePacks]),
-        ("Games and Saves", [.memoryCards, .retroAchievements, .storage, .network]),
+        ("Games and Saves", [.memoryCards, .retroAchievements, .discord, .storage, .network]),
         ("Help", helpPanes),
         ("App", [.appIcon, .licenses]),
     ]
@@ -120,6 +121,8 @@ enum SettingsPane: String, CaseIterable, Identifiable {
             return "Settings Presets"
         case .retroAchievements:
             return "RetroAchievements"
+        case .discord:
+            return "Discord"
         case .overlay:
             return "Overlay (OSD)"
         case .gameController:
@@ -207,6 +210,8 @@ enum SettingsPane: String, CaseIterable, Identifiable {
             return "slider.horizontal.3"
         case .retroAchievements:
             return "trophy"
+        case .discord:
+            return "person.2.wave.2"
         case .overlay:
             return "text.below.photo"
         case .gameController:

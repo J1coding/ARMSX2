@@ -54,6 +54,7 @@ struct RootLifecycleModifier: ViewModifier {
 #if !ARMSX2_APP_STORE
             StikDebugLauncher.autoOpenIfNeeded(reason: "app launch")
 #endif
+            DiscordPresence.shared.launch()
             ShaderCatalogInstaller.sweepStagedDownloads()
             let textureRoot = TexturePackLibrary.root
             // A pack the app was killed while unpacking can hold 100,000 files.
