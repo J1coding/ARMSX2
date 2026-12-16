@@ -347,12 +347,18 @@ static __fi uint32x4_t Lanes(u32 v) { return vdupq_n_u32(v); }
 // A tail (what rounding drops) under 2^15 units depends on the multiplier array, so it stays undecided.
 constexpr u32 kProductRange = 0xC0000001u;
 
-// range moves the sure products, 2^-63 to 2^126, down to zero, but never a NaN. tailScale is 2^31, kept in a register by the tape.
+// range moves the sure products, 2^-63 to 2^126, down to zero, but never a NaN.
+static __fi uint32x4_t ProductOutOfRange(uint32x4_t twiceP, uint32x4_t zero, uint32x4_t range)
+{
+	const uint32x4_t mag = vaddq_u32(vsraq_n_u32(range, Opaque(zero), 2), twiceP);
+	return Opaque(vcgtq_u32(mag, vdupq_n_u32(0xBE000000u)));
+}
+
+// tailScale is 2^31: below |p| * 2^-31 covers every tail under 2^15 units.
 static __fi uint32x4_t ProductUndecided(float32x4_t p, float32x4_t tail, uint32x4_t twiceP, uint32x4_t zero, uint32x4_t range, uint32x4_t tailScale)
 {
 	const uint32x4_t shortTail = vandq_u32(Opaque(vcagtq_f32(p, vmulq_f32(tail, vreinterpretq_f32_u32(tailScale)))), vreinterpretq_u32_f32(tail));
-	const uint32x4_t mag = vaddq_u32(vsraq_n_u32(range, Opaque(zero), 2), twiceP);
-	return vorrq_u32(shortTail, Opaque(vcgtq_u32(mag, vdupq_n_u32(0xBE000000u))));
+	return vorrq_u32(shortTail, ProductOutOfRange(twiceP, zero, range));
 }
 
 static __fi uint32x4_t MulLanes(uint32x4_t a, uint32x4_t b, uint32x4_t& undecided, uint32x4_t tailScale = vdupq_n_u32(0x4F000000u))
@@ -396,27 +402,37 @@ static __fi uint32x4_t MulLanes(uint32x4_t a, u32 b, uint32x4_t& undecided)
 }
 
 // Where an exact product comes out one step low, whole + rest lies just under b; elsewhere rest is zero.
-// range lets a zero b have a zero product. A b so small that rest would be a denormal gets a NaN: always undecided.
+// range lets a zero b have a zero product. A b below 2^-95 gets a NaN: always undecided.
 static __fi FtParts PrepareFt(uint32x4_t b)
 {
 	const uint32x4_t digit7 = vandq_u32(vaddq_u32(b, vdupq_n_u32(0x2000u)), b);
 	const uint32x4_t booth = Opaque(vbslq_u32(vdupq_n_u32(0x8000u), veorq_u32(digit7, vshlq_n_u32(b, 4)), b));
 	const uint32x4_t low = Opaque(vtstq_u32(booth, vdupq_n_u32(0x82AAu)));
 	const uint32x4_t exp = vaddq_u32(vshlq_n_u32(b, 1), vdupq_n_u32(0xFF000000u)); // from FF000000 up for a zero
-	const uint32x4_t tooSmall = Opaque(vcgtq_u32(vdupq_n_u32(0x18000000u), exp));
+	const uint32x4_t tooSmall = Opaque(vcgtq_u32(vdupq_n_u32(0x1F000000u), exp));
 	const uint32x4_t nonzero = Opaque(vcgtq_u32(vdupq_n_u32(0xFF000000u), exp));
 	const uint32x4_t power = vandq_u32(b, vdupq_n_u32(0xFF800000u));
 	const uint32x4_t rest = vreinterpretq_u32_f32(vmulq_n_f32(vreinterpretq_f32_u32(power), std::bit_cast<float>(0x33FFFFFFu)));
 	return {b, vorrq_u32(vaddq_u32(b, low), tooSmall), vandq_u32(rest, vorrq_u32(low, vdupq_n_u32(0x80000000u))), vandq_u32(nonzero, vdupq_n_u32(kProductRange))};
 }
 
+// b's power of two times 2^-31: times a's, 2^15 units of the product.
+static __fi uint32x4_t PrepareShortScale(uint32x4_t b)
+{
+	const float32x4_t power = vreinterpretq_f32_u32(vandq_u32(b, vdupq_n_u32(0x7F800000u)));
+	return vreinterpretq_u32_f32(vmulq_n_f32(power, 0x1p-31f));
+}
+
 template <int Lane>
-static __fi uint32x4_t MulLanes(uint32x4_t a, const FtParts& ft, uint32x4_t& undecided, uint32x4_t tailScale)
+static __fi uint32x4_t MulLanes(uint32x4_t a, const FtParts& ft, uint32x4_t& undecided, uint32x4_t shortScale)
 {
 	const float32x4_t fa = vreinterpretq_f32_u32(a);
 	const float32x4_t p = vfmaq_laneq_f32(vmulq_laneq_f32(fa, vreinterpretq_f32_u32(ft.rest), Lane), fa, vreinterpretq_f32_u32(ft.whole), Lane);
 	const float32x4_t tail = vfmsq_laneq_f32(p, fa, vreinterpretq_f32_u32(ft.b), Lane);
-	undecided = ProductUndecided(p, tail, vshlq_n_u32(vreinterpretq_u32_f32(p), 1), IsZero(a), vdupq_laneq_u32(ft.range, Lane), tailScale);
+	const float32x4_t powerA = vreinterpretq_f32_u32(vandq_u32(a, vdupq_n_u32(0x7F800000u)));
+	const float32x4_t limit = vmulq_laneq_f32(powerA, vreinterpretq_f32_u32(shortScale), Lane);
+	const uint32x4_t shortTail = vandq_u32(Opaque(vcagtq_f32(limit, tail)), vreinterpretq_u32_f32(tail));
+	undecided = vorrq_u32(shortTail, ProductOutOfRange(vshlq_n_u32(vreinterpretq_u32_f32(p), 1), IsZero(a), vdupq_laneq_u32(ft.range, Lane)));
 	return vreinterpretq_u32_f32(p);
 }
 

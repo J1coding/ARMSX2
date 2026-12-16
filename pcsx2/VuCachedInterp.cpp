@@ -69,7 +69,7 @@ struct VuVecs
 	Vec acc;
 	FlagLanes sticky; // of the newest status instance
 	Vec signZero; // 0x80000001, the flags a fast FMAC can raise
-	Vec tailScale; // 2^31
+	Vec shortScale; // PrepareShortScale of the prepared ft
 };
 
 #if VU_TAPE_DIRECT_THREADED
@@ -465,6 +465,12 @@ static __fi uint32x4_t HostFmacLanes(uint32x4_t a, uint32x4_t b, const FtParts& 
 	return clamp(addSub(clamp(acc), product));
 }
 
+static __fi void Prepare(VuVecs& vec, FtParts& parts, uint32x4_t b)
+{
+	parts = VuNeonInterp::detail::PrepareFt(b);
+	vec.shortScale = VuNeonInterp::detail::PrepareShortScale(b);
+}
+
 template <FmacKind Kind, FtSource Ft, bool Host>
 static __fi uint32x4_t FmacLanes(const VuExecCtx* ctx, const VuTapeOp* op, const VURegs* vu, const VuVecs& vec, const FtParts& parts,
 	uint32x4_t& product, uint32x4_t& undecided)
@@ -498,9 +504,9 @@ static __fi uint32x4_t FmacLanes(const VuExecCtx* ctx, const VuTapeOp* op, const
 		return AddSubLanes(vec.acc, a, isSub, undecided);
 	}
 	if constexpr (Ft >= FtSource::Lane0)
-		product = MulLanes<static_cast<int>(Ft) - static_cast<int>(FtSource::Lane0)>(a, parts, undecided, vec.tailScale);
+		product = MulLanes<static_cast<int>(Ft) - static_cast<int>(FtSource::Lane0)>(a, parts, undecided, vec.shortScale);
 	else
-		product = MulLanes(a, b, undecided, vec.tailScale);
+		product = MulLanes(a, b, undecided);
 	return Kind == FmacKind::Mul ? product : AccumulateLanes(vec.acc, product, isSub, undecided);
 }
 #endif
@@ -589,9 +595,9 @@ static VU_RET_TYPE Op_Fmac(VU_ARGS)
 {
 #if VU_NEON_INTERP
 	if constexpr (Prep == 1)
-		parts = VuNeonInterp::detail::PrepareFt(vld1q_u32(vu->VF[op->ft].UL));
+		Prepare(vec, parts, vld1q_u32(vu->VF[op->ft].UL));
 	else if constexpr (Prep == 2)
-		parts = VuNeonInterp::detail::PrepareFt(vdupq_n_u32(BroadcastFt(ctx, op, vu)));
+		Prepare(vec, parts, vdupq_n_u32(BroadcastFt(ctx, op, vu)));
 	uint32x4_t product;
 	uint32x4_t undecided;
 	const uint32x4_t res = FmacLanes<Kind, Ft, Host>(ctx, op, vu, vec, parts, product, undecided);
@@ -623,7 +629,7 @@ static VU_RET_TYPE Op_AddZero(VU_ARGS)
 static VU_RET_TYPE Op_PrepareFt(VU_ARGS)
 {
 #if VU_NEON_INTERP
-	parts = VuNeonInterp::detail::PrepareFt(vld1q_u32(vu->VF[op->ft].UL));
+	Prepare(vec, parts, vld1q_u32(vu->VF[op->ft].UL));
 #endif
 	VU_NEXT();
 }
@@ -632,7 +638,7 @@ static VU_RET_TYPE Op_PrepareFt(VU_ARGS)
 static VU_RET_TYPE Op_PrepareFtQI(VU_ARGS)
 {
 #if VU_NEON_INTERP
-	parts = VuNeonInterp::detail::PrepareFt(vdupq_n_u32(BroadcastFt(ctx, op, vu)));
+	Prepare(vec, parts, vdupq_n_u32(BroadcastFt(ctx, op, vu)));
 #endif
 	VU_NEXT();
 }
@@ -3488,7 +3494,7 @@ void Execute(u32 vuIndex, u32 maxCycles, u64 startCycles, bool* mtvuRunning)
 		ctx.stopReason = static_cast<u8>(StopReason::None);
 		executedAny = true;
 
-		VuVecs vec = {std::bit_cast<Vec>(vu->ACC), ctx.sticky, VuNeonInterp::SplatLanes(0x80000001u), VuNeonInterp::SplatLanes(0x4F000000u)};
+		VuVecs vec = {std::bit_cast<Vec>(vu->ACC), ctx.sticky, VuNeonInterp::SplatLanes(0x80000001u), VuNeonInterp::SplatLanes(0u)};
 		FtParts parts = {};
 #if VU_TAPE_DIRECT_THREADED
 		blk->ops[0].fn(&ctx, blk->ops, vu, vu->Mem, static_cast<s64>(ctx.endCycle - ctx.blockStartCycle), 0, vec, parts);
