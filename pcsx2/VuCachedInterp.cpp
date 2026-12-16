@@ -1506,6 +1506,8 @@ static VuTapeFn PickFmac(FtSource ft, bool acc, bool full)
 		switch (ft)
 		{
 			case FtSource::Cross: return PickFmac<Kind, FtSource::Cross, Flags>(acc, full);
+			case FtSource::Broadcast: return PickFmac<Kind, FtSource::Broadcast, Flags>(acc, full);
+			case FtSource::Q: return PickFmac<Kind, FtSource::Q, Flags>(acc, full);
 			case FtSource::Lane0: return PickFmac<Kind, FtSource::Lane0, Flags>(acc, full);
 			case FtSource::Lane1: return PickFmac<Kind, FtSource::Lane1, Flags>(acc, full);
 			case FtSource::Lane2: return PickFmac<Kind, FtSource::Lane2, Flags>(acc, full);
@@ -1747,7 +1749,8 @@ static void EmitFmac(std::vector<VuTapeOp>& tape, std::vector<FlagFmac>& fmacs, 
 	{
 		ft = FtSource::One;
 	}
-	else if (!isReg && kind != FmacKind::Add && kind != FmacKind::Sub)
+	// Host floats need no prepared ft, so they read it like an add does.
+	else if (!isReg && kind != FmacKind::Add && kind != FmacKind::Sub && !s_emitHostMath)
 	{
 		ft = static_cast<FtSource>(static_cast<u32>(FtSource::Lane0) + lane);
 		if (prepared.Needs(source))
