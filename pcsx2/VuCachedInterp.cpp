@@ -179,32 +179,33 @@ struct EndPipes
 	u16 vi[4];
 };
 
-struct VuTapeBlock
+// What a block end reads comes first, so that it shares one cache line.
+struct alignas(64) VuTapeBlock
 {
 	VuTapeOp* ops = nullptr;
 	u32 startPC = 0;
 	u32 cycles = 0;
+	// The blocks that follow, once known. Only blocks the tape can run are linked; a jump keeps its last two targets.
+	VuTapeBlock* takenLink = nullptr;
+	VuTapeBlock* fallLink = nullptr;
+	u8 qLane = 0;
+	u8 pLane = 0;
+	u8 remapMask = 0;
+	u8 oldFlags = 0; // rings (1 status, 2 MAC, 4 clip) whose entry slots 0 to 2 the block reads
+	u8 sOrder[4] = {0, 1, 2, 3};
+	u8 mOrder[4] = {0, 1, 2, 3};
+	u8 cOrder[4] = {0, 1, 2, 3};
 	vuaot::PipeState entry;
 	vuaot::PipeState end;
 	EndPipes endPipes = {};
 	VuTapeBlock* nextInBucket = nullptr;
-	// The blocks that follow, once known. Only blocks the tape can run are linked; a jump keeps its last two targets.
-	VuTapeBlock* takenLink = nullptr;
-	VuTapeBlock* fallLink = nullptr;
 	u32 takenPC = 0;
 	u32 fallPC = 0;
 	u32 endTPC = 0;
 	u64 readMask[4] = {};
 	u8 endKind = 0;
-	u8 qLane = 0;
-	u8 pLane = 0;
-	u8 remapMask = 0;
 	bool stickySet = false; // compiled for sticky Z and S set, in every status instance
 	bool endStickySet = false;
-	u8 oldFlags = 0; // rings (1 status, 2 MAC, 4 clip) whose entry slots 0 to 2 the block reads
-	u8 sOrder[4] = {0, 1, 2, 3};
-	u8 mOrder[4] = {0, 1, 2, 3};
-	u8 cOrder[4] = {0, 1, 2, 3};
 	u8 ebitFS = 0;
 	u8 ebitFM = 0;
 	u8 ebitFC = 0;
@@ -226,6 +227,7 @@ struct VuTapeBlock
 	u32 prepareFtCount = 0;
 #endif
 };
+static_assert(offsetof(VuTapeBlock, cOrder) + 4 <= 64, "the block end fields fit one cache line");
 
 // A status register value. Lane 0 of sticky also holds the bits DIV and FSSET set, at their own places (0xFF0).
 // Only whole vectors are stored, so that a load of one never waits on a smaller store.
