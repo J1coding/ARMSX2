@@ -502,77 +502,123 @@ namespace NoJITImprovements
 			EE_TAIL(Slow_Chain<false>);
 		}
 
+		// How a branch goes on. OnTape: the delay slot and an Op_Term_BranchExit follow it. The others leave the block:
+		// Spin offers each back edge of a pure block to SkipSpinLaps, WaitLoop may be a loop intCheckWaitLoop skips.
+		enum class Exit : u8
+		{
+			OnTape,
+			Plain,
+			WaitLoop,
+			Spin,
+		};
+
+		template <Exit kExit>
+		[[gnu::always_inline]] static EE_RET_TYPE BranchExit(EE_ARGS);
+
+		template <Exit kExit>
+		static EE_RET_TYPE Op_Term_BranchExit(EE_ARGS);
+
+		// kSucc is the handler of the next op on the tape, when the block build put it there: a direct jump instead
+		// of a dispatch. The exit of a branch whose delay slot this op is runs in place.
+#define EE_NEXT_OR_SUCC() \
+	do \
+	{ \
+		if constexpr (kSucc == nullptr) \
+			EE_NEXT(); \
+		else \
+		{ \
+			++op; \
+			if constexpr (kSucc == &Op_Term_BranchExit<Exit::Plain>) \
+				EE_TAIL(BranchExit<Exit::Plain>); \
+			else if constexpr (kSucc == &Op_Term_BranchExit<Exit::WaitLoop>) \
+				EE_TAIL(BranchExit<Exit::WaitLoop>); \
+			else \
+				EE_TAIL(kSucc); \
+		} \
+	} while (0)
+
 		// Hot ALU / immediate handlers.
 		static EE_RET_TYPE Op_NOP(EE_ARGS)
 		{
 			EE_NEXT();
 		}
 
+		template <EeTapeFn kSucc = nullptr>
 		static EE_RET_TYPE Op_ADDIU(EE_ARGS)
 		{
 			gpr[op->rd].SD[0] = static_cast<s32>(gpr[op->rs].UL[0] + op->imm);
-			EE_NEXT();
+			EE_NEXT_OR_SUCC();
 		}
 
+		template <EeTapeFn kSucc = nullptr>
 		static EE_RET_TYPE Op_DADDIU(EE_ARGS)
 		{
 			gpr[op->rd].UD[0] = gpr[op->rs].UD[0] + static_cast<u64>(static_cast<s64>(static_cast<s32>(op->imm)));
-			EE_NEXT();
+			EE_NEXT_OR_SUCC();
 		}
 
+		template <EeTapeFn kSucc = nullptr>
 		static EE_RET_TYPE Op_ANDI(EE_ARGS)
 		{
 			gpr[op->rd].UD[0] = gpr[op->rs].UD[0] & static_cast<u64>(op->imm);
-			EE_NEXT();
+			EE_NEXT_OR_SUCC();
 		}
 
+		template <EeTapeFn kSucc = nullptr>
 		static EE_RET_TYPE Op_ORI(EE_ARGS)
 		{
 			gpr[op->rd].UD[0] = gpr[op->rs].UD[0] | static_cast<u64>(op->imm);
-			EE_NEXT();
+			EE_NEXT_OR_SUCC();
 		}
 
+		template <EeTapeFn kSucc = nullptr>
 		static EE_RET_TYPE Op_XORI(EE_ARGS)
 		{
 			gpr[op->rd].UD[0] = gpr[op->rs].UD[0] ^ static_cast<u64>(op->imm);
-			EE_NEXT();
+			EE_NEXT_OR_SUCC();
 		}
 
+		template <EeTapeFn kSucc = nullptr>
 		static EE_RET_TYPE Op_LUI(EE_ARGS)
 		{
 			gpr[op->rd].SD[0] = static_cast<s32>(op->imm);
-			EE_NEXT();
+			EE_NEXT_OR_SUCC();
 		}
 
+		template <EeTapeFn kSucc = nullptr>
 		static EE_RET_TYPE Op_SLTI(EE_ARGS)
 		{
 			gpr[op->rd].UD[0] = (gpr[op->rs].SD[0] < static_cast<s64>(static_cast<s32>(op->imm))) ? 1u : 0u;
-			EE_NEXT();
+			EE_NEXT_OR_SUCC();
 		}
 
+		template <EeTapeFn kSucc = nullptr>
 		static EE_RET_TYPE Op_SLTIU(EE_ARGS)
 		{
 			gpr[op->rd].UD[0] =
 				(gpr[op->rs].UD[0] < static_cast<u64>(static_cast<s64>(static_cast<s32>(op->imm)))) ? 1u : 0u;
-			EE_NEXT();
+			EE_NEXT_OR_SUCC();
 		}
 
+		template <EeTapeFn kSucc = nullptr>
 		static EE_RET_TYPE Op_ADDU(EE_ARGS)
 		{
 			gpr[op->rd].SD[0] = static_cast<s32>(gpr[op->rs].UL[0] + gpr[op->rt].UL[0]);
-			EE_NEXT();
+			EE_NEXT_OR_SUCC();
 		}
 
+		template <EeTapeFn kSucc = nullptr>
 		static EE_RET_TYPE Op_SUBU(EE_ARGS)
 		{
 			gpr[op->rd].SD[0] = static_cast<s32>(gpr[op->rs].UL[0] - gpr[op->rt].UL[0]);
-			EE_NEXT();
+			EE_NEXT_OR_SUCC();
 		}
 
+		template <EeTapeFn kSucc = nullptr>
 		static EE_RET_TYPE Op_DADDU(EE_ARGS)
 		{
 			gpr[op->rd].UD[0] = gpr[op->rs].UD[0] + gpr[op->rt].UD[0];
-			EE_NEXT();
+			EE_NEXT_OR_SUCC();
 		}
 
 		static EE_RET_TYPE Op_DSUBU(EE_ARGS)
@@ -617,16 +663,18 @@ namespace NoJITImprovements
 			EE_NEXT();
 		}
 
+		template <EeTapeFn kSucc = nullptr>
 		static EE_RET_TYPE Op_AND(EE_ARGS)
 		{
 			gpr[op->rd].UD[0] = gpr[op->rs].UD[0] & gpr[op->rt].UD[0];
-			EE_NEXT();
+			EE_NEXT_OR_SUCC();
 		}
 
+		template <EeTapeFn kSucc = nullptr>
 		static EE_RET_TYPE Op_OR(EE_ARGS)
 		{
 			gpr[op->rd].UD[0] = gpr[op->rs].UD[0] | gpr[op->rt].UD[0];
-			EE_NEXT();
+			EE_NEXT_OR_SUCC();
 		}
 
 		static EE_RET_TYPE Op_XOR(EE_ARGS)
@@ -641,16 +689,18 @@ namespace NoJITImprovements
 			EE_NEXT();
 		}
 
+		template <EeTapeFn kSucc = nullptr>
 		static EE_RET_TYPE Op_SLT(EE_ARGS)
 		{
 			gpr[op->rd].UD[0] = (gpr[op->rs].SD[0] < gpr[op->rt].SD[0]) ? 1u : 0u;
-			EE_NEXT();
+			EE_NEXT_OR_SUCC();
 		}
 
+		template <EeTapeFn kSucc = nullptr>
 		static EE_RET_TYPE Op_SLTU(EE_ARGS)
 		{
 			gpr[op->rd].UD[0] = (gpr[op->rs].UD[0] < gpr[op->rt].UD[0]) ? 1u : 0u;
-			EE_NEXT();
+			EE_NEXT_OR_SUCC();
 		}
 
 		static EE_RET_TYPE Op_MOVZ(EE_ARGS)
@@ -825,16 +875,18 @@ namespace NoJITImprovements
 		}
 
 		// Hot shift handlers (const shifts hold value reg in op->rs, amount in op->rt).
+		template <EeTapeFn kSucc = nullptr>
 		static EE_RET_TYPE Op_SLL(EE_ARGS)
 		{
 			gpr[op->rd].SD[0] = static_cast<s32>(gpr[op->rs].UL[0] << op->rt);
-			EE_NEXT();
+			EE_NEXT_OR_SUCC();
 		}
 
+		template <EeTapeFn kSucc = nullptr>
 		static EE_RET_TYPE Op_SRL(EE_ARGS)
 		{
 			gpr[op->rd].SD[0] = static_cast<s32>(gpr[op->rs].UL[0] >> op->rt);
-			EE_NEXT();
+			EE_NEXT_OR_SUCC();
 		}
 
 		static EE_RET_TYPE Op_SRA(EE_ARGS)
@@ -843,16 +895,18 @@ namespace NoJITImprovements
 			EE_NEXT();
 		}
 
+		template <EeTapeFn kSucc = nullptr>
 		static EE_RET_TYPE Op_DSLL(EE_ARGS)
 		{
 			gpr[op->rd].UD[0] = gpr[op->rs].UD[0] << op->rt;
-			EE_NEXT();
+			EE_NEXT_OR_SUCC();
 		}
 
+		template <EeTapeFn kSucc = nullptr>
 		static EE_RET_TYPE Op_DSRL(EE_ARGS)
 		{
 			gpr[op->rd].UD[0] = gpr[op->rs].UD[0] >> op->rt;
-			EE_NEXT();
+			EE_NEXT_OR_SUCC();
 		}
 
 		static EE_RET_TYPE Op_DSRA(EE_ARGS)
@@ -898,7 +952,7 @@ namespace NoJITImprovements
 		}
 
 		// Hot load / store handlers (inline VTLB direct-RAM fastpath).
-		template <typename T, bool Signed, u32 AlignMask, bool WriteDest, bool TimerSync>
+		template <typename T, bool Signed, u32 AlignMask, bool WriteDest, bool TimerSync, EeTapeFn kSucc = nullptr>
 		static EE_RET_TYPE Op_Load(EE_ARGS)
 		{
 			const u32 addr = gpr[op->rs].UL[0] + op->imm;
@@ -917,10 +971,10 @@ namespace NoJITImprovements
 				else
 					gpr[op->rd].UD[0] = static_cast<u64>(*reinterpret_cast<const T*>(p));
 			}
-			EE_NEXT();
+			EE_NEXT_OR_SUCC();
 		}
 
-		template <bool WriteDest>
+		template <bool WriteDest, EeTapeFn kSucc = nullptr>
 		static EE_RET_TYPE Op_LQ(EE_ARGS)
 		{
 			const u32 addr = (gpr[op->rs].UL[0] + op->imm) & ~0xFu;
@@ -929,9 +983,10 @@ namespace NoJITImprovements
 				EE_TAIL(Slow_LQ<WriteDest>);
 			if constexpr (WriteDest)
 				r128_store(&gpr[op->rd].UQ, r128_load(reinterpret_cast<const void*>(p)));
-			EE_NEXT();
+			EE_NEXT_OR_SUCC();
 		}
 
+		template <EeTapeFn kSucc = nullptr>
 		static EE_RET_TYPE Op_LWC1(EE_ARGS)
 		{
 			const u32 addr = gpr[op->rs].UL[0] + op->imm;
@@ -941,10 +996,10 @@ namespace NoJITImprovements
 			if (static_cast<sptr>(p) < 0) [[unlikely]]
 				EE_TAIL(Slow_LWC1);
 			fpuRegs.fpr[op->rd].SetWord(*reinterpret_cast<const u32*>(p));
-			EE_NEXT();
+			EE_NEXT_OR_SUCC();
 		}
 
-		template <typename T, u32 AlignMask>
+		template <typename T, u32 AlignMask, EeTapeFn kSucc = nullptr>
 		static EE_RET_TYPE Op_Store(EE_ARGS)
 		{
 			const u32 addr = gpr[op->rs].UL[0] + op->imm;
@@ -971,9 +1026,10 @@ namespace NoJITImprovements
 				if ((ctx->codePageBits[page >> 6] & (1ULL << (page & 63))) != 0) [[unlikely]]
 					EE_TAIL(Slow_SmcWrite);
 			}
-			EE_NEXT();
+			EE_NEXT_OR_SUCC();
 		}
 
+		template <EeTapeFn kSucc = nullptr>
 		static EE_RET_TYPE Op_SQ(EE_ARGS)
 		{
 			const u32 addr = (gpr[op->rs].UL[0] + op->imm) & ~0xFu;
@@ -988,9 +1044,10 @@ namespace NoJITImprovements
 				if ((ctx->codePageBits[page >> 6] & (1ULL << (page & 63))) != 0) [[unlikely]]
 					EE_TAIL(Slow_SmcWrite);
 			}
-			EE_NEXT();
+			EE_NEXT_OR_SUCC();
 		}
 
+		template <EeTapeFn kSucc = nullptr>
 		static EE_RET_TYPE Op_SWC1(EE_ARGS)
 		{
 			const u32 addr = gpr[op->rs].UL[0] + op->imm;
@@ -1007,7 +1064,7 @@ namespace NoJITImprovements
 				if ((ctx->codePageBits[page >> 6] & (1ULL << (page & 63))) != 0) [[unlikely]]
 					EE_TAIL(Slow_SmcWrite);
 			}
-			EE_NEXT();
+			EE_NEXT_OR_SUCC();
 		}
 
 		// Fused contiguous load/store pair handlers (1 VTLB lookup, pre-store SMC guard).
@@ -1441,16 +1498,6 @@ namespace NoJITImprovements
 		}
 #endif
 
-		// How a branch goes on. OnTape: the delay slot and an Op_Term_BranchExit follow it. The others leave the block:
-		// Spin offers each back edge of a pure block to SkipSpinLaps, WaitLoop may be a loop intCheckWaitLoop skips.
-		enum class Exit : u8
-		{
-			OnTape,
-			Plain,
-			WaitLoop,
-			Spin,
-		};
-
 		EE_TAPE_COLD static EE_RET_TYPE Slow_SpinBackEdge(EE_ARGS);
 
 		template <Exit kExit>
@@ -1507,13 +1554,13 @@ namespace NoJITImprovements
 	do \
 	{ \
 		if constexpr (kNext == Exit::OnTape) \
-			EE_NEXT(); \
+			EE_NEXT_OR_SUCC(); \
 		else \
 			EE_TAIL(BranchExit<kNext>); \
 	} while (0)
 
 		// Hot branch / jump handlers (used when BLOCK_FLAG_HAS_CACHED_DELAY is set).
-		template <Exit kNext>
+		template <Exit kNext, EeTapeFn kSucc = nullptr>
 		static EE_RET_TYPE Op_BEQ(EE_ARGS)
 		{
 			if (gpr[op->rs].SD[0] == gpr[op->rt].SD[0])
@@ -1527,7 +1574,7 @@ namespace NoJITImprovements
 			EE_BRANCH_NEXT();
 		}
 
-		template <Exit kNext>
+		template <Exit kNext, EeTapeFn kSucc = nullptr>
 		static EE_RET_TYPE Op_BNE(EE_ARGS)
 		{
 			if (gpr[op->rs].SD[0] != gpr[op->rt].SD[0])
@@ -1541,7 +1588,7 @@ namespace NoJITImprovements
 			EE_BRANCH_NEXT();
 		}
 
-		template <Exit kNext>
+		template <Exit kNext, EeTapeFn kSucc = nullptr>
 		static EE_RET_TYPE Op_BLEZ(EE_ARGS)
 		{
 			if (gpr[op->rs].SD[0] <= 0)
@@ -1555,7 +1602,7 @@ namespace NoJITImprovements
 			EE_BRANCH_NEXT();
 		}
 
-		template <Exit kNext>
+		template <Exit kNext, EeTapeFn kSucc = nullptr>
 		static EE_RET_TYPE Op_BGTZ(EE_ARGS)
 		{
 			if (gpr[op->rs].SD[0] > 0)
@@ -1569,7 +1616,7 @@ namespace NoJITImprovements
 			EE_BRANCH_NEXT();
 		}
 
-		template <Exit kNext>
+		template <Exit kNext, EeTapeFn kSucc = nullptr>
 		static EE_RET_TYPE Op_BLTZ(EE_ARGS)
 		{
 			if (gpr[op->rs].SD[0] < 0)
@@ -1583,7 +1630,7 @@ namespace NoJITImprovements
 			EE_BRANCH_NEXT();
 		}
 
-		template <Exit kNext>
+		template <Exit kNext, EeTapeFn kSucc = nullptr>
 		static EE_RET_TYPE Op_BGEZ(EE_ARGS)
 		{
 			if (gpr[op->rs].SD[0] >= 0)
@@ -1597,7 +1644,7 @@ namespace NoJITImprovements
 			EE_BRANCH_NEXT();
 		}
 
-		template <Exit kNext>
+		template <Exit kNext, EeTapeFn kSucc = nullptr>
 		static EE_RET_TYPE Op_BLTZAL(EE_ARGS)
 		{
 			gpr[31].UD[0] = static_cast<u64>(static_cast<u32>(blk->start_pc + ((op->meta + 2u) << 2)));
@@ -1612,7 +1659,7 @@ namespace NoJITImprovements
 			EE_BRANCH_NEXT();
 		}
 
-		template <Exit kNext>
+		template <Exit kNext, EeTapeFn kSucc = nullptr>
 		static EE_RET_TYPE Op_BGEZAL(EE_ARGS)
 		{
 			gpr[31].UD[0] = static_cast<u64>(static_cast<u32>(blk->start_pc + ((op->meta + 2u) << 2)));
@@ -1627,7 +1674,7 @@ namespace NoJITImprovements
 			EE_BRANCH_NEXT();
 		}
 
-		template <Exit kNext>
+		template <Exit kNext, EeTapeFn kSucc = nullptr>
 		static EE_RET_TYPE Op_BEQL(EE_ARGS)
 		{
 			if (gpr[op->rs].SD[0] == gpr[op->rt].SD[0])
@@ -1638,7 +1685,7 @@ namespace NoJITImprovements
 			EE_TAIL(Op_LikelyNotTaken<>);
 		}
 
-		template <Exit kNext>
+		template <Exit kNext, EeTapeFn kSucc = nullptr>
 		static EE_RET_TYPE Op_BNEL(EE_ARGS)
 		{
 			if (gpr[op->rs].SD[0] != gpr[op->rt].SD[0])
@@ -1649,7 +1696,7 @@ namespace NoJITImprovements
 			EE_TAIL(Op_LikelyNotTaken<>);
 		}
 
-		template <Exit kNext>
+		template <Exit kNext, EeTapeFn kSucc = nullptr>
 		static EE_RET_TYPE Op_BLEZL(EE_ARGS)
 		{
 			if (gpr[op->rs].SD[0] <= 0)
@@ -1660,7 +1707,7 @@ namespace NoJITImprovements
 			EE_TAIL(Op_LikelyNotTaken<>);
 		}
 
-		template <Exit kNext>
+		template <Exit kNext, EeTapeFn kSucc = nullptr>
 		static EE_RET_TYPE Op_BGTZL(EE_ARGS)
 		{
 			if (gpr[op->rs].SD[0] > 0)
@@ -1671,7 +1718,7 @@ namespace NoJITImprovements
 			EE_TAIL(Op_LikelyNotTaken<>);
 		}
 
-		template <Exit kNext>
+		template <Exit kNext, EeTapeFn kSucc = nullptr>
 		static EE_RET_TYPE Op_BLTZL(EE_ARGS)
 		{
 			if (gpr[op->rs].SD[0] < 0)
@@ -1682,7 +1729,7 @@ namespace NoJITImprovements
 			EE_TAIL(Op_LikelyNotTaken<>);
 		}
 
-		template <Exit kNext>
+		template <Exit kNext, EeTapeFn kSucc = nullptr>
 		static EE_RET_TYPE Op_BGEZL(EE_ARGS)
 		{
 			if (gpr[op->rs].SD[0] >= 0)
@@ -1694,7 +1741,7 @@ namespace NoJITImprovements
 		}
 
 		// BC1F, BC1T, BC1FL and BC1TL. Unlike BEQ, BNE and the likely branches above, they test for events only when taken.
-		template <bool IfSet, bool Likely, Exit kNext>
+		template <bool IfSet, bool Likely, Exit kNext, EeTapeFn kSucc = nullptr>
 		static EE_RET_TYPE Op_BC1(EE_ARGS)
 		{
 			if (((fpuRegs.fprc[31] & kFcrC) != 0) == IfSet)
@@ -1708,14 +1755,14 @@ namespace NoJITImprovements
 			EE_BRANCH_NEXT();
 		}
 
-		template <Exit kNext>
+		template <Exit kNext, EeTapeFn kSucc = nullptr>
 		static EE_RET_TYPE Op_J(EE_ARGS)
 		{
 			br = kTaken | op->imm;
 			EE_BRANCH_NEXT();
 		}
 
-		template <Exit kNext>
+		template <Exit kNext, EeTapeFn kSucc = nullptr>
 		static EE_RET_TYPE Op_JAL(EE_ARGS)
 		{
 			gpr[31].UD[0] = static_cast<u64>(static_cast<u32>(blk->start_pc + ((op->meta + 2u) << 2)));
@@ -1723,14 +1770,14 @@ namespace NoJITImprovements
 			EE_BRANCH_NEXT();
 		}
 
-		template <Exit kNext>
+		template <Exit kNext, EeTapeFn kSucc = nullptr>
 		static EE_RET_TYPE Op_JR(EE_ARGS)
 		{
 			br = kTaken | gpr[op->rs].UL[0];
 			EE_BRANCH_NEXT();
 		}
 
-		template <bool WriteLink, Exit kNext>
+		template <bool WriteLink, Exit kNext, EeTapeFn kSucc = nullptr>
 		static EE_RET_TYPE Op_JALR(EE_ARGS)
 		{
 			const u32 tar = gpr[op->rs].UL[0];
@@ -2184,6 +2231,199 @@ namespace NoJITImprovements
 			EE_TAIL(BranchExit<kExit>);
 		}
 
+		struct EeSuccPair
+		{
+			EeTapeFn fn;
+			EeTapeFn next;
+			EeTapeFn joined;
+		};
+
+		// The handler pairs that follow each other most on the tapes of SotC and Bully, each with the handler that goes
+		// on to the second without a dispatch. Picked by share of all dispatches (at least 0.1% each).
+		static constexpr EeSuccPair kSuccPairs[] = {
+#define EE_SUCC(next, name, ...) {name<__VA_ARGS__>, next, name<__VA_ARGS__ __VA_OPT__(, ) next>},
+			EE_SUCC((Op_Term_BranchExit<Exit::Plain>), Op_DADDU)
+			EE_SUCC((Op_Term_BranchExit<Exit::Plain>), Op_ADDIU)
+			EE_SUCC((Op_Term_BranchExit<Exit::Plain>), Op_Load, u32, true, 3, true, true)
+			EE_SUCC((Op_Term_BranchExit<Exit::WaitLoop>), Op_ADDIU)
+			EE_SUCC((Op_ADDIU<>), Op_JR, Exit::OnTape)
+			EE_SUCC((Op_ADDU<>), Op_SLL)
+			EE_SUCC((Op_Load<u32, true, 3, true, true>), Op_Load, u32, true, 3, true, true)
+			EE_SUCC((Op_Load<u32, true, 3, true, true>), Op_ADDU)
+			EE_SUCC((Op_DADDU<>), Op_BEQ, Exit::OnTape)
+			EE_SUCC((Op_Store<u64, 7>), Op_ADDIU)
+			EE_SUCC((Op_LQ<true>), Op_LQ, true)
+			EE_SUCC((Op_DADDU<>), Op_JAL, Exit::OnTape)
+			EE_SUCC((Op_Load<u32, true, 3, true, true>), Op_BNEL, Exit::OnTape)
+			EE_SUCC((Op_ADDIU<>), Op_ADDIU)
+			EE_SUCC((Op_ADDIU<>), Op_Load, u32, true, 3, true, true)
+			EE_SUCC((Op_Store<u64, 7>), Op_DADDU)
+			EE_SUCC((Op_Term_BranchExit<Exit::Plain>), Op_Store, u32, 3)
+			EE_SUCC((Op_DADDU<>), Op_Store, u64, 7)
+			EE_SUCC((Op_Load<u32, true, 3, true, true>), Op_ADDIU)
+			EE_SUCC((Op_ADDIU<>), Op_BEQ, Exit::OnTape)
+			EE_SUCC((Op_ADDU<>), Op_LUI)
+			EE_SUCC((Op_SLL<>), Op_ADDU)
+			EE_SUCC((Op_ADDU<>), Op_Load, u32, true, 3, true, true)
+			EE_SUCC((Op_BEQ<Exit::OnTape>), Op_Load, u32, true, 3, true, true)
+			EE_SUCC((Op_LWC1<>), Op_LWC1)
+			EE_SUCC((Op_Term_BranchExit<Exit::Plain>), Op_ADDU)
+			EE_SUCC((Op_SQ<>), Op_SQ)
+			EE_SUCC((Op_Store<u32, 3>), Op_ADDIU)
+			EE_SUCC((Op_DSRL<>), Op_DSLL)
+			EE_SUCC((Op_DADDU<>), Op_SQ)
+			EE_SUCC((Op_Load<u32, true, 3, true, true>), Op_BEQL, Exit::OnTape)
+			EE_SUCC((Op_SLL<>), Op_Load, u32, true, 3, true, true)
+			EE_SUCC((Op_Term_BranchExit<Exit::Plain>), Op_SLL)
+			EE_SUCC((Op_Load<u32, true, 3, true, true>), Op_LUI)
+			EE_SUCC((Op_ADDIU<>), Op_BNE, Exit::OnTape)
+			EE_SUCC((Op_Term_BranchExit<Exit::WaitLoop>), Op_DADDU)
+			EE_SUCC((Op_JAL<Exit::OnTape>), Op_DADDU)
+			EE_SUCC((Op_JR<Exit::OnTape>), Op_Load, u64, false, 7, true, false)
+			EE_SUCC((Op_ADDIU<>), Op_LUI)
+			EE_SUCC((Op_JR<Exit::OnTape>), Op_LQ, true)
+			EE_SUCC((Op_ADDIU<>), Op_BNEL, Exit::OnTape)
+			EE_SUCC((Op_LUI<>), Op_SLL)
+			EE_SUCC((Op_Load<u64, false, 7, true, false>), Op_Load, u64, false, 7, true, false)
+			EE_SUCC((Op_MTC1), Op_LUI)
+			EE_SUCC((Op_Load<u32, true, 3, true, true>), Op_DADDU)
+			EE_SUCC((Op_DADDU<>), Op_DADDU)
+			EE_SUCC((Op_Load<u32, true, 3, true, true>), Op_Store, u32, 3)
+			EE_SUCC((Op_DADDU<>), Op_Load, u32, true, 3, true, true)
+			EE_SUCC((Op_ADDU<>), Op_ADDIU)
+			EE_SUCC((Op_LWC1<>), Op_SWC1)
+			EE_SUCC((Op_Load<u32, true, 3, true, true>), Op_BEQ, Exit::OnTape)
+			EE_SUCC((Op_BNEL<Exit::OnTape>), Op_Load, u32, true, 3, true, true)
+			EE_SUCC((Op_BNEL<Exit::OnTape>), Op_SLT)
+			EE_SUCC((Op_ADDU<>), Op_ADDU)
+			EE_SUCC((Op_SLTU<>), Op_ADDIU)
+			EE_SUCC((Op_Store<u32, 3>), Op_BEQ, Exit::OnTape)
+			EE_SUCC((Op_ADDIU<>), Op_BEQL, Exit::OnTape)
+			EE_SUCC((Op_ADDIU<>), Op_Load, u8, false, 0, true, true)
+			EE_SUCC((Op_BEQL<Exit::OnTape>), Op_Load, u32, true, 3, true, true)
+			EE_SUCC((Op_LUI<>), Op_ADDIU)
+			EE_SUCC((Op_ADDIU<>), Op_DADDU)
+			EE_SUCC((Op_SQ<>), Op_Store, u64, 7)
+			EE_SUCC((Op_Load<u8, false, 0, true, true>), Op_ADDU)
+			EE_SUCC((Op_ADDIU<>), Op_DSLL)
+			EE_SUCC((Op_SLL<>), Op_ADDIU)
+			EE_SUCC((Op_DADDU<>), Op_JALR, true, Exit::OnTape)
+			EE_SUCC((Op_BEQL<Exit::OnTape>), Op_ANDI)
+			EE_SUCC((Op_BEQ<Exit::OnTape>), Op_SLTU)
+			EE_SUCC((Op_SQ<>), Op_DADDU)
+			EE_SUCC((Op_ADDIU<>), Op_SLL)
+			EE_SUCC((Op_ADDIU<>), Op_JAL, Exit::OnTape)
+			EE_SUCC((Op_ADDIU<>), Op_ADDU)
+			EE_SUCC((Op_ADDIU<>), Op_Store, u64, 7)
+			EE_SUCC((Op_LUI<>), Op_Load, u32, true, 3, true, true)
+			EE_SUCC((Op_LQ<true>), Op_LUI)
+			EE_SUCC((Op_Term_BranchExit<Exit::Plain>), Op_LUI)
+			EE_SUCC((Op_DSLL<>), Op_ORI)
+			EE_SUCC((Op_BNE<Exit::Plain>), Op_ADDIU)
+			EE_SUCC((Op_ANDI<>), Op_Load, u8, false, 0, true, true)
+			EE_SUCC((Op_DSRA), Op_DSLL)
+			EE_SUCC((Op_ADDU<>), Op_BEQ, Exit::OnTape)
+			EE_SUCC((Op_Load<u32, true, 3, true, true>), Op_SLL)
+			EE_SUCC((Op_JR<Exit::WaitLoop>), Op_Load, u32, true, 3, true, true)
+			EE_SUCC((Op_LQ<true>), Op_Load, u64, false, 7, true, false)
+			EE_SUCC((Op_Load<u32, true, 3, true, true>), Op_JAL, Exit::OnTape)
+			EE_SUCC((Op_Store<u64, 7>), Op_LUI)
+			EE_SUCC((Op_MulS<false>), Op_LWC1)
+			EE_SUCC((Op_DADDU<>), Op_BNE, Exit::OnTape)
+			EE_SUCC((Op_Mult<false, 0, true>), Op_Load, u32, true, 3, true, true)
+			EE_SUCC((Op_DADDU<>), Op_ADDIU)
+			EE_SUCC((Op_Store<u64, 7>), Op_Store, u64, 7)
+			EE_SUCC((Op_SLL<>), Op_BNEL, Exit::OnTape)
+			EE_SUCC((Op_JALR<true, Exit::OnTape>), Op_Load, u32, true, 3, true, true)
+			EE_SUCC((Op_SWC1<>), Op_LWC1)
+			EE_SUCC((Op_BNEL<Exit::OnTape>), Op_SLTU)
+			EE_SUCC((Op_SLL<>), Op_LUI)
+			EE_SUCC((Op_Term_BranchExit<Exit::Plain>), Op_ANDI)
+			EE_SUCC((Op_BNEL<Exit::OnTape>), Op_SLTI)
+			EE_SUCC((Op_ANDI<>), Op_Load, u32, true, 3, true, true)
+			EE_SUCC((Op_BNE<Exit::OnTape>), Op_Load, u32, true, 3, true, true)
+			EE_SUCC((Op_JAL<Exit::OnTape>), Op_ADDIU)
+			EE_SUCC((Op_Term_BranchExit<Exit::WaitLoop>), Op_Store, u32, 3)
+			EE_SUCC((Op_BEQ<Exit::OnTape>), Op_ADDIU)
+			EE_SUCC((Op_LUI<>), Op_Store, u32, 3)
+			EE_SUCC((Op_Store<u32, 3>), Op_ADDU)
+			EE_SUCC((Op_Generic), Op_Store, u32, 3)
+			EE_SUCC((Op_ORI<>), Op_DSLL)
+			EE_SUCC((Op_LUI<>), Op_LUI)
+			EE_SUCC((Op_BNE<Exit::OnTape>), Op_ANDI)
+			EE_SUCC((Op_Store<u32, 3>), Op_JR, Exit::OnTape)
+			EE_SUCC((Op_JR<Exit::OnTape>), Op_LUI)
+			EE_SUCC((Op_SLTI<>), Op_ADDIU)
+			EE_SUCC((Op_Store<u32, 3>), Op_Load, u32, true, 3, true, true)
+			EE_SUCC((Op_BEQ<Exit::Plain>), Op_ANDI)
+			EE_SUCC((Op_LUI<>), Op_Store, u64, 7)
+			EE_SUCC((Op_DSLL<>), Op_Load, u8, false, 0, true, true)
+			EE_SUCC((Op_Term_BranchExit<Exit::Plain>), Op_Store, u64, 7)
+			EE_SUCC((Op_BEQ<Exit::OnTape>), Op_ANDI)
+			EE_SUCC((Op_Load<u32, true, 3, true, true>), Op_BNE, Exit::OnTape)
+			EE_SUCC((Op_ADDIU<>), Op_SQ)
+			EE_SUCC((Op_Store<u32, 3>), Op_LUI)
+			EE_SUCC((Op_Term_BranchExit<Exit::Plain>), Op_Load, u16, false, 1, true, true)
+			EE_SUCC((Op_SQ<>), Op_LQ, true)
+			EE_SUCC((Op_DADDU<>), Op_BEQL, Exit::OnTape)
+			EE_SUCC((Op_Term_BranchExit<Exit::Plain>), Op_SRL)
+			EE_SUCC((Op_BNE<Exit::OnTape>), Op_ADDIU)
+			EE_SUCC((Op_AND<>), Op_ADDIU)
+			EE_SUCC((Op_Store<u32, 3>), Op_Store, u32, 3)
+			EE_SUCC((Op_LUI<>), Op_DADDU)
+			EE_SUCC((Op_BEQ<Exit::OnTape>), Op_DADDU)
+			EE_SUCC((Op_BNE<Exit::OnTape>), Op_SLT)
+			EE_SUCC((Op_BEQ<Exit::OnTape>), Op_SLL)
+			EE_SUCC((Op_BEQL<Exit::OnTape>), Op_SLTIU)
+			EE_SUCC((Op_Term_BranchExit<Exit::Plain>), Op_SWC1)
+			EE_SUCC((Op_SLT<>), Op_ADDIU)
+			EE_SUCC((Op_Load<u32, true, 3, true, true>), Op_SWC1)
+			EE_SUCC((Op_Load<u16, false, 1, true, true>), Op_ADDU)
+			EE_SUCC((Op_JALR<true, Exit::WaitLoop>), Op_Load, u32, true, 3, true, true)
+			EE_SUCC((Op_LUI<>), Op_BEQ, Exit::OnTape)
+			EE_SUCC((Op_BNEL<Exit::OnTape>), Op_ADDIU)
+			EE_SUCC((Op_SLT<>), Op_Load, u32, true, 3, true, true)
+			EE_SUCC((Op_Generic), Op_Load, u32, true, 3, true, true)
+			EE_SUCC((Op_Load<u64, false, 7, true, false>), Op_DADDU)
+			EE_SUCC((Op_SWC1<>), Op_SWC1)
+			EE_SUCC((Op_ADDU<>), Op_ANDI)
+			EE_SUCC((Op_BEQ<Exit::OnTape>), Op_Store, u32, 3)
+			EE_SUCC((Op_SLL<>), Op_DSRL)
+			EE_SUCC((Op_LQ<true>), Op_LWC1)
+			EE_SUCC((Op_DSLL<>), Op_Load, u32, true, 3, true, true)
+			EE_SUCC((Op_SLTU<>), Op_SLL)
+			EE_SUCC((Op_BEQ<Exit::OnTape>), Op_AND)
+			EE_SUCC((Op_OR<>), Op_AND)
+			EE_SUCC((Op_LWC1<>), Op_ADDIU)
+			EE_SUCC((Op_Store<u32, 3>), Op_BNE, Exit::OnTape)
+			EE_SUCC((Op_BEQL<Exit::OnTape>), Op_ADDIU)
+			EE_SUCC((Op_BEQ<Exit::Plain>), Op_SLTU)
+			EE_SUCC((Op_BNEL<Exit::OnTape>), Op_ANDI)
+			EE_SUCC((Op_SLTIU<>), Op_ADDIU)
+			EE_SUCC((Op_Store<u64, 7>), Op_BEQ, Exit::OnTape)
+			EE_SUCC((Op_SLL<>), Op_BEQL, Exit::OnTape)
+#undef EE_SUCC
+		};
+
+		static_assert([] {
+			for (const EeSuccPair& p : kSuccPairs)
+			{
+				if (p.next == &Op_Term_BranchExit<Exit::Spin>)
+					return false;
+			}
+			return true;
+		}(), "MissSpin rewrites a Spin exit on the tape while the block runs, so it can't end a pair");
+
+		static EeTapeFn JoinedFn(EeTapeFn fn, EeTapeFn next)
+		{
+			for (const EeSuccPair& p : kSuccPairs)
+			{
+				if (p.fn == fn && p.next == next)
+					return p.joined;
+			}
+			return nullptr;
+		}
+
 		// After kSpinMissLimit failed checks in a row the block gets the plain exit back until it is rebuilt.
 		static void MissSpin(EEBlockHeader* blk)
 		{
@@ -2333,8 +2573,8 @@ namespace NoJITImprovements
 					const u32 funct = code & 0x3Fu;
 					switch (funct)
 					{
-						case 0x00: out.fn = rd ? Op_SLL : Op_NOP; out.rd = rd; out.rs = rt; out.rt = sa; return true;
-						case 0x02: out.fn = rd ? Op_SRL : Op_NOP; out.rd = rd; out.rs = rt; out.rt = sa; return true;
+						case 0x00: out.fn = rd ? Op_SLL<> : Op_NOP; out.rd = rd; out.rs = rt; out.rt = sa; return true;
+						case 0x02: out.fn = rd ? Op_SRL<> : Op_NOP; out.rd = rd; out.rs = rt; out.rt = sa; return true;
 						case 0x03: out.fn = rd ? Op_SRA : Op_NOP; out.rd = rd; out.rs = rt; out.rt = sa; return true;
 						case 0x04: out.fn = rd ? Op_SLLV : Op_NOP; out.rd = rd; out.rs = rs; out.rt = rt; return true;
 						case 0x06: out.fn = rd ? Op_SRLV : Op_NOP; out.rd = rd; out.rs = rs; out.rt = rt; return true;
@@ -2361,21 +2601,21 @@ namespace NoJITImprovements
 							out.rs = rs;
 							out.rt = rt;
 							return true;
-						case 0x21: out.fn = rd ? Op_ADDU : Op_NOP; out.rd = rd; out.rs = rs; out.rt = rt; return true;
-						case 0x23: out.fn = rd ? Op_SUBU : Op_NOP; out.rd = rd; out.rs = rs; out.rt = rt; return true;
-						case 0x24: out.fn = rd ? Op_AND : Op_NOP; out.rd = rd; out.rs = rs; out.rt = rt; return true;
-						case 0x25: out.fn = rd ? Op_OR : Op_NOP; out.rd = rd; out.rs = rs; out.rt = rt; return true;
+						case 0x21: out.fn = rd ? Op_ADDU<> : Op_NOP; out.rd = rd; out.rs = rs; out.rt = rt; return true;
+						case 0x23: out.fn = rd ? Op_SUBU<> : Op_NOP; out.rd = rd; out.rs = rs; out.rt = rt; return true;
+						case 0x24: out.fn = rd ? Op_AND<> : Op_NOP; out.rd = rd; out.rs = rs; out.rt = rt; return true;
+						case 0x25: out.fn = rd ? Op_OR<> : Op_NOP; out.rd = rd; out.rs = rs; out.rt = rt; return true;
 						case 0x26: out.fn = rd ? Op_XOR : Op_NOP; out.rd = rd; out.rs = rs; out.rt = rt; return true;
 						case 0x27: out.fn = rd ? Op_NOR : Op_NOP; out.rd = rd; out.rs = rs; out.rt = rt; return true;
-						case 0x2A: out.fn = rd ? Op_SLT : Op_NOP; out.rd = rd; out.rs = rs; out.rt = rt; return true;
-						case 0x2B: out.fn = rd ? Op_SLTU : Op_NOP; out.rd = rd; out.rs = rs; out.rt = rt; return true;
-						case 0x2D: out.fn = rd ? Op_DADDU : Op_NOP; out.rd = rd; out.rs = rs; out.rt = rt; return true;
+						case 0x2A: out.fn = rd ? Op_SLT<> : Op_NOP; out.rd = rd; out.rs = rs; out.rt = rt; return true;
+						case 0x2B: out.fn = rd ? Op_SLTU<> : Op_NOP; out.rd = rd; out.rs = rs; out.rt = rt; return true;
+						case 0x2D: out.fn = rd ? Op_DADDU<> : Op_NOP; out.rd = rd; out.rs = rs; out.rt = rt; return true;
 						case 0x2F: out.fn = rd ? Op_DSUBU : Op_NOP; out.rd = rd; out.rs = rs; out.rt = rt; return true;
-						case 0x38: out.fn = rd ? Op_DSLL : Op_NOP; out.rd = rd; out.rs = rt; out.rt = sa; return true;
-						case 0x3A: out.fn = rd ? Op_DSRL : Op_NOP; out.rd = rd; out.rs = rt; out.rt = sa; return true;
+						case 0x38: out.fn = rd ? Op_DSLL<> : Op_NOP; out.rd = rd; out.rs = rt; out.rt = sa; return true;
+						case 0x3A: out.fn = rd ? Op_DSRL<> : Op_NOP; out.rd = rd; out.rs = rt; out.rt = sa; return true;
 						case 0x3B: out.fn = rd ? Op_DSRA : Op_NOP; out.rd = rd; out.rs = rt; out.rt = sa; return true;
-						case 0x3C: out.fn = rd ? Op_DSLL : Op_NOP; out.rd = rd; out.rs = rt; out.rt = sa + 32; return true;
-						case 0x3E: out.fn = rd ? Op_DSRL : Op_NOP; out.rd = rd; out.rs = rt; out.rt = sa + 32; return true;
+						case 0x3C: out.fn = rd ? Op_DSLL<> : Op_NOP; out.rd = rd; out.rs = rt; out.rt = sa + 32; return true;
+						case 0x3E: out.fn = rd ? Op_DSRL<> : Op_NOP; out.rd = rd; out.rs = rt; out.rt = sa + 32; return true;
 						case 0x3F: out.fn = rd ? Op_DSRA : Op_NOP; out.rd = rd; out.rs = rt; out.rt = sa + 32; return true;
 						default: break;
 					}
@@ -2389,13 +2629,13 @@ namespace NoJITImprovements
 					out.rs = rs;
 					out.imm = sext16;
 					return true;
-				case 0x09: out.fn = rt ? Op_ADDIU : Op_NOP; out.rd = rt; out.rs = rs; out.imm = sext16; return true;
-				case 0x0A: out.fn = rt ? Op_SLTI : Op_NOP; out.rd = rt; out.rs = rs; out.imm = sext16; return true;
-				case 0x0B: out.fn = rt ? Op_SLTIU : Op_NOP; out.rd = rt; out.rs = rs; out.imm = sext16; return true;
-				case 0x0C: out.fn = rt ? Op_ANDI : Op_NOP; out.rd = rt; out.rs = rs; out.imm = code & 0xFFFFu; return true;
-				case 0x0D: out.fn = rt ? Op_ORI : Op_NOP; out.rd = rt; out.rs = rs; out.imm = code & 0xFFFFu; return true;
-				case 0x0E: out.fn = rt ? Op_XORI : Op_NOP; out.rd = rt; out.rs = rs; out.imm = code & 0xFFFFu; return true;
-				case 0x0F: out.fn = rt ? Op_LUI : Op_NOP; out.rd = rt; out.imm = code << 16; return true;
+				case 0x09: out.fn = rt ? Op_ADDIU<> : Op_NOP; out.rd = rt; out.rs = rs; out.imm = sext16; return true;
+				case 0x0A: out.fn = rt ? Op_SLTI<> : Op_NOP; out.rd = rt; out.rs = rs; out.imm = sext16; return true;
+				case 0x0B: out.fn = rt ? Op_SLTIU<> : Op_NOP; out.rd = rt; out.rs = rs; out.imm = sext16; return true;
+				case 0x0C: out.fn = rt ? Op_ANDI<> : Op_NOP; out.rd = rt; out.rs = rs; out.imm = code & 0xFFFFu; return true;
+				case 0x0D: out.fn = rt ? Op_ORI<> : Op_NOP; out.rd = rt; out.rs = rs; out.imm = code & 0xFFFFu; return true;
+				case 0x0E: out.fn = rt ? Op_XORI<> : Op_NOP; out.rd = rt; out.rs = rs; out.imm = code & 0xFFFFu; return true;
+				case 0x0F: out.fn = rt ? Op_LUI<> : Op_NOP; out.rd = rt; out.imm = code << 16; return true;
 				case 0x10: // COP0
 				{
 					if (rs == 0 && (code & 0x7FFu) == 0)
@@ -2524,7 +2764,7 @@ namespace NoJITImprovements
 					out.rd = static_cast<u8>(special2 ? ((code & 3u) | ((code >> 4) & 0x7Cu)) : funct);
 					return true;
 				}
-				case 0x19: out.fn = rt ? Op_DADDIU : Op_NOP; out.rd = rt; out.rs = rs; out.imm = sext16; return true;
+				case 0x19: out.fn = rt ? Op_DADDIU<> : Op_NOP; out.rd = rt; out.rs = rs; out.imm = sext16; return true;
 				case 0x1C: // MMI
 				{
 					const u32 funct = code & 0x3Fu;
@@ -2658,7 +2898,7 @@ namespace NoJITImprovements
 					break;
 				}
 				case 0x1E: out.fn = rt ? Op_LQ<true> : Op_LQ<false>; out.rd = rt; out.rs = rs; out.imm = sext16; return true;
-				case 0x1F: out.fn = Op_SQ; out.rs = rs; out.rt = rt; out.imm = sext16; return true;
+				case 0x1F: out.fn = Op_SQ<>; out.rs = rs; out.rt = rt; out.imm = sext16; return true;
 				case 0x20: out.fn = rt ? Op_Load<u8, true, 0, true, true> : Op_Load<u8, true, 0, false, true>; out.rd = rt; out.rs = rs; out.imm = sext16; return true;
 				case 0x21: out.fn = rt ? Op_Load<u16, true, 1, true, true> : Op_Load<u16, true, 1, false, true>; out.rd = rt; out.rs = rs; out.imm = sext16; return true;
 				case 0x23: out.fn = rt ? Op_Load<u32, true, 3, true, true> : Op_Load<u32, true, 3, false, true>; out.rd = rt; out.rs = rs; out.imm = sext16; return true;
@@ -2668,7 +2908,7 @@ namespace NoJITImprovements
 				case 0x28: out.fn = Op_Store<u8, 0>; out.rs = rs; out.rt = rt; out.imm = sext16; return true;
 				case 0x29: out.fn = Op_Store<u16, 1>; out.rs = rs; out.rt = rt; out.imm = sext16; return true;
 				case 0x2B: out.fn = Op_Store<u32, 3>; out.rs = rs; out.rt = rt; out.imm = sext16; return true;
-				case 0x31: out.fn = Op_LWC1; out.rd = rt; out.rs = rs; out.imm = sext16; return true;
+				case 0x31: out.fn = Op_LWC1<>; out.rd = rt; out.rs = rs; out.imm = sext16; return true;
 				case 0x33: out.fn = Op_NOP; return true; // PREF
 				case 0x36:
 				case 0x3E:
@@ -2681,7 +2921,7 @@ namespace NoJITImprovements
 #endif
 					return true;
 				case 0x37: out.fn = rt ? Op_Load<u64, false, 7, true, false> : Op_Load<u64, false, 7, false, false>; out.rd = rt; out.rs = rs; out.imm = sext16; return true;
-				case 0x39: out.fn = Op_SWC1; out.rs = rs; out.rt = rt; out.imm = sext16; return true;
+				case 0x39: out.fn = Op_SWC1<>; out.rs = rs; out.rt = rt; out.imm = sext16; return true;
 				case 0x3F: out.fn = Op_Store<u64, 7>; out.rs = rs; out.rt = rt; out.imm = sext16; return true;
 				default: break;
 			}
@@ -2741,13 +2981,13 @@ namespace NoJITImprovements
 			{
 				if (op2 == 0x0Du)
 				{
-					out = EeTapeOp{Op_LUI, rt1, 0, 0, meta, (code1 << 16) | (code2 & 0xFFFFu)};
+					out = EeTapeOp{Op_LUI<>, rt1, 0, 0, meta, (code1 << 16) | (code2 & 0xFFFFu)};
 					return true;
 				}
 				if (op2 == 0x09u)
 				{
 					const u32 imm32 = (code1 << 16) + static_cast<u32>(static_cast<s32>(static_cast<s16>(code2)));
-					out = EeTapeOp{Op_LUI, rt1, 0, 0, meta, imm32};
+					out = EeTapeOp{Op_LUI<>, rt1, 0, 0, meta, imm32};
 					return true;
 				}
 			}
@@ -3244,6 +3484,16 @@ namespace NoJITImprovements
 				{
 					(wait ? DecodeBranchOp<Exit::WaitLoop> : DecodeBranchOp<Exit::Plain>)(
 						last, dst_code[count - 1u], fallthrough_pc - 8u, last.meta, taken_pc);
+				}
+			}
+			// An op whose next op makes a pair in kSuccPairs jumps to it. The next op is not paired again: the jump goes
+			// to its plain handler, so only a slow path that goes on along the tape would use its pair.
+			for (u32 i = 0; i + 1u < tape_len; ++i)
+			{
+				if (const EeTapeFn joined = JoinedFn(dst_tape[i].fn, dst_tape[i + 1u].fn))
+				{
+					dst_tape[i].fn = joined;
+					++i;
 				}
 			}
 
