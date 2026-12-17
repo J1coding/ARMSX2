@@ -80,20 +80,6 @@ static void intIssueEndPath(R5900::Issue::Exit exit)
 	R5900::Issue::Reset(s_issue);
 }
 
-void intIssueLikelyNotTaken()
-{
-	NoJITImprovements::g_branch_handled = true;
-	if (NoJITImprovements::g_deferred.block)
-	{
-		cpuBlockCycles +=
-			static_cast<u32>(NoJITImprovements::g_deferred.block->not_taken_total) *
-			NoJITImprovements::g_deferred.eighths;
-		NoJITImprovements::g_deferred.block = nullptr;
-		return;
-	}
-	intIssueEndPath(R5900::Issue::Exit::LikelyNotTaken);
-}
-
 void intIssuePathBreak()
 {
 	NoJITImprovements::g_branch_handled = true;
@@ -201,6 +187,39 @@ void intUpdateCPUCycles()
 	}
 #endif
 	cpuBlockCycles -= prefix_debt;
+}
+
+// A branch-likely not taken ends the block, as in the JIT: the clock moves on and events get their turn.
+void intIssueLikelyNotTaken()
+{
+	NoJITImprovements::g_branch_handled = true;
+	if (NoJITImprovements::g_deferred.block)
+	{
+		cpuBlockCycles +=
+			static_cast<u32>(NoJITImprovements::g_deferred.block->not_taken_total) *
+			NoJITImprovements::g_deferred.eighths;
+		NoJITImprovements::g_deferred.block = nullptr;
+	}
+	else
+	{
+		intIssueEndPath(R5900::Issue::Exit::LikelyNotTaken);
+	}
+	if (Cpu == &intCpu)
+	{
+		intUpdateCPUCycles();
+		intBranchEventTest();
+	}
+}
+
+// A branch not taken ends the block after its delay slot, as in the JIT. The path's tail is charged here, not by
+// the next Step, so the clock moves on before the next word runs.
+static __fi void intSettleNotTaken()
+{
+	if (!s_issue.complete || s_issue.branch_code == 0) [[likely]]
+		return;
+	intIssueEndPath(R5900::Issue::ExitFor(s_issue, s_issue.branch_pc + 8));
+	intUpdateCPUCycles();
+	intBranchEventTest();
 }
 
 #ifdef PCSX2_RECOMPILER_TESTS
@@ -326,6 +345,7 @@ static void execI()
 	// Extra note: due to some cycle count issue PCSX2's internal debugger is
 	// not yet usable with the interpreter
 //#define EXTRA_DEBUG
+	intSettleNotTaken();
 #if defined(EXTRA_DEBUG) || defined(PCSX2_DEVBUILD)
 	// check if any breakpoints or memchecks are triggered by this instruction
 	if (isBreakpointNeeded(cpuRegs.pc))
@@ -460,7 +480,8 @@ static u32 execEEBlock(
 	u32 pc = start_pc;
 	for (u32 i = 0; i < n; ++i, pc += 4)
 	{
-		if (cpuRegs.pc != pc) [[unlikely]]
+		intSettleNotTaken();
+		if (cpuRegs.pc != pc || NoJITImprovements::ConsumeActiveBlockInvalidated()) [[unlikely]]
 			break;
 
 		cpuRegs.pc = pc + 4;
@@ -749,7 +770,6 @@ void BEQL()    // Branch if Rs == Rt
 	{
 		cpuRegs.pc +=4;
 		intIssueLikelyNotTaken();
-		intBranchEventTest();
 	}
 }
 
@@ -763,7 +783,6 @@ void BNEL()     // Branch if Rs != Rt
 	{
 		cpuRegs.pc +=4;
 		intIssueLikelyNotTaken();
-		intBranchEventTest();
 	}
 }
 
@@ -777,7 +796,6 @@ void BLEZL()    // Branch if Rs <= 0
 	{
 		cpuRegs.pc +=4;
 		intIssueLikelyNotTaken();
-		intBranchEventTest();
 	}
 }
 
@@ -791,7 +809,6 @@ void BGTZL()     // Branch if Rs >  0
 	{
 		cpuRegs.pc +=4;
 		intIssueLikelyNotTaken();
-		intBranchEventTest();
 	}
 }
 
@@ -805,7 +822,6 @@ void BLTZL()     // Branch if Rs <  0
 	{
 		cpuRegs.pc +=4;
 		intIssueLikelyNotTaken();
-		intBranchEventTest();
 	}
 }
 
@@ -819,7 +835,6 @@ void BGEZL()     // Branch if Rs >= 0
 	{
 		cpuRegs.pc +=4;
 		intIssueLikelyNotTaken();
-		intBranchEventTest();
 	}
 }
 
@@ -834,7 +849,6 @@ void BLTZALL()   // Branch if Rs <  0 and link
 	{
 		cpuRegs.pc +=4;
 		intIssueLikelyNotTaken();
-		intBranchEventTest();
 	}
 }
 
@@ -849,7 +863,6 @@ void BGEZALL()   // Branch if Rs >= 0 and link
 	{
 		cpuRegs.pc +=4;
 		intIssueLikelyNotTaken();
-		intBranchEventTest();
 	}
 }
 
@@ -1024,6 +1037,7 @@ static bool intBootHooks(BootHookPcs& hooks)
 // The hooks fire at block starts, as in the JIT, so blocks chain into anything but a hook PC.
 static bool intBootStep(BootHookPcs& hooks)
 {
+	intSettleNotTaken();
 	if (intBootHooks(hooks))
 		return true;
 	if (NoJITImprovements::EEBlockHeader* const block = NoJITImprovements::LookupOrBuildEEBlock(cpuRegs.pc))
@@ -1053,6 +1067,7 @@ static void intExecute()
 		{
 			while (true)
 			{
+				intSettleNotTaken();
 				if (NoJITImprovements::EEBlockHeader* const block = NoJITImprovements::LookupOrBuildEEBlock(cpuRegs.pc))
 					execEEBlock(*block, true);
 				else
@@ -1085,6 +1100,7 @@ u64 intEeExecuteCachedForTest(u32 park_pc, u32 max_iters)
 
 	while (cpuRegs.pc != park_pc && iters < max_iters)
 	{
+		intSettleNotTaken();
 		if (NoJITImprovements::EEBlockHeader* const block = NoJITImprovements::LookupOrBuildEEBlock(cpuRegs.pc))
 		{
 			const u32 budget = static_cast<u32>(max_iters - iters - 1);

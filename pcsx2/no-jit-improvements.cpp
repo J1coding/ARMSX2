@@ -417,7 +417,7 @@ namespace NoJITImprovements
 			EE_STOP();
 		}
 
-		EE_TAPE_COLD static EE_RET_TYPE Slow_LikelyNotTakenEvent(EE_ARGS)
+		EE_TAPE_COLD static EE_RET_TYPE Slow_NotTakenEvent(EE_ARGS)
 		{
 			cpuRegs.pc = blk->fallthrough_pc;
 			cpuRegs.cycle = cycle;
@@ -491,12 +491,34 @@ namespace NoJITImprovements
 			EE_TAIL(Slow_Chain<true>);
 		}
 
-		template <bool TestEvents = true>
-		static EE_RET_TYPE Op_LikelyNotTaken(EE_ARGS)
+		// The not-taken exit at another EE cycle rate: the interpreter scales the charge.
+		EE_TAPE_COLD static EE_RET_TYPE Slow_ScaledNotTaken(EE_ARGS)
 		{
-			rem += static_cast<u32>(blk->not_taken_total) * ctx->eighths;
-			if (TestEvents && static_cast<s64>(cycle - cpuRegs.nextEventCycle) >= 0) [[unlikely]]
-				EE_TAIL(Slow_LikelyNotTakenEvent);
+			cpuRegs.cycle = cycle;
+			g_deferred.block = nullptr;
+			*ctx->cpuBlockCycles = rem + static_cast<u32>(blk->not_taken_total) * ctx->eighths;
+			intUpdateCPUCycles();
+			rem = *ctx->cpuBlockCycles;
+			cycle = cpuRegs.cycle;
+			if (static_cast<s64>(cycle - cpuRegs.nextEventCycle) >= 0) [[unlikely]]
+				EE_TAIL(Slow_NotTakenEvent);
+			if (IsChainable(blk->fallthrough_link, blk->fallthrough_pc, ctx)) [[likely]]
+				EE_CHAIN_TO(blk->fallthrough_link);
+			EE_TAIL(Slow_Chain<false>);
+		}
+
+		// A branch not taken ends the block as a taken one does, as in the JIT: the clock moves on and events get
+		// their turn. Otherwise a DMA the block started waits for the next taken branch, behind the next one started.
+		[[gnu::always_inline]] static EE_RET_TYPE NotTakenExit(EE_ARGS)
+		{
+			const u32 eighths = ctx->exitEighths;
+			if (eighths == 0) [[unlikely]]
+				EE_TAIL(Slow_ScaledNotTaken);
+			const u32 bc = rem + static_cast<u32>(blk->not_taken_total) * eighths;
+			cycle += (bc >> 3);
+			rem = bc & 7u;
+			if (static_cast<s64>(cycle - cpuRegs.nextEventCycle) >= 0) [[unlikely]]
+				EE_TAIL(Slow_NotTakenEvent);
 			if (IsChainable(blk->fallthrough_link, blk->fallthrough_pc, ctx)) [[likely]]
 				EE_CHAIN_TO(blk->fallthrough_link);
 			EE_TAIL(Slow_Chain<false>);
@@ -1554,10 +1576,7 @@ namespace NoJITImprovements
 
 			if (br & kSlotSlow) [[unlikely]]
 				EE_STOP();
-			rem += static_cast<u32>(blk->not_taken_total) * ctx->eighths;
-			if (IsChainable(blk->fallthrough_link, blk->fallthrough_pc, ctx)) [[likely]]
-				EE_CHAIN_TO(blk->fallthrough_link);
-			EE_TAIL(Slow_Chain<false>);
+			EE_TAIL(NotTakenExit);
 		}
 
 		static EE_RET_TYPE Op_SkipMpeg(EE_ARGS)
@@ -1699,7 +1718,7 @@ namespace NoJITImprovements
 				br = kTaken | op->imm;
 				EE_BRANCH_NEXT();
 			}
-			EE_TAIL(Op_LikelyNotTaken<>);
+			EE_TAIL(NotTakenExit);
 		}
 
 		template <Exit kNext, EeTapeFn kSucc = nullptr>
@@ -1710,7 +1729,7 @@ namespace NoJITImprovements
 				br = kTaken | op->imm;
 				EE_BRANCH_NEXT();
 			}
-			EE_TAIL(Op_LikelyNotTaken<>);
+			EE_TAIL(NotTakenExit);
 		}
 
 		template <Exit kNext, EeTapeFn kSucc = nullptr>
@@ -1721,7 +1740,7 @@ namespace NoJITImprovements
 				br = kTaken | op->imm;
 				EE_BRANCH_NEXT();
 			}
-			EE_TAIL(Op_LikelyNotTaken<>);
+			EE_TAIL(NotTakenExit);
 		}
 
 		template <Exit kNext, EeTapeFn kSucc = nullptr>
@@ -1732,7 +1751,7 @@ namespace NoJITImprovements
 				br = kTaken | op->imm;
 				EE_BRANCH_NEXT();
 			}
-			EE_TAIL(Op_LikelyNotTaken<>);
+			EE_TAIL(NotTakenExit);
 		}
 
 		template <Exit kNext, EeTapeFn kSucc = nullptr>
@@ -1743,7 +1762,7 @@ namespace NoJITImprovements
 				br = kTaken | op->imm;
 				EE_BRANCH_NEXT();
 			}
-			EE_TAIL(Op_LikelyNotTaken<>);
+			EE_TAIL(NotTakenExit);
 		}
 
 		template <Exit kNext, EeTapeFn kSucc = nullptr>
@@ -1754,10 +1773,10 @@ namespace NoJITImprovements
 				br = kTaken | op->imm;
 				EE_BRANCH_NEXT();
 			}
-			EE_TAIL(Op_LikelyNotTaken<>);
+			EE_TAIL(NotTakenExit);
 		}
 
-		// BC1F, BC1T, BC1FL and BC1TL. Unlike BEQ, BNE and the likely branches above, they test for events only when taken.
+		// BC1F, BC1T, BC1FL and BC1TL. Unlike BEQ and BNE, a BC1F or BC1T not taken tests for events only after its delay slot.
 		template <bool IfSet, bool Likely, Exit kNext, EeTapeFn kSucc = nullptr>
 		static EE_RET_TYPE Op_BC1(EE_ARGS)
 		{
@@ -1767,7 +1786,7 @@ namespace NoJITImprovements
 				EE_BRANCH_NEXT();
 			}
 			if constexpr (Likely)
-				EE_TAIL(Op_LikelyNotTaken<false>);
+				EE_TAIL(NotTakenExit);
 			br = 0;
 			EE_BRANCH_NEXT();
 		}
@@ -2707,6 +2726,14 @@ namespace NoJITImprovements
 					lap_rem = bc & 7u;
 					pc = to;
 					link = b->taken_link;
+				}
+				else if (ends_branch)
+				{
+					const u32 bc = lap_rem + static_cast<u32>(b->not_taken_total) * ctx->eighths;
+					lap_cycles += bc >> 3;
+					lap_rem = bc & 7u;
+					pc = b->fallthrough_pc;
+					link = b->fallthrough_link;
 				}
 				else
 				{
