@@ -6,9 +6,17 @@ import UIKit
 
 /// One finished capture: the core's three files, unpacked, and what summary.md says about them.
 struct GSCaptureFiles: Equatable, Sendable {
-    enum Start: String, Sendable {
-        case pausedMoment = "the paused moment's save state"
-        case forward = "where the game was"
+    enum Start: Equatable, Sendable {
+        case forward
+        /// Loaded a report save state first; its timing says when that state was taken.
+        case state(GSCaptureState.Timing)
+
+        var text: String {
+            switch self {
+            case .forward: "where the game was"
+            case .state(let timing): timing.rawValue
+            }
+        }
     }
 
     let folder: URL
@@ -31,7 +39,7 @@ struct GSCaptureFiles: Equatable, Sendable {
         var lines = ["Graphics capture: gsdump/\(baseName).gs.zst",
                      "Capture frames: \(frames), opened \(vsyncsToOpen) vsync(s) after the request",
                      String(format: "Capture time: %.2f s of game running", runSeconds),
-                     "Capture started from: \(start.rawValue)",
+                     "Capture started from: \(start.text)",
                      "Capture size: \(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))"]
         if let data = try? Data(contentsOf: driverReport),
            let report = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
@@ -52,7 +60,7 @@ struct GSCaptureState: Equatable, Sendable {
     enum Timing: String, Sendable {
         case pausedMoment = "save state from the paused moment"
         case afterPause = "save state from after the pause (a memory card was busy)"
-        case afterCapture = "save state from just after the pause menu's graphics capture"
+        case afterCapture = "save state from after a graphics capture ran the game"
     }
 
     let url: URL
@@ -174,9 +182,9 @@ final class GSCaptureController {
             return .failure(reason)
         }
 
-        if canStart(from: state), let path = state?.url.path,
+        if let state, canStart(from: state), case let path = state.url.path,
            await Task.detached(operation: { ARMSX2Bridge.loadReportState(fromPath: path) }).value {
-            files.start = .pausedMoment
+            files.start = .state(state.timing)
         }
         let base = folder.appendingPathComponent(files.baseName).path
         guard await Task.detached(operation: { ARMSX2Bridge.queueGSCapture(toBase: base, frames: frames) }).value else {

@@ -151,7 +151,9 @@ final class ReportCaptureModel {
             }
             var stateBusy = false
             if showsState(kinds), stateOn, state == nil, !stateFailed {
-                switch await controller.saveState(into: stateFolder, timing: firstStateTiming) {
+                // Once a capture ran the game, a state taken now is no longer the paused moment.
+                let timing = captures == 0 ? firstStateTiming : .afterCapture
+                switch await controller.saveState(into: stateFolder, timing: timing) {
                 case .success(let saved): state = saved
                 case .failure(.busy): stateBusy = true
                 case .failure: stateFailed = true
