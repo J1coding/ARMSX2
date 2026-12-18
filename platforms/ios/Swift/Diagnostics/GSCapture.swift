@@ -92,7 +92,7 @@ final class GSCaptureController {
     static let budget: Duration = .seconds(20)
     static let minimumFreeBytes: Int64 = 300 << 20
     static let flickerFrames = 30
-    static let flickerStopBytes: Int64 = 12 << 20
+    static let flickerStopBytes: Int64 = 40 << 20  // a ~30 MB state still fits the Discord's 100 MB
     static let hardcoreGap: TimeInterval = 10
     static let stopGrace: Duration = .seconds(1)
 
