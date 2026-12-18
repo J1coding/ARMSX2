@@ -33,6 +33,8 @@ struct QuickMenuView: View {
     let activeControllerSkinName: String
     /// The Graphics Capture row's capture, owned by GameplayOverlayModel.
     let capture: PauseCaptureState?
+    /// Resume was refused while the capture ran.
+    var captureFinishing = false
 
     let onCycleOSD: () -> Void
     let onOpen: (QuickMenuDestination) -> Void

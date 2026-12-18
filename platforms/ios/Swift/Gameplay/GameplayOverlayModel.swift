@@ -48,7 +48,11 @@ final class GameplayOverlayModel {
     /// Runs the game for a graphics capture; the pause rule below lets it.
     let gsCapture = GSCaptureController()
     /// The pause menu's own capture, until it is reported, kept or the menu closes.
-    var pauseCapture: PauseCaptureState?
+    var pauseCapture: PauseCaptureState? {
+        didSet { if pauseCapture != .running { pauseCaptureResumeRefused = false } }
+    }
+    /// Resume was refused while the pause menu's capture ran; the menu says it is finishing.
+    var pauseCaptureResumeRefused = false
     var pauseCaptureSharing: ShareSheetItem?
     /// Handed to the next Report a Problem sheet ("Report it").
     var reportCaptureFiles: GSCaptureFiles?
@@ -152,7 +156,9 @@ final class GameplayOverlayModel {
     func resumeGameplayAfterControllerRelease(controllerInput: MenuControllerInputRouter?) {
         // The pause menu's capture runs the game itself and pauses it again; resuming would cut it short.
         guard pauseCapture != .running else {
-            feedback.presentStatusMessage(settings.localized("Finishing the graphics capture…"))
+            // Said in the menu: the status banner sits behind the controller shortcut bar.
+            pauseCaptureResumeRefused = true
+            UIAccessibility.post(notification: .announcement, argument: settings.localized("Finishing the graphics capture…"))
             return
         }
         resumeGameplayTask?.cancel()

@@ -42,6 +42,8 @@ extension QuickMenuView {
                     }
                 case .failed(let failure):
                     captureLine(failure.message)
+                case .running where captureFinishing:
+                    captureLine("Finishing the graphics capture…")
                 default:
                     EmptyView()
                 }
