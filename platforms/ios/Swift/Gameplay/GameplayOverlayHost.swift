@@ -83,7 +83,7 @@ struct GameplayOverlayHost: View {
         if case .paused = overlay.overlayRoute {
             // Only in `.paused`: a child covers the screen, and the card returns when it closes.
             GameOverlayContainer(
-                onTapOutside: { overlay.overlayRoute = .hidden },
+                onTapOutside: { overlay.resumeGameplayAfterControllerRelease(controllerInput: nil) },
                 frameMode: .landscapePanel,
                 // Room for the controller shortcut bar, which shows while this card is up.
                 bottomReserve: controllerInput?.hasConnectedController == true

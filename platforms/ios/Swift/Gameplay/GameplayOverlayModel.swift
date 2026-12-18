@@ -147,6 +147,11 @@ final class GameplayOverlayModel {
 
     @MainActor
     func resumeGameplayAfterControllerRelease(controllerInput: MenuControllerInputRouter?) {
+        // The pause menu's capture runs the game itself and pauses it again; resuming would cut it short.
+        guard pauseCapture != .running else {
+            feedback.presentStatusMessage(settings.localized("Finishing the graphics capture…"))
+            return
+        }
         resumeGameplayTask?.cancel()
         guard controllerInput?.pressedFaceButton == .cross else {
             overlayRoute = .hidden
