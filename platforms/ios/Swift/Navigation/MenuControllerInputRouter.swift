@@ -216,6 +216,8 @@ final class MenuControllerInputRouter {
     ] = [:]
     @ObservationIgnored var libraryEntrySuppressedEventSequence: UInt64?
     @ObservationIgnored var pressedButtons: [ObjectIdentifier: Set<Button>] = [:]
+    /// Any button of any controller is down: a graphics capture waits for it, so the press never reaches the game.
+    var anyButtonPressed: Bool { pressedButtons.values.contains { !$0.isEmpty } }
     @ObservationIgnored var emulationMacroLatches: [
         ObjectIdentifier: Set<ControllerMacroAction>
     ] = [:]
