@@ -143,7 +143,7 @@ struct ReportSheet: View {
                         let size = ByteCountFormatter.string(fromByteCount: Int64(lastReportSize), countStyle: .file)
                         Text("\(settings.localized("Report size:")) \(size)")
                         if Int64(lastReportSize) > ReportCaptureModel.discordLimit {
-                            Text(settings.localized("Too big for Discord's free limit. Use AirDrop or Save to Files instead."))
+                            Text(settings.localized("Too big for the ARMSX2 Discord's 100 MB limit. Use AirDrop or Save to Files instead."))
                                 .font(.caption)
                             if lastReportHadState {
                                 Text(settings.localized("Switching off the save state makes it smaller."))

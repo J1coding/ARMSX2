@@ -10011,67 +10011,67 @@
         }
       }
     },
-    "Too big for Discord's free limit. Use AirDrop or Save to Files instead." : {
+    "Too big for the ARMSX2 Discord's 100 MB limit. Use AirDrop or Save to Files instead." : {
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "أكبر من الحد المجاني في Discord. استخدم AirDrop أو «حفظ في الملفات» بدلًا من ذلك."
+            "value" : "أكبر من حد 100 ميغابايت في Discord الخاص بـ ARMSX2. استخدم AirDrop أو «حفظ في الملفات» بدلًا من ذلك."
           }
         },
         "ckb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "گەورەترە لە سنووری بێبەرامبەری Discord. لەبری ئەوە AirDrop یان «Save to Files» بەکاربهێنە."
+            "value" : "گەورەترە لە سنووری 100 MBی Discordی ARMSX2. لەبری ئەوە AirDrop یان «Save to Files» بەکاربهێنە."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zu groß für das kostenlose Limit von Discord. Nutze stattdessen AirDrop oder „In Dateien sichern“."
+            "value" : "Zu groß für das 100-MB-Limit des ARMSX2-Discords. Nutze stattdessen AirDrop oder „In Dateien sichern“."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Demasiado grande para el límite gratuito de Discord. Usa AirDrop o Guardar en Archivos."
+            "value" : "Demasiado grande para el límite de 100 MB del Discord de ARMSX2. Usa AirDrop o Guardar en Archivos."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Trop volumineux pour la limite gratuite de Discord. Utilisez plutôt AirDrop ou Enregistrer dans Fichiers."
+            "value" : "Trop volumineux pour la limite de 100 Mo du Discord d'ARMSX2. Utilisez plutôt AirDrop ou Enregistrer dans Fichiers."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Troppo grande per il limite gratuito di Discord. Usa invece AirDrop o Salva su File."
+            "value" : "Troppo grande per il limite di 100 MB del Discord di ARMSX2. Usa invece AirDrop o Salva su File."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Discordの無料プランの上限を超えています。AirDropか「\"ファイル\"に保存」を使ってください。"
+            "value" : "ARMSX2のDiscordの上限（100 MB）を超えています。AirDropか「\"ファイル\"に保存」を使ってください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Discord 무료 한도보다 큽니다. 대신 AirDrop이나 '파일에 저장'을 사용하세요."
+            "value" : "ARMSX2 Discord의 100MB 한도보다 큽니다. 대신 AirDrop이나 '파일에 저장'을 사용하세요."
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Grande demais para o limite gratuito do Discord. Use o AirDrop ou Salvar em Arquivos."
+            "value" : "Grande demais para o limite de 100 MB do Discord do ARMSX2. Use o AirDrop ou Salvar em Arquivos."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "超出 Discord 免费版的大小限制。请改用隔空投送或“存储到文件”。"
+            "value" : "超出 ARMSX2 Discord 服务器 100 MB 的大小限制。请改用隔空投送或“存储到文件”。"
           }
         }
       }

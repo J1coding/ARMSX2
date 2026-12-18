@@ -8,7 +8,7 @@ import SwiftUI
 @Observable
 final class ReportCaptureModel {
     static let delay: Duration = .milliseconds(1500)
-    static let discordLimit: Int64 = 20 << 20
+    static let discordLimit: Int64 = 100_000_000  // the ARMSX2 Discord server's upload limit (boosted)
 
     let controller: GSCaptureController
     private(set) var captureOn = true
