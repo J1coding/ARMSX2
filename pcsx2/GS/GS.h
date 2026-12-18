@@ -156,7 +156,9 @@ bool GSHasFrontParser();
 // Waits until the GS back thread has executed every queued record. MTGS thread only. No-op with
 // GS multi-threading off.
 void GSDrainBackQueue();
-void GSStopGSDump();
+// `close_now` closes an open dump at once instead of at its next frames, for a caller that throws it away
+// (a paused game draws no frames, and an open dump refuses the next request).
+void GSStopGSDump(bool close_now = false);
 void GSPresentCurrentFrame();
 void GSThrottlePresentation();
 void GSGameChanged(const std::string& serial, u32 crc);

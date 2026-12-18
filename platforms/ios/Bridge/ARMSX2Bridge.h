@@ -472,8 +472,8 @@ extern NSString *_Nonnull const ARMSX2ChdErrorDomain;
 + (BOOL)queueGSCaptureToBase:(nonnull NSString *)base frames:(NSInteger)frames NS_SWIFT_NAME(queueGSCapture(toBase:frames:));
 /// {phase, vsyncsToOpen, vsyncsToRecorded}; phase 0 idle, 1 queued, 2 recording, 3 packing, 4 done. Any thread.
 + (nonnull NSArray<NSNumber *> *)gsCaptureStatus;
-/// Ends an open capture at its next frame.
-+ (void)stopGSCapture;
+/// Ends a capture: an open dump closes at its next frame, or at once when `discard` (its files are thrown away).
++ (void)stopGSCaptureDiscarding:(BOOL)discard NS_SWIFT_NAME(stopGSCapture(discarding:));
 /// While YES the game reads a pad with nothing pressed and the sticks centred, on every port, from the next frame.
 + (void)setGSCapturePadNeutral:(BOOL)neutral NS_SWIFT_NAME(setGSCapturePadNeutral(_:));
 /// Mutes the game while YES and restores the earlier mute after; separate from the live preview's mute.

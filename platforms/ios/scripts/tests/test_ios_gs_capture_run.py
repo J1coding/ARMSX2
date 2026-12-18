@@ -28,6 +28,7 @@ func run(_ phases: [GSCapturePhase?], budget: Int = 1000, stopEarly: Bool = fals
         },
         stopEarly: { stopEarly },
         stop: { events.append("stop@\\(reads)") },
+        discard: { events.append("discard@\\(reads)") },
         abandoned: { abandonAt.map { reads >= $0 } ?? false },
         budget: .milliseconds(budget),
         now: { clock },
@@ -44,7 +45,7 @@ report(r.events == ["resume", "pause@5"], "normal: \\(r.events)")
 // request is dropped, so the next capture isn't refused.
 r = await run([.queued], budget: 50)
 report(r.last?.phase == .queued, "no frame: ended at \\(String(describing: r.last))")
-report(r.events.count == 3 && r.events.first == "resume" && r.events[1].hasPrefix("pause") && r.events[2].hasPrefix("stop"),
+report(r.events.count == 3 && r.events.first == "resume" && r.events[1].hasPrefix("pause") && r.events[2].hasPrefix("discard"),
        "no frame: \\(r.events)")
 
 // Asked to stop early, the dump is stopped once, while recording.
@@ -54,11 +55,11 @@ report(r.last?.phase == .done, "stop early: ended at \\(String(describing: r.las
 
 // Leaving the app ends the run at once, and the game is paused again.
 r = await run([.queued, .recording, .recording, .recording, .recording], abandonAt: 3)
-report(r.events == ["resume", "pause@3", "stop@3"], "abandoned: \\(r.events)")
+report(r.events == ["resume", "pause@3", "discard@3"], "abandoned: \\(r.events)")
 
 // A core that never answers gives nil, and the game is still paused again.
 r = await run([nil], budget: 20)
-report(r.last == nil && r.events == ["resume", "pause@5", "stop@5"], "no answer: \\(r.events)")
+report(r.last == nil && r.events == ["resume", "pause@5", "discard@5"], "no answer: \\(r.events)")
 
 // A status read that fails mid-run keeps the last one it had.
 r = await run([.queued, .recording, nil, .packing, nil, .done])

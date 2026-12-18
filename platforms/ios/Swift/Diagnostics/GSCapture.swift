@@ -94,7 +94,6 @@ final class GSCaptureController {
     static let flickerFrames = 30
     static let flickerStopBytes: Int64 = 40 << 20  // a ~30 MB state still fits the Discord's 100 MB
     static let hardcoreGap: TimeInterval = 10
-    static let stopGrace: Duration = .seconds(1)
 
     private(set) var runsGame = false {
         didSet { if runsGame != oldValue { onRunsGameChange?() } }
@@ -104,7 +103,6 @@ final class GSCaptureController {
     private(set) var busy = false
     @ObservationIgnored var onRunsGameChange: (() -> Void)?
     @ObservationIgnored private var abandon: GSCaptureFailure?
-    @ObservationIgnored private var abandonedAt = ContinuousClock.now
     @ObservationIgnored private var lastHardcoreCapture: Date?
     @ObservationIgnored private var resignObserver: NSObjectProtocol?
 
@@ -118,19 +116,13 @@ final class GSCaptureController {
 
     var hardcore: Bool { ARMSX2Bridge.isRetroAchievementsHardcoreActive() }
 
-    /// Ends a running capture. A stop lets the game run (briefly, muted) until the core drops the request or
-    /// closes the dump, so the next capture isn't refused; leaving the app pauses it at once.
+    /// Ends a running capture: the game pauses now, and the core drops the request or closes the dump at once,
+    /// so the next capture isn't refused.
     func interrupt(_ reason: GSCaptureFailure = .stopped) {
         guard busy else { return }
         abandon = reason
-        abandonedAt = .now
-        if reason == .interrupted { runsGame = false }
-        ARMSX2Bridge.stopGSCapture()
-    }
-
-    private var mustPauseNow: Bool {
-        guard let abandon else { return false }
-        return abandon == .interrupted || ContinuousClock.now - abandonedAt > Self.stopGrace
+        runsGame = false
+        ARMSX2Bridge.stopGSCapture(discarding: true)
     }
 
     /// Saves the game's state into `folder`. A busy memory card is `.busy`, so the caller can try again after
@@ -196,7 +188,7 @@ final class GSCaptureController {
         while buttonsHeld(), Date() < waitUntil { try? await Task.sleep(for: .milliseconds(8)) }
         // Stopped before the game ran: drop the request (the first stop may have landed before it) and never resume.
         if let reason = abandon {
-            ARMSX2Bridge.stopGSCapture()
+            ARMSX2Bridge.stopGSCapture(discarding: true)
             return fail(reason)
         }
 
@@ -230,22 +222,22 @@ final class GSCaptureController {
                 let size = (try? dumpURL.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
                 return Int64(size) >= stopAtBytes
             },
-            stop: { ARMSX2Bridge.stopGSCapture() },
-            abandoned: { [weak self] in self?.mustPauseNow ?? true },
+            stop: { ARMSX2Bridge.stopGSCapture(discarding: false) },
+            discard: { ARMSX2Bridge.stopGSCapture(discarding: true) },
+            abandoned: { [weak self] in self?.abandon != nil },
             budget: Self.budget,
             now: { clock.now - started },
             sleep: { try? await Task.sleep(for: $0) }
         )
-        // A stop still waits, bounded, for the core to drop the request or finish the zip before its folder goes.
-        // A dump left open by a paused game can't finish, so it isn't waited for.
-        if abandon != nil {
-            let until = clock.now + .seconds(3)
-            while let phase = GSCaptureStatus(native: ARMSX2Bridge.gsCaptureStatus())?.phase,
-                  phase == .queued || phase == .packing, clock.now < until {
-                try? await Task.sleep(for: .milliseconds(20))
-            }
+        // Whatever ended the run, wait (bounded) for the core to finish the zip or drop what was discarded before
+        // the folder goes; a zip still packing when the budget ran out can then be used.
+        let until = clock.now + .seconds(3)
+        while GSCaptureStatus(native: ARMSX2Bridge.gsCaptureStatus())?.closed == false, clock.now < until {
+            try? await Task.sleep(for: .milliseconds(20))
         }
         if let reason = abandon { return fail(reason) }
+        // Frames not all in when the run ended: the dump was discarded, cut short.
+        guard status?.framesRecorded == true else { return fail(status?.vsyncsToOpen ?? 0 == 0 ? .noFrame : .packing) }
         files.runSeconds = Double(ranFor.components.seconds) + Double(ranFor.components.attoseconds) / 1e18
         files.vsyncsToOpen = status?.vsyncsToOpen ?? 0
 

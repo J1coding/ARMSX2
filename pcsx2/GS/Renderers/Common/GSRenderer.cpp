@@ -1717,8 +1717,14 @@ std::string GSGetBaseSnapshotFilename()
 	return Path::Combine(EmuFolders::Snapshots, GSGetBaseFilename());
 }
 
-void GSRenderer::StopGSDump()
+void GSRenderer::StopGSDump(bool close_now)
 {
+	if (close_now && m_dump)
+	{
+		SetDumpPhase(GSDumpPhase::Packing);
+		m_dump.reset();
+		SetDumpPhase(GSDumpPhase::Done);
+	}
 	m_snapshot = {};
 	m_snapshot_dump_frames = 0;
 	m_snapshot_quiet = false;

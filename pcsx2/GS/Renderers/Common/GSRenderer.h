@@ -127,7 +127,7 @@ public:
 	// True while a dump is open and taking frames. A queued snapshot does not count: the
 	// dump is not created until the VSync that services it.
 	bool IsDumpRecording() const { return static_cast<bool>(m_dump); }
-	void StopGSDump();
+	void StopGSDump(bool close_now = false);
 	void PresentCurrentFrame();
 };
 

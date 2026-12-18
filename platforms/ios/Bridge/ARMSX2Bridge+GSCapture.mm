@@ -55,13 +55,14 @@ static std::optional<bool> s_capture_original_audio_muted;
     return @[@(static_cast<u32>(status.phase)), @(status.vsyncs_to_open), @(status.vsyncs_to_recorded)];
 }
 
-+ (void)stopGSCapture
++ (void)stopGSCaptureDiscarding:(BOOL)discard
 {
     if (!VMManager::HasValidVM())
         return;
-    Host::RunOnCPUThread([]() {
+    const bool close_now = discard;
+    Host::RunOnCPUThread([close_now]() {
         if (VMManager::HasValidVM() && MTGS::IsOpen())
-            MTGS::RunOnGSThread([]() { GSStopGSDump(); });
+            MTGS::RunOnGSThread([close_now]() { GSStopGSDump(close_now); });
     }, false);
 }
 
