@@ -259,7 +259,7 @@ struct AppearanceThemeSnapshot: Codable {
         }
     }
 
-    /// Ender Pearl-Pul is a visual colour/background recipe rather than a
+    /// Pearl Pulse is a visual colour/background recipe rather than a
     /// complete UI-layout snapshot. Applying only these fields prevents the
     /// imported document from changing card dimensions, tab-bar geometry,
     /// glass preferences, focus animation, or any other user-owned setting.

@@ -2861,6 +2861,71 @@
         }
       }
     },
+    "Hide This Pack" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إخفاء هذه الحزمة"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "شاردنەوەی ئەم پاکێجە"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Paket ausblenden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ocultar este paquete"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masquer ce pack"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nascondi questo pacchetto"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このパックを隠す"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 팩 숨기기"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ocultar este pacote"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隐藏此纹理包"
+          }
+        }
+      }
+    },
     "In progress" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3836,6 +3901,71 @@
         }
       }
     },
+    "Login tokens are stored in ARMSX2's local config; passwords are not stored by this screen." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تُحفظ رموز تسجيل الدخول في إعدادات ARMSX2 المحلية؛ ولا تحفظ هذه الشاشة كلمات المرور."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تۆکنەکانی چوونەژوورەوە لە ڕێکخستنی ناوخۆیی ARMSX2 هەڵدەگیرێن؛ ئەم شاشەیە وشەی نهێنی هەڵناگرێت."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Login-Tokens werden in der lokalen ARMSX2-Konfiguration gespeichert; Passwörter werden von diesem Bildschirm nicht gespeichert."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los tokens se guardan en la configuración local; esta pantalla no guarda contraseñas."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les jetons de connexion sont stockés dans la configuration locale d’ARMSX2 ; cet écran ne stocke pas les mots de passe."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I token di accesso sono salvati nella configurazione locale di ARMSX2; le password non vengono salvate da questa schermata."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ログイントークンはARMSX2のローカル設定に保存され、この画面はパスワードを保存しません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로그인 토큰은 ARMSX2 로컬 설정에 저장되며, 이 화면은 비밀번호를 저장하지 않습니다."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tokens ficam na configuração local; esta tela não salva senhas."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登录令牌保存在 ARMSX2 本地配置中；此界面不会保存密码。"
+          }
+        }
+      }
+    },
     "Menu" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4551,6 +4681,71 @@
         }
       }
     },
+    "Opens armsx2.net/contact. Name the pack and say what is wrong with it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يفتح armsx2.net/contact. اذكر اسم الحزمة وما المشكلة فيها."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "armsx2.net/contact دەکاتەوە. ناوی پاکێجەکە بنووسە و بڵێ چی تێدا هەڵەیە."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Öffnet armsx2.net/contact. Nenne das Paket und was daran falsch ist."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abre armsx2.net/contact. Indica el paquete y qué tiene de malo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvre armsx2.net/contact. Indiquez le pack et ce qui ne va pas."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apre armsx2.net/contact. Indica il pacchetto e cosa non va."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "armsx2.net/contact を開きます。パックの名前と問題点をお知らせください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "armsx2.net/contact를 엽니다. 팩 이름과 문제를 알려 주세요."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abre armsx2.net/contact. Diga qual é o pacote e o que há de errado com ele."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开 armsx2.net/contact。请写明纹理包名称和问题所在。"
+          }
+        }
+      }
+    },
     "Opens the Discord app, or the browser if it isn't installed. ARMSX2 keeps the sign-in on this device only." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4677,6 +4872,71 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "暂停时的画面"
+          }
+        }
+      }
+    },
+    "Pearl Pulse" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pearl Pulse"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pearl Pulse"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pearl Pulse"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pearl Pulse"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pearl Pulse"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pearl Pulse"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pearl Pulse"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pearl Pulse"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pearl Pulse"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pearl Pulse"
           }
         }
       }
@@ -5136,6 +5396,71 @@
         }
       }
     },
+    "Report This Pack" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الإبلاغ عن هذه الحزمة"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ڕاپۆرتکردنی ئەم پاکێجە"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Paket melden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Denunciar este paquete"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Signaler ce pack"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Segnala questo pacchetto"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このパックを報告"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 팩 신고"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Denunciar este pacote"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "举报此纹理包"
+          }
+        }
+      }
+    },
     "Save problem" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5461,6 +5786,71 @@
         }
       }
     },
+    "Send the report to the team at armsx2.net/contact ↗" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "أرسل التقرير إلى الفريق عبر armsx2.net/contact ↗"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ڕاپۆرتەکە بۆ تیمەکە بنێرە لە armsx2.net/contact ↗"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bericht ans Team senden: armsx2.net/contact ↗"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Envía el informe al equipo en armsx2.net/contact ↗"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Envoyer le rapport à l’équipe sur armsx2.net/contact ↗"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Invia la segnalazione al team su armsx2.net/contact ↗"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "armsx2.net/contact からチームにレポートを送る ↗"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "armsx2.net/contact에서 팀에 보고서 보내기 ↗"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Envie o relatório à equipe em armsx2.net/contact ↗"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通过 armsx2.net/contact 将报告发送给团队 ↗"
+          }
+        }
+      }
+    },
     "Sessions" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5526,6 +5916,71 @@
         }
       }
     },
+    "Settings > Overlay (OSD). OFF hides the overlay. Simple shows FPS, speed, CPU, and indicators. Detail adds VPS, GPU, and resolution. Full also shows GS stats, settings, inputs, frame times, version, and hardware info." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الإعدادات > التراكب (OSD). ‏OFF يخفيه. البسيط يعرض FPS والسرعة والمعالج والمؤشرات. المفصل يضيف VPS والرسوم والدقة. الكامل يعرض تشخيصًا كاملًا يشمل إحصاءات GS والإعدادات والمدخلات وأزمنة الإطارات والإصدار والعتاد."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ڕێکخستنەکان > چینی سەرەوە (OSD). کوژاوە چینی سەرەوە دەشارێتەوە. سادە FPS، خێرایی، CPU و نیشاندەرەکان پیشان دەدات. وردەکاری VPS، GPU و ڕوونی زیاد دەکات. تەواو کۆمەڵە زانیاریی پشکنین چالاک دەکات، لەوانە ئاماری GS، ڕێکخستنەکان، دوگمەکان، کاتی فرەیمەکان، وەشان و زانیاریی ڕەقەکاڵا."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einstellungen > Overlay (OSD). AUS blendet es aus. Einfach zeigt FPS, Tempo, CPU und Anzeigen. Detail ergänzt VPS, GPU und Auflösung. Voll zeigt zusätzlich GS-Statistik, Einstellungen, Eingaben, Bildzeiten, Version und Hardware."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajustes > Superposición (OSD). OFF la oculta. Simple muestra FPS, velocidad, CPU e indicadores. Detalle añade VPS, GPU y resolución. Completo añade el diagnóstico completo: stats GS, ajustes, entradas, tiempos, versión y hardware."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réglages > Superposition (OSD). OFF la masque. Simple affiche FPS, vitesse, CPU et indicateurs. Détaillé ajoute VPS, GPU et résolution. Complet ajoute le diagnostic complet : stats GS, réglages, entrées, temps d'image, version et matériel."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impostazioni > Overlay (OSD). OFF lo nasconde. Semplice mostra FPS, velocità, CPU e indicatori. Dettaglio aggiunge VPS, GPU e risoluzione. Completo aggiunge la diagnostica completa: statistiche GS, impostazioni, input, tempi, versione e hardware."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "設定 > オーバーレイ (OSD)。OFFは非表示。簡易はFPS・速度・CPU・インジケーター。詳細はVPS・GPU・解像度を追加。フルはGS統計、設定、入力、フレーム時間、バージョン、ハードウェア情報まで表示します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "설정 > 오버레이(OSD). OFF는 숨깁니다. 간단은 FPS, 속도, CPU, 표시기. 상세는 VPS, GPU, 해상도 추가. 전체는 GS 통계, 설정, 입력, 프레임 시간, 버전, 하드웨어 정보까지 표시합니다."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Configurações > Sobreposição (OSD). OFF oculta. Simples mostra FPS, velocidade, CPU e indicadores. Detalhado adiciona VPS, GPU e resolução. Completo adiciona o diagnóstico completo: stats GS, ajustes, entradas, tempos, versão e hardware."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设置 > 叠加层 (OSD)。OFF 隐藏。简单显示 FPS、速度、CPU 和指示器；详细增加 VPS、GPU 和分辨率；完整启用全部诊断信息：GS 统计、设置、输入、帧时间、版本和硬件。"
+          }
+        }
+      }
+    },
     "Share Zip" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5587,6 +6042,71 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "分享 ZIP"
+          }
+        }
+      }
+    },
+    "Show Hidden Packs" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إظهار الحزم المخفية"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "پیشاندانی پاکێجە شاراوەکان"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ausgeblendete Pakete zeigen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar paquetes ocultos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher les packs masqués"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra pacchetti nascosti"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隠したパックを表示"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "숨긴 팩 보기"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar pacotes ocultos"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示已隐藏的纹理包"
           }
         }
       }
@@ -6562,6 +7082,71 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "摘要已复制。"
+          }
+        }
+      }
+    },
+    "Takes it out of the catalog on this device. Show Hidden Packs brings it back." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يزيلها من الكتالوج على هذا الجهاز. «إظهار الحزم المخفية» يعيدها."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لەم ئامێرەدا لە کەتەلۆگەکە لای دەبات. «پیشاندانی پاکێجە شاراوەکان» دەیگەڕێنێتەوە."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nimmt es auf diesem Gerät aus dem Katalog. „Ausgeblendete Pakete zeigen“ holt es zurück."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lo quita del catálogo en este dispositivo. «Mostrar paquetes ocultos» lo devuelve."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le retire du catalogue sur cet appareil. « Afficher les packs masqués » le fait revenir."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lo toglie dal catalogo su questo dispositivo. «Mostra pacchetti nascosti» lo riporta."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このデバイスのカタログから外します。「隠したパックを表示」で戻せます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 기기의 카탈로그에서 뺍니다. '숨긴 팩 보기'로 되돌릴 수 있습니다."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tira-o do catálogo neste dispositivo. “Mostrar pacotes ocultos” o traz de volta."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在此设备的目录中移除它。“显示已隐藏的纹理包”可将其恢复。"
           }
         }
       }
@@ -45654,71 +46239,6 @@
         }
       }
     },
-    "Uses the same achievements core as ARMSX2 Android. Login tokens are stored in ARMSX2's local config; passwords are not stored by this screen." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "هەمان ناوکی دەستکەوتەکانی ARMSX2 Android بەکاردەهێنێت. تۆکنەکانی چوونەژوورەوە لە ڕێکخستنی ناوخۆیی ARMSX2 هەڵدەگیرێن؛ ئەم شاشەیە وشەی نهێنی هەڵناگرێت."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Verwendet denselben Achievement-Kern wie ARMSX2 Android. Login-Tokens werden in der lokalen ARMSX2-Konfiguration gespeichert; Passwörter werden von diesem Bildschirm nicht gespeichert."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Usa el mismo núcleo de logros que ARMSX2 Android. Los tokens se guardan en la configuración local; esta pantalla no guarda contraseñas."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Usa lo stesso core achievement di ARMSX2 Android. I token di accesso sono salvati nella configurazione locale di ARMSX2; le password non vengono salvate da questa schermata."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Usa o mesmo núcleo de conquistas do ARMSX2 Android. Tokens ficam na configuração local; esta tela não salva senhas."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "使用与 ARMSX2 Android 相同的成就核心。登录令牌保存在 ARMSX2 本地配置中；此界面不会保存密码。"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Utilise le même moteur de succès qu’ARMSX2 Android. Les jetons de connexion sont stockés dans la configuration locale d’ARMSX2 ; cet écran ne stocke pas les mots de passe."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ARMSX2 Androidと同じ実績エンジンを使います。ログイントークンはARMSX2のローカル設定に保存され、この画面はパスワードを保存しません。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ARMSX2 Android와 같은 업적 엔진을 사용합니다. 로그인 토큰은 ARMSX2 로컬 설정에 저장되며, 이 화면은 비밀번호를 저장하지 않습니다."
-          }
-        },
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "يستخدم نواة الإنجازات نفسها في ARMSX2 لنظام Android. تُحفظ رموز تسجيل الدخول في إعدادات ARMSX2 المحلية؛ ولا تحفظ هذه الشاشة كلمات المرور."
-          }
-        }
-      }
-    },
     "Version" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -67757,71 +68277,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "设置 > 帧率节奏。预渲染帧数。数值越高掉帧越少，但输入延迟增加。默认：4。"
-          }
-        }
-      }
-    },
-    "Settings > Overlay (OSD). OFF hides the overlay. Simple shows FPS, speed, CPU, and indicators. Detail adds VPS, GPU, and resolution. Full enables the Android-style diagnostic set including GS stats, settings, inputs, frame times, version, and hardware info." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "الإعدادات > التراكب (OSD). ‏OFF يخفيه. البسيط يعرض FPS والسرعة والمعالج والمؤشرات. المفصل يضيف VPS والرسوم والدقة. الكامل يعرض تشخيصًا كاملًا يشمل إحصاءات GS والإعدادات والمدخلات وأزمنة الإطارات والإصدار والعتاد."
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ڕێکخستنەکان > چینی سەرەوە (OSD). کوژاوە چینی سەرەوە دەشارێتەوە. سادە FPS، خێرایی، CPU و نیشاندەرەکان پیشان دەدات. وردەکاری VPS، GPU و ڕوونی زیاد دەکات. تەواو کۆمەڵە زانیاریی پشکنینی وەک Android چالاک دەکات، لەوانە ئاماری GS، ڕێکخستنەکان، دوگمەکان، کاتی فرەیمەکان، وەشان و زانیاریی ڕەقەکاڵا."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Einstellungen > Overlay (OSD). AUS blendet es aus. Einfach zeigt FPS, Tempo, CPU und Anzeigen. Detail ergänzt VPS, GPU und Auflösung. Voll zeigt den Diagnosesatz wie auf Android mit GS-Statistik, Einstellungen, Eingaben, Bildzeiten, Version und Hardware."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ajustes > Superposición (OSD). OFF la oculta. Simple muestra FPS, velocidad, CPU e indicadores. Detalle añade VPS, GPU y resolución. Completo activa el diagnóstico tipo Android: stats GS, ajustes, entradas, tiempos, versión y hardware."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Réglages > Superposition (OSD). OFF la masque. Simple affiche FPS, vitesse, CPU et indicateurs. Détaillé ajoute VPS, GPU et résolution. Complet active le diagnostic façon Android : stats GS, réglages, entrées, temps d'image, version et matériel."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Impostazioni > Overlay (OSD). OFF lo nasconde. Semplice mostra FPS, velocità, CPU e indicatori. Dettaglio aggiunge VPS, GPU e risoluzione. Completo attiva la diagnostica in stile Android: statistiche GS, impostazioni, input, tempi, versione e hardware."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "設定 > オーバーレイ (OSD)。OFFは非表示。簡易はFPS・速度・CPU・インジケーター。詳細はVPS・GPU・解像度を追加。フルはGS統計、設定、入力、フレーム時間、バージョン、ハードウェア情報まで表示します。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "설정 > 오버레이(OSD). OFF는 숨깁니다. 간단은 FPS, 속도, CPU, 표시기. 상세는 VPS, GPU, 해상도 추가. 전체는 GS 통계, 설정, 입력, 프레임 시간, 버전, 하드웨어 정보까지 표시합니다."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Configurações > Sobreposição (OSD). OFF oculta. Simples mostra FPS, velocidade, CPU e indicadores. Detalhado adiciona VPS, GPU e resolução. Completo ativa o diagnóstico estilo Android: stats GS, ajustes, entradas, tempos, versão e hardware."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "设置 > 叠加层 (OSD)。OFF 隐藏。简单显示 FPS、速度、CPU 和指示器；详细增加 VPS、GPU 和分辨率；完整启用类似安卓版的诊断信息：GS 统计、设置、输入、帧时间、版本和硬件。"
           }
         }
       }
@@ -109942,71 +110397,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "چالاک (لە ناو ئامانجدا)"
-          }
-        }
-      }
-    },
-    "Ender Pearl-Pul" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ender Pearl-Pul"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ender Pearl-Pul"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ender Pearl-Pul"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ender Pearl-Pul"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ender Pearl-Pul"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ender Pearl-Pul"
-          }
-        },
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ender Pearl-Pul"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ender Pearl-Pul"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ender Pearl-Pul"
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ender Pearl-Pul"
           }
         }
       }
