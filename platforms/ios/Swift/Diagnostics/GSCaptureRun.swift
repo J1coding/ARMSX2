@@ -34,7 +34,7 @@ enum GSCaptureRun {
     static let poll: Duration = .milliseconds(5)
 
     /// `stopEarly` is asked while recording; the first yes ends the dump at its next frame (`stop`).
-    /// Returns the last status read, or nil if the core never answered.
+    /// `abandoned` pauses the game at once. Returns the last status read, or nil if the core never answered.
     @MainActor
     static func run(resume: () -> Void, pause: () -> Void, status: () -> GSCaptureStatus?,
                     stopEarly: () -> Bool = { false }, stop: () -> Void = {}, abandoned: () -> Bool,
@@ -56,6 +56,8 @@ enum GSCaptureRun {
             await sleep(poll)
             last = status() ?? last
         }
+        // A request still queued or open would refuse the next capture and pack into a folder that is gone.
+        if last?.closed != true { stop() }
         return last
     }
 }

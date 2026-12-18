@@ -86,6 +86,7 @@ final class GSCaptureController {
     static let flickerFrames = 30
     static let flickerStopBytes: Int64 = 12 << 20
     static let hardcoreGap: TimeInterval = 10
+    static let stopGrace: Duration = .seconds(1)
 
     private(set) var runsGame = false {
         didSet { if runsGame != oldValue { onRunsGameChange?() } }
@@ -95,6 +96,7 @@ final class GSCaptureController {
     private(set) var busy = false
     @ObservationIgnored var onRunsGameChange: (() -> Void)?
     @ObservationIgnored private var abandon: GSCaptureFailure?
+    @ObservationIgnored private var abandonedAt = ContinuousClock.now
     @ObservationIgnored private var lastHardcoreCapture: Date?
     @ObservationIgnored private var resignObserver: NSObjectProtocol?
 
@@ -108,12 +110,19 @@ final class GSCaptureController {
 
     var hardcore: Bool { ARMSX2Bridge.isRetroAchievementsHardcoreActive() }
 
-    /// Ends a running capture: the game pauses now and the core closes the dump at its next frame.
+    /// Ends a running capture. A stop lets the game run (briefly, muted) until the core drops the request or
+    /// closes the dump, so the next capture isn't refused; leaving the app pauses it at once.
     func interrupt(_ reason: GSCaptureFailure = .stopped) {
         guard busy else { return }
         abandon = reason
-        runsGame = false
+        abandonedAt = .now
+        if reason == .interrupted { runsGame = false }
         ARMSX2Bridge.stopGSCapture()
+    }
+
+    private var mustPauseNow: Bool {
+        guard let abandon else { return false }
+        return abandon == .interrupted || ContinuousClock.now - abandonedAt > Self.stopGrace
     }
 
     /// Saves the game's state into `folder`. A busy memory card is `.busy`, so the caller can try again after
@@ -177,6 +186,11 @@ final class GSCaptureController {
         // The press that chose this must not reach the game; the neutral pad covers the rest.
         let waitUntil = Date().addingTimeInterval(1)
         while buttonsHeld(), Date() < waitUntil { try? await Task.sleep(for: .milliseconds(8)) }
+        // Stopped before the game ran: drop the request (the first stop may have landed before it) and never resume.
+        if let reason = abandon {
+            ARMSX2Bridge.stopGSCapture()
+            return fail(reason)
+        }
 
         let clock = ContinuousClock()
         let started = clock.now
@@ -209,15 +223,17 @@ final class GSCaptureController {
                 return Int64(size) >= stopAtBytes
             },
             stop: { ARMSX2Bridge.stopGSCapture() },
-            abandoned: { [weak self] in self?.abandon != nil },
+            abandoned: { [weak self] in self?.mustPauseNow ?? true },
             budget: Self.budget,
             now: { clock.now - started },
             sleep: { try? await Task.sleep(for: $0) }
         )
-        // A stop still waits, bounded, for the core to close the dump before its folder goes.
+        // A stop still waits, bounded, for the core to drop the request or finish the zip before its folder goes.
+        // A dump left open by a paused game can't finish, so it isn't waited for.
         if abandon != nil {
             let until = clock.now + .seconds(3)
-            while GSCaptureStatus(native: ARMSX2Bridge.gsCaptureStatus())?.closed == false, clock.now < until {
+            while let phase = GSCaptureStatus(native: ARMSX2Bridge.gsCaptureStatus())?.phase,
+                  phase == .queued || phase == .packing, clock.now < until {
                 try? await Task.sleep(for: .milliseconds(20))
             }
         }
