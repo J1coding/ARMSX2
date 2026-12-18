@@ -836,8 +836,9 @@ static const char* GetScreenshotSuffix()
 }
 
 // `announce` false is a screenshot that goes into a dump's zip: the file is gone by the time the OSD
-// would name it, and the dump's own message names the zip.
-static void CompressAndWriteScreenshot(std::string filename, u32 width, u32 height, std::vector<u32> pixels, bool announce = true)
+// would name it, and the dump's own message names the zip. `quiet` also drops the failure message.
+static void CompressAndWriteScreenshot(std::string filename, u32 width, u32 height, std::vector<u32> pixels, bool announce = true,
+	bool quiet = false)
 {
 	RGBA8Image image;
 	image.SetPixels(width, height, std::move(pixels));
@@ -853,7 +854,7 @@ static void CompressAndWriteScreenshot(std::string filename, u32 width, u32 heig
 	// maybe std::async would be better here.. but it's definitely worth threading, large screenshots take a while to compress.
 	std::unique_lock lock(s_screenshot_threads_mutex);
 	s_screenshot_threads.emplace_back([key = std::move(key), filename = std::move(filename), image = std::move(image),
-										  quality = GSConfig.ScreenshotQuality, announce]() {
+										  quality = GSConfig.ScreenshotQuality, announce, quiet]() {
 		if (image.SaveToFile(filename.c_str(), quality))
 		{
 			if (announce && !GSDumpReplayer::IsRunner())
@@ -863,7 +864,7 @@ static void CompressAndWriteScreenshot(std::string filename, u32 width, u32 heig
 					Host::OSD_INFO_DURATION);
 			}
 		}
-		else
+		else if (!quiet)
 		{
 			Host::AddIconOSDMessage(std::move(key), ICON_FA_CAMERA,
 				fmt::format(TRANSLATE_FS("GS", "Failed to save screenshot to '{}'."), Path::GetFileName(filename),
@@ -1548,7 +1549,7 @@ void GSRenderer::VSync(u32 field, bool registers_written, bool idle_frame)
 			// streams to disk now and packs them when it closes, which is the first moment all
 			// three are complete.
 			m_dump->SetBundle(GSDumpBundle::ZipPath(m_snapshot),
-				{GSDriverReport::SidecarPath(m_snapshot), screenshot_path});
+				{GSDriverReport::SidecarPath(m_snapshot), screenshot_path}, m_dump_quiet);
 
 			if (!m_dump_quiet)
 			{
@@ -1573,9 +1574,9 @@ void GSRenderer::VSync(u32 field, bool registers_written, bool idle_frame)
 			&screenshot_width, &screenshot_height, &screenshot_pixels))
 		{
 			CompressAndWriteScreenshot(screenshot_path,
-				screenshot_width, screenshot_height, std::move(screenshot_pixels), !snapshot_action.open_dump);
+				screenshot_width, screenshot_height, std::move(screenshot_pixels), !snapshot_action.open_dump, m_snapshot_quiet);
 		}
-		else
+		else if (!m_snapshot_quiet)
 		{
 			Host::AddIconOSDMessage("GSScreenshot", ICON_FA_CAMERA,
 				TRANSLATE_SV("GS", "Failed to render/download screenshot."), Host::OSD_ERROR_DURATION);
@@ -1722,6 +1723,9 @@ void GSRenderer::StopGSDump()
 	m_snapshot_dump_frames = 0;
 	m_snapshot_quiet = false;
 	m_dump_frames = 0;
+	// A request that never opened a dump is gone; an open dump still closes at its next frames.
+	if (!m_dump && s_dump_phase.load(std::memory_order_acquire) == static_cast<u32>(GSDumpPhase::Queued))
+		SetDumpPhase(GSDumpPhase::Idle);
 }
 
 void GSRenderer::PresentCurrentFrame()
