@@ -73,7 +73,9 @@ extension GameplayOverlayModel {
         if case .ready(let files, _) = pauseCapture { try? FileManager.default.removeItem(at: files.folder) }
         if let files = reportCaptureFiles { try? FileManager.default.removeItem(at: files.folder) }
         reportCaptureFiles = nil
-        if pauseCapture != .running { pauseCapture = nil }
+        // A capture still running stops; its task then sees no .running and throws its files away.
+        if pauseCapture == .running { gsCapture.interrupt(.stopped) }
+        pauseCapture = nil
     }
 
     /// Moves the capture's folder into Graphics Captures and keeps the newest ten there.

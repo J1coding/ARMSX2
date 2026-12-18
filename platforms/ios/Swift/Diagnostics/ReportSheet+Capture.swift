@@ -26,6 +26,8 @@ final class ReportCaptureModel {
     /// Share Zip was tapped while the capture ran: the share goes on when it ends.
     var pendingShare = false
     private(set) var captures = 0
+    /// Stop or the sheet's end came before the capture step started: the run skips it.
+    @ObservationIgnored private var cancelled = false
     @ObservationIgnored var beforeRun: () -> Void = {}
     @ObservationIgnored var afterRun: () -> Void = {}
     @ObservationIgnored var buttonsHeld: () -> Bool = { false }
@@ -75,7 +77,8 @@ final class ReportCaptureModel {
 
     func needsWork(_ kinds: [ReportKind]) -> Bool {
         guard !running else { return false }
-        let capture = showsCapture(kinds) && captureOn && files == nil && !limited
+        // A failed try waits for Capture again: Share would otherwise start it again and again.
+        let capture = showsCapture(kinds) && captureOn && files == nil && message == nil && !limited
         let saveState = showsState(kinds) && stateOn && state == nil && !stateFailed
         return capture || saveState
     }
@@ -107,12 +110,14 @@ final class ReportCaptureModel {
         delayTask?.cancel()
         waiting = false
         pendingShare = false
+        cancelled = true
         controller.interrupt(.stopped)
     }
 
     /// The sheet is gone: what it kept in temporary files goes too (the report zip has its own copies).
     func discard() {
         delayTask?.cancel()
+        cancelled = true
         controller.interrupt(.stopped)
         clearFiles()
         try? FileManager.default.removeItem(at: stateFolder)
@@ -130,6 +135,7 @@ final class ReportCaptureModel {
         waiting = false
         guard !running else { return }
         running = true
+        cancelled = false
         beforeRun()
         Task { [weak self] in
             guard let self else { return }
@@ -145,7 +151,7 @@ final class ReportCaptureModel {
                 case .failure: stateFailed = true
                 }
             }
-            if showsCapture(kinds), captureOn, files == nil, !limited {
+            if showsCapture(kinds), captureOn, files == nil, !limited, !cancelled {
                 message = nil
                 let result = await controller.capture(
                     frames: flicker && kinds.contains(.graphics) && !controller.hardcore ? GSCaptureController.flickerFrames : 1,
@@ -159,7 +165,6 @@ final class ReportCaptureModel {
                 case .failure(let failure):
                     message = failure.message
                 }
-                AccessibilityNotification.Announcement(statusText).post()
             }
             if stateBusy {
                 switch await controller.saveState(into: stateFolder, timing: .afterPause) {

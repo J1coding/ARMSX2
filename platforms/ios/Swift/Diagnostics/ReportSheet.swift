@@ -277,6 +277,7 @@ struct ReportSheet: View {
     }
 
     private func close() {
+        ReportDraft.clear()
         if let onClose { onClose() } else { dismiss() }
     }
 
