@@ -22,6 +22,7 @@ internal data class SettingsSearchEntry(
     val isI18nKey: Boolean,
     val category: SettingsCategory,
     val sections: List<String> = emptyList(),
+    val gameOnly: Boolean = false,
 )
 
 private val BASE_SEARCH_INDEX: List<SettingsSearchEntry> = listOf(
@@ -33,6 +34,7 @@ private val BASE_SEARCH_INDEX: List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("app.backup.export", true, SettingsCategory.General),
     SettingsSearchEntry("app.backup.import", true, SettingsCategory.General),
     SettingsSearchEntry("app.blockHome", true, SettingsCategory.General),
+    SettingsSearchEntry("tvmode.label", true, SettingsCategory.General),
     SettingsSearchEntry("app.theme", true, SettingsCategory.General),
     SettingsSearchEntry("app.toolbarPosition", true, SettingsCategory.General),
     SettingsSearchEntry("app.launcherRotation", true, SettingsCategory.General),
@@ -77,6 +79,7 @@ private val BASE_SEARCH_INDEX: List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("perf.palFramerate.label", true, SettingsCategory.Performance, listOf("perf.speedhacks.title")),
     SettingsSearchEntry("perf.frameSkip.label", true, SettingsCategory.Performance, listOf("perf.speedhacks.title")),
     SettingsSearchEntry("perf.autoTune.label", true, SettingsCategory.Performance),
+    SettingsSearchEntry("perf.dynamicPacing.label", true, SettingsCategory.Performance, gameOnly = true),
     SettingsSearchEntry("perf.lowLatencyMode.label", true, SettingsCategory.Performance),
     SettingsSearchEntry("perf.speedhackProfile.label", true, SettingsCategory.Performance),
     SettingsSearchEntry("perf.displayResolution.label", true, SettingsCategory.Performance),
@@ -92,7 +95,6 @@ private val BASE_SEARCH_INDEX: List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("perf.speedhacks.title", true, SettingsCategory.Performance, listOf("perf.speedhacks.title")),
     SettingsSearchEntry("perf.gamedbFixes.title", true, SettingsCategory.Advanced, listOf("perf.gamedbFixes.title")),
     SettingsSearchEntry("perf.advancedSpeedhacks.title", true, SettingsCategory.Performance, listOf("perf.advancedSpeedhacks.title")),
-    SettingsSearchEntry("VSync", false, SettingsCategory.Graphics, listOf("renderer.section.displayEffects")),
     SettingsSearchEntry("renderer.shadeboost.label", true, SettingsCategory.Graphics, listOf("renderer.section.displayEffects")),
     SettingsSearchEntry("renderer.gsBackThread.label", true, SettingsCategory.Graphics, listOf("renderer.section.displayResolution")),
     SettingsSearchEntry("renderer.fxaa.label", true, SettingsCategory.Graphics, listOf("renderer.section.displayEffects")),

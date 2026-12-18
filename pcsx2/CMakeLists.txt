@@ -129,6 +129,7 @@ set(pcsx2Sources
 	FW.cpp
 	FiFo.cpp
 	FPU.cpp
+	GSPace.cpp
 	GameList.cpp
 	Gif.cpp
 	Gif_Logger.cpp
@@ -258,6 +259,7 @@ set(pcsx2Headers
 	GameDatabase.h
 	Elfheader.h
 	FW.h
+	GSPace.h
 	GameList.h
 	Gif.h
 	Gif_Unit.h
@@ -755,6 +757,10 @@ set(pcsx2GSHeaders
 	GS/GSDump.h
 	GS/GSDumpBundle.h
 	GS/GSExtra.h
+	GS/GSFieldShow.h
+	GS/PanelClock.h
+	GS/PanelRequest.h
+	GS/PanelWorkClock.h
 	GS/GSGL.h
 	GS/GSRegs.h
 	GS/GS.h
@@ -816,6 +822,7 @@ set(pcsx2GSHeaders
 	GS/Renderers/Common/GSStreamRingMemoryPolicy.h
 	GS/Renderers/Common/GSTexture.h
 	GS/Renderers/Common/GSVertex.h
+	GS/Renderers/Common/LibretroHandoff.h
 	GS/Renderers/Common/GSVertexTrace.h
 	GS/Renderers/Null/GSDeviceNone.h
 	GS/Renderers/Null/GSNullDeviceProfile.h
@@ -1023,6 +1030,7 @@ if(USE_VULKAN)
 		GS/Renderers/Vulkan/VKShaderCache.h
 		GS/Renderers/Vulkan/VKStreamBuffer.h
 		GS/Renderers/Vulkan/VKSwapChain.h
+		GS/Renderers/Vulkan/VKPanelPolicy.h
 	)
 	target_link_libraries(PCSX2_FLAGS INTERFACE vulkan-headers)
 	target_include_directories(PCSX2_FLAGS INTERFACE ${SHADERC_INCLUDE_DIR})

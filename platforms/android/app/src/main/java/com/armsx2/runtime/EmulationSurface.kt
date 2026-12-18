@@ -5,18 +5,16 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.hardware.display.DisplayManager
 import android.os.Build
-import android.view.Display
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.Window
 import android.view.WindowManager
+import com.armsx2.EmuState
 import com.armsx2.config.ConfigStore
 import kr.co.iefriends.pcsx2.NativeApp
-import kotlin.math.abs
-import kotlin.math.roundToInt
 
-class EmulationSurface(context: Context) :
+class EmulationSurface(context: Context, private val isTv: Boolean = false) :
     SurfaceView(context),
     SurfaceHolder.Callback,
     DisplayManager.DisplayListener {
@@ -27,7 +25,19 @@ class EmulationSurface(context: Context) :
     // setting, -1 for none. Written from the core's thread, read on the UI thread.
     @Volatile private var autoTuneScaler = -1
     private var gameActive = false
-    private var lastRequestedFrameRate = Float.NaN
+    private val frameRateVote = RefreshRateVote { hz ->
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || !holder.surface.isValid) {
+            false
+        } else {
+            runCatching {
+                holder.surface.setFrameRate(
+                    hz,
+                    Surface.FRAME_RATE_COMPATIBILITY_DEFAULT,
+                    Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS,
+                )
+            }.isSuccess
+        }
+    }
     private val displayManager =
         context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
     private val frameRateMonitor = object : Runnable {
@@ -41,6 +51,7 @@ class EmulationSurface(context: Context) :
     }
 
     init {
+        if (!isTv) handheld = this
         holder.addCallback(this)
         isFocusable = true
         isFocusableInTouchMode = true
@@ -49,6 +60,9 @@ class EmulationSurface(context: Context) :
     }
 
     private fun hostWindow(): Window? {
+        // TV mode's surface lives in a Presentation on the TV: the activity's window belongs to the
+        // handheld, and a display mode asked for there would be the handheld's.
+        if (isTv) return null
         var current: Context? = context
         while (current is ContextWrapper) {
             if (current is Activity) return current.window
@@ -61,21 +75,28 @@ class EmulationSurface(context: Context) :
         super.onAttachedToWindow()
         hostWindow()?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         displayManager.registerDisplayListener(this, null)
+        if (gameActive) {
+            removeCallbacks(frameRateMonitor)
+            post(frameRateMonitor)
+        }
     }
 
     override fun onDetachedFromWindow() {
         removeCallbacks(frameRateMonitor)
-        clearFrameRatePreference()
+        frameRateVote.clear()
         displayManager.unregisterDisplayListener(this)
         hostWindow()?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         super.onDetachedFromWindow()
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) {
-        requestFocus()
+        // The TV's window never takes focus: the controllers stay with the handheld's.
+        if (!isTv) requestFocus()
     }
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+        if (!mayDeliver()) return
+        delivered = this
         reportActualDisplayRefreshRate()
         applyFrameRatePreference()
         pushDisplayCutoutInset(width, height)
@@ -90,7 +111,7 @@ class EmulationSurface(context: Context) :
      * which changes no size.
      */
     private fun pushCameraRotation() {
-        val degrees = when (runCatching { currentDisplay()?.rotation }.getOrNull()) {
+        val degrees = when (runCatching { display?.rotation }.getOrNull()) {
             Surface.ROTATION_90 -> 90
             Surface.ROTATION_180 -> 180
             Surface.ROTATION_270 -> 270
@@ -119,7 +140,7 @@ class EmulationSurface(context: Context) :
     }
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
-        lastRequestedFrameRate = Float.NaN
+        frameRateVote.surfaceDestroyed()
         // ★ onNativeSurfaceDestroyed(), NOT onNativeSurfaceChanged(null, 0, 0). Both null s_window,
         // but the latter gates its MTGS::UpdateDisplayWindow() repost on `width > 0 && height > 0`
         // — false here — so the GS thread was NEVER told the surface died. It could then sit in
@@ -128,25 +149,65 @@ class EmulationSurface(context: Context) :
         // only code that could rebuild the swapchain was queued behind the CPU thread that the GS
         // thread was blocking. Nothing times out — that is the "sometimes it never unpauses" case.
         // The correct entry point existed and was fully implemented; it just had no caller.
+        // Only the surface the emulator holds: in TV mode the handheld's window can go away (the
+        // app reopened on the TV) while the emulator draws on the TV's, and the other way round.
+        if (delivered !== this) return
+        delivered = null
         NativeApp.onNativeSurfaceDestroyed()
     }
 
-    override fun onDisplayAdded(displayId: Int) = Unit
+    /** In TV mode only the TV's surface talks to the emulator; otherwise only the handheld's. */
+    private fun mayDeliver(): Boolean = owner?.let { it === this } ?: !isTv
 
-    override fun onDisplayRemoved(displayId: Int) = Unit
+    /** Hands the emulator this surface again, as it is now (TV mode giving the game back). */
+    fun redeliverSurface() {
+        // post(): straight after a window change the view may not be laid out yet, and a 0x0
+        // report is what the native side is told to ignore.
+        post {
+            if (!mayDeliver()) return@post
+            val current = holder.surface
+            if (current != null && current.isValid && width > 0 && height > 0) {
+                // The SURFACE's size, as surfaceChanged reports it, not the view's: a resolution
+                // override pins the buffer smaller than the view.
+                val frame = holder.surfaceFrame
+                val w = if (frame.width() > 0) frame.width() else width
+                val h = if (frame.height() > 0) frame.height() else height
+                delivered = this
+                reportActualDisplayRefreshRate()
+                NativeApp.onNativeSurfaceChanged(current, w, h)
+            }
+        }
+    }
+
+    private fun hostActivity(): Activity? {
+        var current: Context? = context
+        while (current is ContextWrapper) {
+            if (current is Activity) return current
+            current = current.baseContext
+        }
+        return null
+    }
+
+    override fun onDisplayAdded(displayId: Int) {
+        if (!isTv) hostActivity()?.let { TvMode.refresh(it) }
+    }
+
+    override fun onDisplayRemoved(displayId: Int) {
+        if (!isTv) hostActivity()?.let { TvMode.refresh(it) }
+    }
 
     override fun onDisplayChanged(displayId: Int) {
-        if (displayId != currentDisplay()?.displayId) return
+        if (displayId != display?.displayId || !mayDeliver()) return
         reportActualDisplayRefreshRate()
         pushCameraRotation()
     }
 
-    /**
-     * Called from the Activity's VM-state effect. The high-refresh vote only
-     * exists during gameplay; menus and the library remain under Android's
-     * normal power-saving policy.
-     */
+    /** Withdraw the surface request while the game is paused or stopped. */
     fun setGameActive(active: Boolean) {
+        if (!isTv) {
+            hostActivity()?.let { TvMode.refresh(it, active) }
+            AynClocks.onGameRunning(active)
+        }
         if (gameActive == active) {
             if (active) applyFrameRatePreference()
             return
@@ -157,104 +218,56 @@ class EmulationSurface(context: Context) :
             applyFrameRatePreference()
             postDelayed(frameRateMonitor, FRAME_RATE_RETRY_MS)
         } else {
-            clearFrameRatePreference()
+            frameRateVote.clear()
         }
     }
 
-    /**
-     * Low Latency Mode asks Android 11+ for a high-refresh mode which is an
-     * integer multiple of the emulated game's nominal rate. Thus ~60 fps picks
-     * 120 Hz and PAL 50 fps prefers 100 Hz, while a 90 Hz-only panel falls back
-     * to its ~60 Hz mode instead of introducing 3:2 cadence.
-     */
     fun applyFrameRatePreference() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R ||
-            !gameActive ||
-            !holder.surface.isValid ||
-            !lowLatencyEnabled()
+        // Android 12 exposes both the seamless alternatives and the seamless-only request.
+        // A surface callback can arrive before the activity processes a VM state change.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || !gameActive ||
+            MainActivityRuntime.eState.value != EmuState.RUNNING || !isAttachedToWindow ||
+            !holder.surface.isValid
         ) {
-            clearFrameRatePreference()
+            frameRateVote.clear()
             return
         }
 
-        val nominalRate = runCatching { NativeApp.getNominalFrameRate() }
-            .getOrDefault(0f)
-            .takeIf { it in MIN_GAME_RATE..MAX_GAME_RATE }
-            ?: DEFAULT_GAME_RATE
-        val requestedRate = preferredDisplayRefreshRate(nominalRate)
-        if (!requestedRate.isFinite() || requestedRate <= 0f ||
-            abs(requestedRate - lastRequestedFrameRate) < RATE_EPSILON
-        ) return
-
         runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                holder.surface.setFrameRate(
-                    requestedRate,
-                    Surface.FRAME_RATE_COMPATIBILITY_DEFAULT,
-                    Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS,
-                )
-            } else {
-                @Suppress("DEPRECATION")
-                holder.surface.setFrameRate(
-                    requestedRate,
-                    Surface.FRAME_RATE_COMPATIBILITY_DEFAULT,
-                )
-            }
-            lastRequestedFrameRate = requestedRate
-        }
+            val screen = display ?: return frameRateVote.clear()
+            val guestHz = NativeApp.getNominalFrameRate()
+            if (!canVoteForRefreshRate(guestHz)) return frameRateVote.clear()
+            val current = screen.mode
+            // The nominal field clock changes with the guest video signal. Neither rendered
+            // FPS nor the refresh rate we asked for tells us the actual display cadence.
+            frameRateVote.update(
+                guestHz,
+                screen.displayId,
+                RefreshRateVote.Mode(current.physicalWidth, current.physicalHeight, current.refreshRate),
+                current.alternativeRefreshRates,
+                screen.supportedModes.map {
+                    RefreshRateVote.Mode(it.physicalWidth, it.physicalHeight, it.refreshRate)
+                },
+            )
+        }.onFailure { frameRateVote.clear() }
     }
 
-    private fun clearFrameRatePreference() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R ||
-            !holder.surface.isValid ||
-            lastRequestedFrameRate.isNaN()
-        ) return
-        runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                holder.surface.setFrameRate(
-                    0f,
-                    Surface.FRAME_RATE_COMPATIBILITY_DEFAULT,
-                    Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS,
-                )
-            } else {
-                @Suppress("DEPRECATION")
-                holder.surface.setFrameRate(0f, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT)
-            }
-        }
-        lastRequestedFrameRate = Float.NaN
-    }
+    private fun canVoteForRefreshRate(guestHz: Float): Boolean {
+        // Respect the display-mode hotkey and any explicit window rate.
+        val attrs = hostWindow()?.attributes ?: return false
+        if (attrs.preferredDisplayModeId != 0 || attrs.preferredRefreshRate > 0f ||
+            MainActivityRuntime.hasSpeedOverride() ||
+            !NativeApp.isHardwareRenderer()
+        ) return false
 
-    private fun lowLatencyEnabled(): Boolean = runCatching {
         val settingsKey = MainActivityRuntime.currentGame.value?.settingsKey
             ?: NativeApp.getGameSerial().takeIf { it.isNotBlank() }
-        ConfigStore.resolveForGame(settingsKey)
-            .hwFixes.vsyncQueueSize == 0
-    }.getOrDefault(false)
-
-    private fun preferredDisplayRefreshRate(nominalRate: Float): Float {
-        val current = currentDisplay() ?: return 0f
-        val rates = current.supportedModes
-            .asSequence()
-            // Avoid a refresh vote which also asks Android to change resolution.
-            .filter {
-                it.physicalWidth == current.mode.physicalWidth &&
-                    it.physicalHeight == current.mode.physicalHeight
-            }
-            .map { it.refreshRate }
-            .filter { it > 0f }
-            .distinct()
-            .toList()
-        if (rates.isEmpty()) return current.refreshRate
-
-        val integerMultiples = rates.filter { rate ->
-            val multiple = (rate / nominalRate).roundToInt()
-            multiple >= 2 && abs(rate - nominalRate * multiple) <= RATE_MATCH_TOLERANCE_HZ
-        }
-        integerMultiples.maxOrNull()?.let { return it }
-
-        // No clean high-refresh multiple (for example 60 fps on a 90 Hz-only
-        // panel): preserve even pacing by choosing the closest native-rate mode.
-        return rates.minBy { abs(it - nominalRate) }
+        val settings = ConfigStore.resolveForGame(settingsKey)
+        val limit = settings.frameLimit
+        return settings.output.renderer != "software" &&
+            !settings.graphics.lsfgEnabled && !settings.display.syncToHostRefresh &&
+            limit.frameLimitEnable && limit.nominalSpeedPercent == 100 &&
+            RefreshRateVote.canPresentEveryField(guestHz, limit.fpsLimit, limit.frameSkip)
     }
 
     private fun reportActualDisplayRefreshRate() {
@@ -339,19 +352,20 @@ class EmulationSurface(context: Context) :
         return if (w in 64..8192 && h in 64..8192) Pair(w, h) else null
     }
 
-    private fun currentDisplay(): Display? =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) context.display else display
-
     private fun currentDisplayRefreshHz(): Float =
-        runCatching { currentDisplay()?.refreshRate ?: 0f }.getOrDefault(0f)
+        runCatching { display?.refreshRate ?: 0f }.getOrDefault(0f)
 
-    private companion object {
-        const val DEFAULT_GAME_RATE = 59.94f
-        const val MIN_GAME_RATE = 20f
-        const val MAX_GAME_RATE = 125f
-        const val RATE_EPSILON = 0.05f
-        const val RATE_MATCH_TOLERANCE_HZ = 0.6f
-        const val FRAME_RATE_RETRY_MS = 500L
-        const val FRAME_RATE_MONITOR_MS = 5_000L
+    companion object {
+        /** TV mode's surface while the game is drawn on the TV from the handheld; null otherwise. */
+        @Volatile var owner: EmulationSurface? = null
+
+        /** The activity's own game surface. */
+        @Volatile var handheld: EmulationSurface? = null
+
+        /** The surface the emulator was last handed, so only that one reports going away. */
+        @Volatile private var delivered: EmulationSurface? = null
+
+        private const val FRAME_RATE_RETRY_MS = 500L
+        private const val FRAME_RATE_MONITOR_MS = 5_000L
     }
 }

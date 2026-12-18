@@ -197,6 +197,7 @@ enum class SpeedHack
 	// per-game file (an opt-in the governor must obey). Not a game database key:
 	// gamedb-schema.json's speedHacks object is closed (additionalProperties false).
 	DynamicEECycleRate,
+	DynamicPacing,
 	MaxCount,
 };
 
@@ -1472,7 +1473,8 @@ struct Pcsx2Config
 			iopThreadDeferSif : 1,
 			// The interpreted VU1 multiplies and adds on host floats, clamped as the JIT does: faster, not exact. VU0
 			// stays exact, so game logic does too. Off by default.
-			vu1FastMath : 1;
+			vu1FastMath : 1,
+			DynamicPacing : 1;
 		BITFIELD_END
 
 		// The player's choices for the VU1 and IOP threads ("VU1ThreadChoice", "IOPThreadChoice"). Not compared: what
