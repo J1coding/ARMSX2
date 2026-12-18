@@ -182,6 +182,8 @@ final class GameplayOverlayModel {
 
     /// `.perGame` needs the VM-safe settings load. Every other destination opens over the card.
     func openPauseMenuChild(_ destination: QuickMenuDestination, gameMenuAvailable: Bool) {
+        // A panel can change the game (a state load, a cheat) under the capture's open dump: drop the capture first.
+        if pauseCapture == .running { discardPauseCapture() }
         pauseMenuChild = destination
         // No `default`, so a new destination without a presentation fails to compile.
         switch destination {
