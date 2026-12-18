@@ -1487,6 +1487,7 @@ void GSRenderer::VSync(u32 field, bool registers_written, bool idle_frame)
 		if (snapshot_action.open_dump)
 		{
 			m_dump_frames = m_snapshot_dump_frames;
+			m_dump_quiet = m_snapshot_quiet;
 
 			// Always, not under UserHacks_ReadTCOnClose: a dump's local memory has to be what
 			// the game had, and the hardware renderer keeps drawn targets on the GPU -- only EE
@@ -1549,11 +1550,14 @@ void GSRenderer::VSync(u32 field, bool registers_written, bool idle_frame)
 			m_dump->SetBundle(GSDumpBundle::ZipPath(m_snapshot),
 				{GSDriverReport::SidecarPath(m_snapshot), screenshot_path});
 
-			Host::AddKeyedOSDMessage("GSDump",
-				fmt::format(TRANSLATE_FS("GS", "Saving {0} GS dump {1} to '{2}'"),
-					(m_dump_frames == 1) ? TRANSLATE_SV("GS", "single frame") : TRANSLATE_SV("GS", "multi-frame"), compression_str,
-					Path::GetFileName(m_dump->GetFinalPath())),
-				Host::OSD_INFO_DURATION);
+			if (!m_dump_quiet)
+			{
+				Host::AddKeyedOSDMessage("GSDump",
+					fmt::format(TRANSLATE_FS("GS", "Saving {0} GS dump {1} to '{2}'"),
+						(m_dump_frames == 1) ? TRANSLATE_SV("GS", "single frame") : TRANSLATE_SV("GS", "multi-frame"), compression_str,
+						Path::GetFileName(m_dump->GetFinalPath())),
+					Host::OSD_INFO_DURATION);
+			}
 
 			s_dump_vsyncs_to_open.store(s_vsync_count - s_dump_request_vsync, std::memory_order_relaxed);
 			SetDumpPhase(GSDumpPhase::Recording);
@@ -1579,6 +1583,7 @@ void GSRenderer::VSync(u32 field, bool registers_written, bool idle_frame)
 
 		m_snapshot = {};
 		m_snapshot_dump_frames = 0;
+		m_snapshot_quiet = false;
 	}
 
 	// Independent of the request above: a recording takes this frame whether or not a snapshot
@@ -1597,9 +1602,12 @@ void GSRenderer::VSync(u32 field, bool registers_written, bool idle_frame)
 			Console.WriteLn("GSDump: recorded; opened %u vsync(s) and finished %u vsync(s) after the request.",
 				s_dump_vsyncs_to_open.load(std::memory_order_relaxed), s_dump_vsyncs_to_recorded.load(std::memory_order_relaxed));
 
-			Host::AddKeyedOSDMessage("GSDump",
-				fmt::format(TRANSLATE_FS("GS", "Saved GS dump to '{}'."), Path::GetFileName(m_dump->GetFinalPath())),
-				Host::OSD_INFO_DURATION);
+			if (!m_dump_quiet)
+			{
+				Host::AddKeyedOSDMessage("GSDump",
+					fmt::format(TRANSLATE_FS("GS", "Saved GS dump to '{}'."), Path::GetFileName(m_dump->GetFinalPath())),
+					Host::OSD_INFO_DURATION);
+			}
 			// Closes the dump and packs the zip. A failed pack replaces the message above.
 			m_dump.reset();
 			SetDumpPhase(GSDumpPhase::Done);
@@ -1614,7 +1622,7 @@ void GSRenderer::VSync(u32 field, bool registers_written, bool idle_frame)
 		DumpTransferImages();
 }
 
-bool GSRenderer::QueueSnapshot(const std::string& path, const u32 gsdump_frames)
+bool GSRenderer::QueueSnapshot(const std::string& path, const u32 gsdump_frames, bool quiet)
 {
 	if (!m_snapshot.empty())
 		return false;
@@ -1627,6 +1635,7 @@ bool GSRenderer::QueueSnapshot(const std::string& path, const u32 gsdump_frames)
 
 	// this is really gross, but wx we get the snapshot request after shift...
 	m_snapshot_dump_frames = gsdump_frames;
+	m_snapshot_quiet = quiet;
 
 	// A dump request starts a new status. One that lands on a recording already running is refused
 	// at the VSync that serves it and must not reset what that recording reports.
@@ -1711,6 +1720,7 @@ void GSRenderer::StopGSDump()
 {
 	m_snapshot = {};
 	m_snapshot_dump_frames = 0;
+	m_snapshot_quiet = false;
 	m_dump_frames = 0;
 }
 
