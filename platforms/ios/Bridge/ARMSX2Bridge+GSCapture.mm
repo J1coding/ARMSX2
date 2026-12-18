@@ -20,6 +20,9 @@
 
 #include <optional>
 
+// Written fresh on every build, see cmake/WriteGitHash.cmake.
+#include "armsx2_git_hash.h"
+
 static std::optional<bool> s_capture_original_audio_muted;
 
 @implementation ARMSX2Bridge (GSCapture)
@@ -175,6 +178,11 @@ static std::optional<bool> s_capture_original_audio_muted;
 + (uint32_t)memoryCardLastWriteFrame
 {
     return SharedWord::LoadRelaxed(sioLastFrameMcdBusy);
+}
+
++ (nonnull NSString *)appCommit
+{
+    return @ARMSX2_GIT_HASH;
 }
 
 @end

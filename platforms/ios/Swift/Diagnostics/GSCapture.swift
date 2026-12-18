@@ -45,11 +45,10 @@ struct GSCaptureFiles: Equatable, Sendable {
            let report = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
             let renderer = report["renderer"] as? [String: Any]
             let settings = renderer?["settings"] as? [String: Any] ?? [:]
-            let app = report["app"] as? [String: Any]
             func value(_ any: Any?) -> String { any.map { "\($0)" } ?? "?" }
             lines.append("Capture renderer: \(value(renderer?["configured"])), upscale \(value(renderer?["upscale_multiplier"]))")
             lines.append("Capture texture pack: \(value(settings["LoadTextureReplacements"])), shader: \(value(settings["ShaderChainPreset"]).isEmpty ? "none" : value(settings["ShaderChainPreset"]))")
-            lines.append("App commit: \(value(app?["commit"]))")
+            lines.append("App commit: \(ARMSX2Bridge.appCommit())")
         }
         return lines
     }

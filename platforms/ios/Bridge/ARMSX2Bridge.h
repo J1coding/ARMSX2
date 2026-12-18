@@ -488,6 +488,8 @@ extern NSString *_Nonnull const ARMSX2ChdErrorDomain;
 + (BOOL)loadReportStateFromPath:(nonnull NSString *)path NS_SWIFT_NAME(loadReportState(fromPath:));
 /// The frame of the game's last memory card write; it changes whenever the game writes a card.
 + (uint32_t)memoryCardLastWriteFrame;
+// The commit the app was built from (short hash), for summary.md. The core's own hash is empty on iOS.
++ (nonnull NSString *)appCommit;
 @end
 
 @interface ARMSX2Bridge (Diagnostics)
