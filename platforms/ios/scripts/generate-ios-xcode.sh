@@ -7,9 +7,14 @@ BUILD_DIR="${BUILD_DIR:-$ROOT_DIR/build/device}"
 BUNDLE_ID="${BUNDLE_ID:-com.armsx2.ios}"
 TEAM_ID="${TEAM_ID:-}"
 PROFILE="${PROFILE:-}"
-DISPLAY_NAME="${DISPLAY_NAME:-ARMSX2 iOS}"
 VERSION_SUFFIX="${VERSION_SUFFIX:-}"
 APP_STORE="${APP_STORE:-OFF}"
+# The App Store page is named ARMSX2, so the home screen must say the same.
+if [[ "$APP_STORE" == ON ]]; then
+	DISPLAY_NAME="${DISPLAY_NAME:-ARMSX2}"
+else
+	DISPLAY_NAME="${DISPLAY_NAME:-ARMSX2 iOS}"
+fi
 
 if ! command -v cmake >/dev/null 2>&1; then
 	echo "error: cmake is required to generate the iOS Xcode project." >&2

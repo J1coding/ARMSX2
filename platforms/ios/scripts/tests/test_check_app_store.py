@@ -22,6 +22,7 @@ import check_app_store  # noqa: E402
 def _clean_info():
     return {
         "CFBundleExecutable": "ARMSX2iOS",
+        "CFBundleDisplayName": "ARMSX2",
         "CFBundleShortVersionString": "2.6.1",
         "CFBundleIcons": {
             "CFBundlePrimaryIcon": {"CFBundleIconName": "AppIcon"},

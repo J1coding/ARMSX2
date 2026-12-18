@@ -51,6 +51,8 @@ def check_binary(path):
 def check_bundle(app, info):
     yield from ("Info.plist asks for the scheme " + s for s in info.get("LSApplicationQueriesSchemes", [])
                 if s.lower().startswith(("stik", "altstore", "sidestore")))
+    if info.get("CFBundleDisplayName") != "ARMSX2":
+        yield "the home screen name is %r, not the store's ARMSX2" % info.get("CFBundleDisplayName")
     icons = info.get("CFBundleIcons", {})
     if not icons.get("CFBundlePrimaryIcon", {}).get("CFBundleIconName"):
         yield "Info.plist has no CFBundleIconName"
