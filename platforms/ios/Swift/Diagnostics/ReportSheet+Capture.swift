@@ -198,7 +198,9 @@ final class ReportCaptureModel {
         }
         // English on purpose: summary.md is read by the team.
         guard !lines.isEmpty else { return "" }
-        return (["", "## Graphics capture"] + lines).joined(separator: "\n") + "\n"
+        var heading = "## Graphics capture"
+        if capture == nil { heading = "## Save state" }
+        return (["", heading] + lines).joined(separator: "\n") + "\n"
     }
 }
 
