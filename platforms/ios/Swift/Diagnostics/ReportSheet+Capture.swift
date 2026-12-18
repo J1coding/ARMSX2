@@ -28,6 +28,8 @@ final class ReportCaptureModel {
     private(set) var captures = 0
     /// Stop or the sheet's end came before the capture step started: the run skips it.
     @ObservationIgnored private var cancelled = false
+    /// The sheet is gone: a run still saving a state removes the folder when it ends.
+    @ObservationIgnored private var discarded = false
     @ObservationIgnored var beforeRun: () -> Void = {}
     @ObservationIgnored var afterRun: () -> Void = {}
     @ObservationIgnored var buttonsHeld: () -> Bool = { false }
@@ -117,7 +119,9 @@ final class ReportCaptureModel {
     /// The sheet is gone: what it kept in temporary files goes too (the report zip has its own copies).
     func discard() {
         delayTask?.cancel()
+        pendingShare = false
         cancelled = true
+        discarded = true
         controller.interrupt(.stopped)
         clearFiles()
         try? FileManager.default.removeItem(at: stateFolder)
@@ -141,6 +145,7 @@ final class ReportCaptureModel {
             guard let self else { return }
             defer {
                 running = false
+                if discarded { try? FileManager.default.removeItem(at: stateFolder) }
                 afterRun()
             }
             var stateBusy = false
@@ -166,7 +171,7 @@ final class ReportCaptureModel {
                     message = failure.message
                 }
             }
-            if stateBusy {
+            if stateBusy, !cancelled {
                 switch await controller.saveState(into: stateFolder, timing: .afterPause) {
                 case .success(let saved): state = saved
                 case .failure: stateFailed = true

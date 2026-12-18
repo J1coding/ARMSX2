@@ -200,7 +200,11 @@ struct ReportSheet: View {
             capture.afterRun = captureEnded
             if request.capture == nil { capture.kindsChanged(form.kinds) }
         }
-        .onDisappear { capture?.discard() }
+        .onDisappear {
+            // Kept only for a crash; a sheet that went away on its own drops it.
+            ReportDraft.clear()
+            capture?.discard()
+        }
         .presentationDetents([.medium, .large])
         .sheet(item: $sharing) { ActivityShareSheet(activityItems: [$0.url]) }
         .fullScreenCover(item: $keyboardField) { field in
@@ -277,7 +281,6 @@ struct ReportSheet: View {
     }
 
     private func close() {
-        ReportDraft.clear()
         if let onClose { onClose() } else { dismiss() }
     }
 
