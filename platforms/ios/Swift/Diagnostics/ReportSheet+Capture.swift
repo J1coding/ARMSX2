@@ -25,6 +25,7 @@ final class ReportCaptureModel {
     private(set) var running = false
     /// Share Zip was tapped while the capture ran: the share goes on when it ends.
     var pendingShare = false
+    /// Captures tried in this sheet, failed ones too (in hardcore a failed try uses up the one capture).
     private(set) var captures = 0
     /// Stop or the sheet's end came before the capture step started: the run skips it.
     @ObservationIgnored private var cancelled = false
@@ -169,6 +170,8 @@ final class ReportCaptureModel {
                     captures += 1
                 case .failure(let failure):
                     message = failure.message
+                    // Too soon never asked the core, so it isn't a try.
+                    if failure != .tooSoon { captures += 1 }
                 }
             }
             if stateBusy, !cancelled {
