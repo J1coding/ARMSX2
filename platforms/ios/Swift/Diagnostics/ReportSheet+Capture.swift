@@ -38,12 +38,8 @@ final class ReportCaptureModel {
     @ObservationIgnored private let stateFolder = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
         .appendingPathComponent("ARMSX2-report-state-\(UUID().uuidString)", isDirectory: true)
 
-    /// A capture made from the pause menu ran the game before this sheet opened, so a state now is from after it.
-    @ObservationIgnored private let firstStateTiming: GSCaptureState.Timing
-
     init(controller: GSCaptureController, attached: GSCaptureFiles?) {
         self.controller = controller
-        firstStateTiming = attached == nil ? .pausedMoment : .afterCapture
         if let attached {
             setFiles(attached)
             captures = 1
@@ -151,8 +147,8 @@ final class ReportCaptureModel {
             }
             var stateBusy = false
             if showsState(kinds), stateOn, state == nil, !stateFailed {
-                // Once a capture ran the game, a state taken now is no longer the paused moment.
-                let timing = captures == 0 ? firstStateTiming : .afterCapture
+                // Once a capture ran the game (here or from the pause menu), a state now isn't the paused moment.
+                let timing: GSCaptureState.Timing = controller.ranSincePause ? .afterCapture : .pausedMoment
                 switch await controller.saveState(into: stateFolder, timing: timing) {
                 case .success(let saved): state = saved
                 case .failure(.busy): stateBusy = true
@@ -172,8 +168,8 @@ final class ReportCaptureModel {
                     captures += 1
                 case .failure(let failure):
                     message = failure.message
-                    // Too soon never asked the core, so it isn't a try.
-                    if failure != .tooSoon { captures += 1 }
+                    // These never asked the core, so they aren't a try.
+                    if ![.tooSoon, .busy, .noSpace, .noGame].contains(failure) { captures += 1 }
                 }
             }
             if stateBusy, !cancelled {

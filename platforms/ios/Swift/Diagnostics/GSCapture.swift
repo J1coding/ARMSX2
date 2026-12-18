@@ -103,6 +103,9 @@ final class GSCaptureController {
     private(set) var busy = false
     @ObservationIgnored var onRunsGameChange: (() -> Void)?
     @ObservationIgnored private var abandon: GSCaptureFailure?
+    /// A capture ran the game since the pause menu opened, so a state taken now isn't the paused moment.
+    /// Cleared by GameplayOverlayModel when the menu closes.
+    @ObservationIgnored var ranSincePause = false
     @ObservationIgnored private var lastHardcoreCapture: Date?
     @ObservationIgnored private var resignObserver: NSObjectProtocol?
 
@@ -203,6 +206,7 @@ final class GSCaptureController {
                 ARMSX2Bridge.setGSCapturePadNeutral(true)
                 FrameTimeDynamicResolutionController.shared.heldForCapture = true
                 resumedAt = clock.now
+                ranSincePause = true
                 runsGame = true
             },
             pause: {

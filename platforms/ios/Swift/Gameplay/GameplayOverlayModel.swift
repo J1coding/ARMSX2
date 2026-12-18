@@ -19,7 +19,10 @@ final class GameplayOverlayModel {
         // The sheet binding's setter never runs for a teardown, so the request goes with the route.
         didSet {
             if overlayRoute != .pausedPresenting(.reportProblem) { reportRequest = nil }
-            if overlayRoute == .hidden { discardPauseCapture() }
+            if overlayRoute == .hidden {
+                discardPauseCapture()
+                gsCapture.ranSincePause = false
+            }
         }
     }
     // The pause menu child last opened. Its row takes focus when the card returns.
