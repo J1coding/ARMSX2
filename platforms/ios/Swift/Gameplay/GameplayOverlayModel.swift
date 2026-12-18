@@ -17,7 +17,13 @@ enum OverlayRoute: Equatable {
 final class GameplayOverlayModel {
     var overlayRoute: OverlayRoute = .hidden {
         // The sheet binding's setter never runs for a teardown, so the request goes with the route.
-        didSet { if overlayRoute != .pausedPresenting(.reportProblem) { reportRequest = nil } }
+        didSet {
+            if overlayRoute != .pausedPresenting(.reportProblem) { reportRequest = nil }
+            if overlayRoute == .hidden {
+                discardPauseCapture()
+                gsCapture.ranSincePause = false
+            }
+        }
     }
     // The pause menu child last opened. Its row takes focus when the card returns.
     var pauseMenuChild: QuickMenuDestination?
@@ -39,6 +45,17 @@ final class GameplayOverlayModel {
     private var quickMenuResourceReleaseTask: Task<Void, Never>?
     var runtimePadLayoutIdentity: PadLayoutGameIdentity?
     private(set) var runtimeOverlayPauseActive = false
+    /// Runs the game for a graphics capture; the pause rule below lets it.
+    let gsCapture = GSCaptureController()
+    /// The pause menu's own capture, until it is reported, kept or the menu closes.
+    var pauseCapture: PauseCaptureState? {
+        didSet { if pauseCapture != .running { pauseCaptureResumeRefused = false } }
+    }
+    /// Resume was refused while the pause menu's capture ran; the menu says it is finishing.
+    var pauseCaptureResumeRefused = false
+    var pauseCaptureSharing: ShareSheetItem?
+    /// Handed to the next Report a Problem sheet ("Report it").
+    var reportCaptureFiles: GSCaptureFiles?
 
     private let feedback: GameplayFeedback
     private let shortcuts: GameplayShortcutCoordinator
@@ -49,6 +66,7 @@ final class GameplayOverlayModel {
     init(feedback: GameplayFeedback, shortcuts: GameplayShortcutCoordinator) {
         self.feedback = feedback
         self.shortcuts = shortcuts
+        gsCapture.onRunsGameChange = { [weak self] in self?.updateRuntimeOverlayPause() }
     }
 
     func updateRuntimeOverlayPause() {
@@ -63,7 +81,7 @@ final class GameplayOverlayModel {
         }
         let previewRunsGame = perGameEditorIsVisible
             && runtimePerGameLivePreviewPresentation.runsGame
-        let shouldPause = (overlayRoute != .hidden && !previewRunsGame)
+        let shouldPause = (overlayRoute != .hidden && !previewRunsGame && !gsCapture.runsGame)
             || shortcuts.operationActive
         guard runtimeOverlayPauseActive != shouldPause else { return }
 
@@ -136,6 +154,13 @@ final class GameplayOverlayModel {
 
     @MainActor
     func resumeGameplayAfterControllerRelease(controllerInput: MenuControllerInputRouter?) {
+        // The pause menu's capture runs the game itself and pauses it again; resuming would cut it short.
+        guard pauseCapture != .running else {
+            // Said in the menu: the status banner sits behind the controller shortcut bar.
+            pauseCaptureResumeRefused = true
+            UIAccessibility.post(notification: .announcement, argument: settings.localized("Finishing the graphics capture…"))
+            return
+        }
         resumeGameplayTask?.cancel()
         guard controllerInput?.pressedFaceButton == .cross else {
             overlayRoute = .hidden
@@ -157,6 +182,8 @@ final class GameplayOverlayModel {
 
     /// `.perGame` needs the VM-safe settings load. Every other destination opens over the card.
     func openPauseMenuChild(_ destination: QuickMenuDestination, gameMenuAvailable: Bool) {
+        // A panel can change the game (a state load, a cheat) under the capture's open dump: drop the capture first.
+        if pauseCapture == .running { discardPauseCapture() }
         pauseMenuChild = destination
         // No `default`, so a new destination without a presentation fails to compile.
         switch destination {
@@ -191,7 +218,8 @@ final class GameplayOverlayModel {
             reportCapture = Task { @MainActor in
                 let png = await ARMSX2Bridge.capturePausedFrame()
                 guard !Task.isCancelled, overlayRoute == .pausedPresenting(.reportProblem) else { return }
-                reportRequest = ReportSheetRequest(sessionID: id, pausedFramePNG: png)
+                reportRequest = ReportSheetRequest(sessionID: id, pausedFramePNG: png, capture: reportCaptureFiles)
+                reportCaptureFiles = nil
             }
         case .speed, .saveStates, .retroAchievements, .padLayout, .resetROM,
              .clearCache, .changeDisc:

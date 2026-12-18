@@ -465,6 +465,33 @@ extern NSString *_Nonnull const ARMSX2ChdErrorDomain;
 
 @end
 
+@interface ARMSX2Bridge (GSCapture)
+/// Asks the core for a GS dump of `frames` frames, packed to `<base>.gs.zip`, with no on-screen messages.
+/// Blocks until the GS thread has it, so never from the main thread. NO with no game, or a dump already open.
+/// A paused game never opens the dump: run it, and poll gsCaptureStatus.
++ (BOOL)queueGSCaptureToBase:(nonnull NSString *)base frames:(NSInteger)frames NS_SWIFT_NAME(queueGSCapture(toBase:frames:));
+/// {phase, vsyncsToOpen, vsyncsToRecorded}; phase 0 idle, 1 queued, 2 recording, 3 packing, 4 done. Any thread.
++ (nonnull NSArray<NSNumber *> *)gsCaptureStatus;
+/// Ends a capture: an open dump closes at its next frame, or at once when `discard` (its files are thrown away).
++ (void)stopGSCaptureDiscarding:(BOOL)discard NS_SWIFT_NAME(stopGSCapture(discarding:));
+/// While YES the game reads a pad with nothing pressed and the sticks centred, on every port, from the next frame.
++ (void)setGSCapturePadNeutral:(BOOL)neutral NS_SWIFT_NAME(setGSCapturePadNeutral(_:));
+/// Mutes the game while YES and restores the earlier mute after; separate from the live preview's mute.
++ (void)setGSCaptureAudioMuted:(BOOL)muted NS_SWIFT_NAME(setGSCaptureAudioMuted(_:));
+/// Writes the parts of a capture's .gs.zip into `folder`, the driver report scrubbed of paths and the host
+/// name, and returns their file names; nil if the zip cannot be read.
++ (nullable NSArray<NSString *> *)unpackGSCapture:(nonnull NSString *)zipPath into:(nonnull NSString *)folder NS_SWIFT_NAME(unpackGSCapture(_:into:));
+/// Saves the running game's state to `path` for a report: 0 saved, 1 refused for a busy memory card, 2 failed.
+/// Blocks, so never from the main thread.
++ (NSInteger)saveReportStateToPath:(nonnull NSString *)path NS_SWIFT_NAME(saveReportState(toPath:));
+/// Loads a report's state (Capture again). NO in hardcore, for a busy memory card or another game. Blocks.
++ (BOOL)loadReportStateFromPath:(nonnull NSString *)path NS_SWIFT_NAME(loadReportState(fromPath:));
+/// The frame of the game's last memory card write; it changes whenever the game writes a card.
++ (uint32_t)memoryCardLastWriteFrame;
+// The commit the app was built from (short hash), for summary.md. The core's own hash is empty on iOS.
++ (nonnull NSString *)appCommit;
+@end
+
 @interface ARMSX2Bridge (Diagnostics)
 + (nonnull NSString *)defaultSettingsINIText;
 // Stores the three [Logging] verbose keys and applies them to the running core now.

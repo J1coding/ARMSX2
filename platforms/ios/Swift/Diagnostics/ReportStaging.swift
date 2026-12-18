@@ -56,12 +56,17 @@ enum ReportStaging {
         return true
     }
 
+    /// Compressed and image files: random bytes in them can spell a short account name by chance and fail the
+    /// whole report, and no text the redaction could reach is in them.
+    static let binaryExtensions: Set<String> = ["zst", "p2s", "png", "jpg"]
+
     // Names the staged file that still holds a needle, never the needle or the text around it.
     static func tripwireScan(stagingRoot: URL, context: ReportRedaction.Context) -> String? {
         let keys: [URLResourceKey] = [.isRegularFileKey]
         let entries = FileManager.default.enumerator(at: stagingRoot, includingPropertiesForKeys: keys)
         while let file = entries?.nextObject() as? URL {
-            guard (try? file.resourceValues(forKeys: Set(keys)))?.isRegularFile == true,
+            guard !binaryExtensions.contains(file.pathExtension.lowercased()),
+                  (try? file.resourceValues(forKeys: Set(keys)))?.isRegularFile == true,
                   let input = try? FileHandle(forReadingFrom: file) else { continue }
             defer { try? input.close() }
             var overlap = Data()
