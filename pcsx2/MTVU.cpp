@@ -304,10 +304,15 @@ __ri void VU_Thread::WaitOnSize(s32 size, bool before_wrap)
 			KickStart();
 			// Locking might trigger a full flush of the ring buffer. Yield
 			// will be more aggressive, and only flush the minimal size.
-			// Performance will be smoother but it will consume extra CPU cycle
-			// on the EE thread (not an issue on 4 cores).
+			// A slow VU1 can keep the ring full for much of the frame. Past a short
+			// spin, nap instead: a full ring holds far more work than one nap.
 			spin->Yielding();
-			std::this_thread::yield();
+			const u64 now = GetCPUTicks();
+			static const u64 spin_ticks = GetTickFrequency() * SPIN_TIME_NS / 1000000000ull;
+			if (now - ring_begin < spin_ticks)
+				std::this_thread::yield();
+			else
+				Threading::SleepUntil(now + GetTickFrequency() / 4000); // 250 us
 		}
 	}
 
