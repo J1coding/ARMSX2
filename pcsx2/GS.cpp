@@ -207,7 +207,7 @@ void gsWrite64_page_00( u32 mem, u64 value )
 	gsWrite64_generic( mem, value );
 
 	if (swap)
-		MTGS::NoteDisplaySwap();
+		MTGS::NoteDisplaySwap(mem == GS_DISPFB2);
 	if (reqUpdate)
 		UpdateVSyncRate();
 }
@@ -365,6 +365,7 @@ void gsVblankEnd()
 {
 	// The display registers of this field are in place, as a game that swaps in its vblank handler leaves them. One that
 	// swaps after the vblank has until it sends data.
+	MTGS::VblankEnd();
 	if (s_display_written)
 		MTGS::SendVsync();
 }
