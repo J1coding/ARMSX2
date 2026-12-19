@@ -1366,6 +1366,10 @@ namespace vuaot
 			}
 
 			cut = count_ >= maxPairs && !branch && !info().isEOB;
+			// microVU never ends a block here, so a status read past the cut would keep the sticky flags of every
+			// FMAC before it; the flag hack would drop all but the last four.
+			if (cut)
+				sFlagHack_ = false;
 			if (cut || (info().uOp.mBit && !branch && !info().uOp.eBit))
 			{
 				regs_.needExactMatch |= 7;

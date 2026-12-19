@@ -1873,4 +1873,53 @@ TEST(VuCachedInterp, SingleUseBroadcastAndQIElidePrepareFtExact)
 	}
 }
 
+// With the flag hack on, a block cut short by a VU0 slice keeps the sticky flags of every FMAC: the FSAND past the
+// cut reads the sign a SUB set five pairs before it (MGS3: Snake walked through trees and teleported).
+TEST(VuCachedInterp, CutBlockKeepsStickyFlagsUnderFlagHack)
+{
+	ASSERT_TRUE(RecompilerTestEnvironment::IsReady());
+	const u32 nopL = VIADD_L(vi::vi0, vi::vi0, vi::vi0);
+	const std::vector<VuOp> prog = {
+		{VIADDIU_L(vi::vi2, vi::vi0, 40), VNOP_U()},
+		{VFSSET_L(0), VNOP_U()},
+		{nopL, VSUB_U(mask::w, vf::vf0, vf::vf0, vf::vf1)}, // 1 - 2: sticky sign
+		{nopL, VADD_U(mask::x, vf::vf4, vf::vf2, vf::vf3)},
+		{nopL, VADD_U(mask::x, vf::vf5, vf::vf2, vf::vf3)},
+		{nopL, VADD_U(mask::x, vf::vf6, vf::vf2, vf::vf3)},
+		{nopL, VADD_U(mask::x, vf::vf7, vf::vf2, vf::vf3)},
+		{VFSAND_L(vi::vi1, 0x80), VNOP_U()},
+		{VIADD_L(vi::vi3, vi::vi3, vi::vi1), VNOP_U()},
+		{VIADDI_L(vi::vi2, vi::vi2, -1), VNOP_U()},
+		{VIBNE_L(vi::vi2, vi::vi0, -10), VNOP_U()},
+		NopPair(),
+		EBitNopPair(),
+		NopPair(),
+	};
+	const auto seed = [] {
+		VU0.VF[1].f = {1.0f, 1.0f, 1.0f, 2.0f};
+		VU0.VF[2].f = {1.0f, 1.0f, 1.0f, 1.0f};
+		VU0.VF[3].f = {0.5f, 0.5f, 0.5f, 0.5f};
+	};
+	const bool savedFlagHack = EmuConfig.Speedhacks.vuFlagHack;
+	for (u32 slice = 3; slice <= 12; ++slice)
+	{
+		SCOPED_TRACE(::testing::Message() << "slice " << slice);
+		EmuConfig.Speedhacks.vuFlagHack = false;
+		const std::vector<SliceSnap> want = RunVu0Slices(prog, seed, slice, false);
+		EmuConfig.Speedhacks.vuFlagHack = true;
+		const std::vector<SliceSnap> got = RunVu0Slices(prog, seed, slice, true);
+		EmuConfig.Speedhacks.vuFlagHack = savedFlagHack;
+		ASSERT_EQ(got.size(), want.size());
+		ASSERT_FALSE(want.empty());
+		EXPECT_EQ(want.back().r.VI[3].US[0] % 0x80u, 0u);
+		EXPECT_GT(want.back().r.VI[3].US[0], 0u) << "the stepper sees the sign";
+		for (size_t n = 0; n < got.size(); ++n)
+		{
+			EXPECT_EQ(got[n].r.VI[1].US[0], want[n].r.VI[1].US[0]) << "vi1 after slice " << n;
+			EXPECT_EQ(got[n].r.VI[3].US[0], want[n].r.VI[3].US[0]) << "vi3 after slice " << n;
+		}
+		ASSERT_FALSE(HasFailure());
+	}
+}
+
 } // namespace recompiler_tests
