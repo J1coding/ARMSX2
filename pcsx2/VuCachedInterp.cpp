@@ -1210,7 +1210,8 @@ static VU_RET_TYPE Op_Xitop(VU_ARGS)
 {
 	if (op->flags & kFlagBackupVI)
 		ctx->viBackup = vu->VI[op->ft].US[0];
-	vu->VI[op->ft].US[0] = static_cast<u16>((vu == &VU1 && THREAD_VU1) ? vu1Thread.vifRegs.itop : vu->GetVifRegs().itop);
+	const u16 itop = static_cast<u16>((vu == &VU1 && THREAD_VU1) ? vu1Thread.vifRegs.itop : vu->GetVifRegs().itop);
+	vu->VI[op->ft].US[0] = itop & ((vu == &VU1) ? 0x3ffu : 0xffu);
 	VU_NEXT();
 }
 
