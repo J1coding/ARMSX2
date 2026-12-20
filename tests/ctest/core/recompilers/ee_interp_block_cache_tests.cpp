@@ -465,6 +465,42 @@ TEST(EeInterpBlockCache, MidBlockExceptionAndSyscallEretCycleExact)
 	EXPECT_EQ(res.cached_cold.regs.GPR.n.t8.UL[0], 107u);
 }
 
+TEST(EeInterpBlockCache, TapeSubOfTheSignedMinimumTrapsAsTheInterpreter)
+{
+	const ScopedInterpCacheEnv env;
+
+	// Overflow vector: advance EPC by 4, count the trap and ERET.
+	const std::vector<u32> common_handler = {
+		MFC0(reg::k0, kCp0Epc),
+		ADDIU(reg::k0, reg::k0, 4),
+		MTC0(reg::k0, kCp0Epc),
+		ADDIU(reg::s1, reg::s1, 1),
+		ERET,
+	};
+	const ScopedVectorHandler common_guard(kCommonVector, common_handler);
+
+	const std::vector<u32> prog = {
+		LUI(reg::t5, 0x8000),           // 0: t5 = 0x80000000
+		ADDIU(reg::t4, reg::zero, 0),   // 1
+		ADDIU(reg::t3, reg::zero, -1),  // 2
+		ADDIU(reg::t6, reg::zero, 42),  // 3
+		SUB(reg::t6, reg::t4, reg::t5), // 4: 0 - 0x80000000 overflows -> trap, t6 kept
+		SUB(reg::t7, reg::t5, reg::t5), // 5: 0
+		SUB(reg::t8, reg::t3, reg::t5), // 6: -1 - 0x80000000 = 0x7FFFFFFF
+		SUB(reg::t9, reg::t5, reg::t4), // 7: 0x80000000
+		JR(reg::ra),                    // 8
+		NOP,                            // 9
+	};
+
+	const RunResult res = RunAndCompare(kProgPc, prog);
+	EXPECT_EQ(res.oracle.regs.GPR.n.s1.UL[0], 1u) << "interpreter traps once";
+	EXPECT_EQ(res.cached_cold.regs.GPR.n.s1.UL[0], 1u) << "tape traps once";
+	EXPECT_EQ(res.cached_cold.regs.GPR.n.t6.UD[0], 42u);
+	EXPECT_EQ(res.cached_cold.regs.GPR.n.t7.UD[0], 0u);
+	EXPECT_EQ(res.cached_cold.regs.GPR.n.t8.UD[0], 0x7FFFFFFFu);
+	EXPECT_EQ(res.cached_cold.regs.GPR.n.t9.UD[0], 0xFFFFFFFF80000000ull);
+}
+
 TEST(EeInterpBlockCache, ConfigDieToggleAndCop0BoundaryCycleExact)
 {
 	const ScopedInterpCacheEnv env;

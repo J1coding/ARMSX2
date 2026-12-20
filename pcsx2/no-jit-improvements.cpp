@@ -1853,13 +1853,14 @@ namespace NoJITImprovements
 			EE_NEXT();
 		}
 
-		// ADD, SUB and ADDI. The interpreter adds SUB's negated rt; a sum that overflows is left to it.
+		// ADD, SUB and ADDI. A result that overflows is left to the interpreter, which traps.
 		template <bool Imm, bool Sub>
 		static EE_RET_TYPE Op_AddTrap(EE_ARGS)
 		{
-			const u32 rt = Imm ? op->imm : gpr[op->rt].UL[0];
+			const s32 rs = gpr[op->rs].SL[0];
+			const s32 rt = static_cast<s32>(Imm ? op->imm : gpr[op->rt].UL[0]);
 			s32 sum;
-			if (__builtin_add_overflow(gpr[op->rs].SL[0], static_cast<s32>(Sub ? 0u - rt : rt), &sum)) [[unlikely]]
+			if (Sub ? __builtin_sub_overflow(rs, rt, &sum) : __builtin_add_overflow(rs, rt, &sum)) [[unlikely]]
 				EE_TAIL(Op_Generic);
 			gpr[op->rd].SD[0] = sum;
 			EE_NEXT();
