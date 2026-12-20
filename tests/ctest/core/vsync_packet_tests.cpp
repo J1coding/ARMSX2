@@ -107,7 +107,6 @@ TEST_F(VsyncPacket, IsAheadOfTheDataItWaitedFor)
 	MTGS::PostVsyncStart(true);
 	Write(GS_DISPFB1, 0x80);
 	SendData();
-	gsVblankEnd();
 	u32 seen = 0;
 	MTGS::RunOnGSThread([&seen]() { seen = g_gs_renderer->m_regs->DISP[0].DISPFB.FBP; });
 	Write(GS_DISPFB1, 0x10);
@@ -373,113 +372,6 @@ TEST_F(VsyncPacket, GoesAtTheVblankEndAfterARegisterWrite)
 	Settle();
 	EXPECT_EQ(MTGS::GetCurrentVsyncQueueSize(), 0);
 	EXPECT_EQ(ShownBuffers().first, 0x80u);
-}
-
-// God of War II's vblank handler points both circuits at its draw buffer, a VU1 program goes out, and the handler puts
-// the shown buffer back. Nothing is scanned out before the vblank ends, so the packet has what the handler leaves.
-TEST_F(VsyncPacket, HasWhatTheVblankHandlerLeaves)
-{
-	gsPostVsyncStart();
-	Write(GS_DISPFB1, 0x80);
-	Write(GS_DISPFB2, 0x80);
-	SendData();
-	Settle();
-	EXPECT_EQ(MTGS::GetCurrentVsyncQueueSize(), 1);
-
-	Write(GS_DISPFB2, 0x10);
-	gsVblankEnd();
-	MTGS::WaitGS(false);
-	EXPECT_EQ(ShownBuffers(), std::make_pair(0x80u, 0x10u));
-}
-
-// The GS thread reads nothing past a packet the vblank can still change. A ring that fills up first sends it as it is.
-TEST_F(VsyncPacket, AFullRingSendsThePacketTheVblankHolds)
-{
-	gsPostVsyncStart();
-	Write(GS_DISPFB1, 0x80);
-	for (u32 i = 0; i < MTGS::RingBufferSize; ++i)
-		SendData();
-	Write(GS_DISPFB1, 0x10);
-	gsVblankEnd();
-	MTGS::WaitGS(false);
-	EXPECT_EQ(ShownBuffers().first, 0x80u);
-}
-
-// The same, and then a swap on the other circuit: that one is late, what was put back stays.
-TEST_F(VsyncPacket, KeepsWhatWasPutBackWhenALaterSwapFollows)
-{
-	gsPostVsyncStart();
-	Write(GS_DISPFB2, 0x80);
-	SendData();
-	Write(GS_DISPFB2, 0x10);
-	Write(GS_DISPFB1, 0x40);
-	gsVblankEnd();
-	MTGS::WaitGS(false);
-	EXPECT_EQ(ShownBuffers(), std::make_pair(0x10u, 0x10u));
-}
-
-// Data, then a swap to the buffer it goes into: the picture is done at the next field, not at this one's packet.
-TEST_F(VsyncPacket, ASwapInTheVblankAfterDataIsInTheNextOne)
-{
-	gsPostVsyncStart();
-	Write(GS_DISPFB2, 0x80);
-	SendData();
-	Write(GS_DISPFB2, 0x40);
-	gsVblankEnd();
-	MTGS::WaitGS(false);
-	EXPECT_EQ(ShownBuffers().second, 0x80u);
-}
-
-// A wait for the GS thread in the vblank lets it read past the packet that is open, and so does the vblank end, without a
-// wait: the call has used up the wake-up of the data before it.
-TEST_F(VsyncPacket, TheWorkerReadsPastAnOpenPacket)
-{
-	u32 buffer = 0x10;
-	for (const bool wait : {false, true})
-	{
-		SCOPED_TRACE(wait);
-		gsPostVsyncStart();
-		Write(GS_DISPFB2, buffer ^= 0x90);
-		SendData();
-		std::atomic<bool> read{false};
-		MTGS::RunOnGSThread([&read]() { read = true; });
-		Settle();
-		EXPECT_FALSE(read);
-		if (wait)
-			MTGS::WaitForRingEmpty();
-		else
-			gsVblankEnd();
-		Settle();
-		EXPECT_TRUE(read);
-		gsVblankEnd();
-		MTGS::WaitGS(false);
-	}
-}
-
-// The packet waits for room before the vblank holds it: what the GS thread has still to read stays as it is.
-TEST_F(VsyncPacket, APacketThatWaitsForRoomLeavesTheRingAlone)
-{
-	MTGS::WaitGS(false);
-	std::atomic<bool> ready{false};
-	MTGS::RunOnGSThread([&]() {
-		while (!ready.load(std::memory_order_acquire))
-			std::this_thread::yield();
-	});
-	for (u32 i = 0; i < MTGS::RingBufferSize - 12; ++i)
-		SendData();
-	std::thread release([&]() {
-		Settle();
-		ready.store(true, std::memory_order_release);
-	});
-	gsPostVsyncStart();
-	Write(GS_DISPFB1, 0x80);
-	Write(GS_DISPFB2, 0x80);
-	SendData();
-	Write(GS_DISPFB2, 0x10);
-	gsVblankEnd();
-	MTGS::WaitGS(false);
-	release.join();
-	EXPECT_EQ(ShownBuffers(), std::make_pair(0x80u, 0x10u));
 }
 
 // A swap that missed its field's packet does not send the next one early: that would miss the next swap too.

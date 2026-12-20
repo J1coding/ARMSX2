@@ -65,9 +65,6 @@ namespace MTGS
 	static void SendDataPacket(u32 flags = 0);
 
 	static void PushVsync(bool may_wait);
-	static void SendVsyncBeforeData();
-	static void CloseVsync();
-	static void Publish(uint pos);
 	static void SendSimplePacket(Command type, int data0, int data1, int data2);
 	static void SendSimpleGSPacket(Command type, u32 offset, u32 size, GIF_PATH path);
 	static void SendPointerPacket(Command type, u32 data0, void* data1);
@@ -82,8 +79,6 @@ namespace MTGS
 	// Threading info: m_ReadPos is updated by the MTGS thread. m_WritePos is updated by the EE thread
 	alignas(__cachelinesize) static std::atomic<unsigned int> s_ReadPos; // cur pos gs is reading from
 	alignas(__cachelinesize) static std::atomic<unsigned int> s_WritePos; // cur pos ee thread is writing to
-	// The GS thread reads up to here: s_WritePos, but not past a vsync packet the vblank can still change.
-	alignas(__cachelinesize) static std::atomic<unsigned int> s_SentPos;
 
 	// These vars maintain instance data for sending Data Packets.
 	// Only one data packet can be constructed and uploaded at a time.
@@ -101,9 +96,6 @@ namespace MTGS
 	static bool s_swapped; // the game swapped buffers in this field
 	static bool s_late_swap; // and its packet had gone
 	static bool s_last_swap_late; // the same of the field before
-	static bool s_in_vblank; // from PostVsyncStart(true) to VblankEnd(): nothing is scanned out yet
-	static int s_open_vsync = -1; // ring position of the packet that data sent in the vblank, while it can still change
-	static u32 s_vblank_buffers[2]; // DISPFB1 and DISPFB2 as the vblank started
 	static std::atomic<bool> s_VsyncSignalListener;
 	static bool s_vsync_unfinished; // GS thread: FinishVsync() is still to come
 
@@ -235,9 +227,6 @@ void MTGS::ResetGS(bool hardware_reset)
 	if (hardware_reset)
 	{
 		s_ReadPos = s_WritePos.load();
-		s_SentPos = s_WritePos.load();
-		s_in_vblank = false;
-		s_open_vsync = -1;
 		s_QueuedFrameCount = 0;
 		s_VsyncSignalListener = 0;
 		s_vsync_waits = s_vsync_may_wait = false;
@@ -262,21 +251,6 @@ int MTGS::GetCurrentVsyncQueueSize()
 {
 	return s_QueuedFrameCount.load(std::memory_order_acquire);
 }
-
-union PacketTagType
-{
-	struct
-	{
-		u32 command;
-		u32 data[3];
-	};
-	struct
-	{
-		u32 _command;
-		u32 _data[1];
-		uptr pointer;
-	};
-};
 
 struct RingCmdPacket_Vsync
 {
@@ -333,71 +307,14 @@ void MTGS::SendVsync()
 		s_vsync_waits = false;
 		PushVsync(true);
 	}
-	CloseVsync();
 }
 
-void MTGS::SendVsyncBeforeData()
-{
-	if (!s_vsync_waits) [[likely]]
-		return;
-
-	s_vsync_waits = false;
-	// God of War II's vblank handler points DISPFB2 at its draw buffer, sends data and puts the shown buffer back. Nothing
-	// is scanned out before the vblank ends, so after a swap the packet stays open for that: see NoteDisplaySwap().
-	// Known limit: a VU1 thread that fills GIF path 1 (8 MB) in one vblank would hang the EE's waits for it.
-	if (s_in_vblank && s_swapped)
-	{
-		GenericStall(sizeof(RingCmdPacket_Vsync) / 16 + 1); // a stall in PushVsync() would close the packet unwritten
-		s_open_vsync = s_WritePos.load(std::memory_order_relaxed);
-	}
-	PushVsync(true);
-}
-
-void MTGS::CloseVsync()
-{
-	if (s_open_vsync < 0) [[likely]]
-		return;
-
-	s_open_vsync = -1;
-	s_SentPos.store(s_WritePos.load(std::memory_order_relaxed), std::memory_order_release);
-	// Whatever s_CopyDataTally says: the worker may have woken for this data, seen none and gone back to sleep.
-	SetEvent();
-}
-
-void MTGS::VblankEnd()
-{
-	s_in_vblank = false;
-	CloseVsync();
-}
-
-void MTGS::Publish(uint pos)
-{
-	s_WritePos.store(pos, std::memory_order_relaxed);
-	if (s_open_vsync < 0)
-		s_SentPos.store(pos, std::memory_order_release);
-}
-
-static u32 DisplayBuffer(u32 circuit)
-{
-	const u32 mem = circuit ? GS_DISPFB2 : GS_DISPFB1; // PS2GS_BASE() does not bracket its argument
-	return ((GSRegDISPFB*)PS2GS_BASE(mem))->FBP;
-}
-
-void MTGS::NoteDisplaySwap(u32 circuit)
+void MTGS::NoteDisplaySwap()
 {
 	if (!s_vsync_may_wait)
 		return;
 
 	s_swapped = true;
-	if (s_open_vsync >= 0 && DisplayBuffer(circuit) == s_vblank_buffers[circuit])
-	{
-		// Put back: the open packet takes the registers as they are now.
-		uint datapos = (s_open_vsync + 1) & RingBufferMask;
-		MemCopy_WrappedDest((u128*)PS2MEM_GS, RingBuffer.m_Ring, datapos, RingBufferSize, 0xf);
-		if (gsTakeRegistersWritten())
-			((PacketTagType&)RingBuffer[s_open_vsync]).data[1] |= VSYNC_REGISTERS_WRITTEN;
-		return;
-	}
 	if (!s_vsync_waits && !std::exchange(s_late_swap, true) && IsOpen())
 		SendSimplePacket(Command::LateSwap, 0, 0, 0);
 }
@@ -409,9 +326,7 @@ void MTGS::PostVsyncStart(bool wait_for_data)
 
 	s_last_swap_late = s_late_swap;
 	s_swapped = s_late_swap = false;
-	s_vsync_waits = s_vsync_may_wait = s_in_vblank = wait_for_data;
-	s_vblank_buffers[0] = DisplayBuffer(0);
-	s_vblank_buffers[1] = DisplayBuffer(1);
+	s_vsync_waits = s_vsync_may_wait = wait_for_data;
 
 	// Count the field once, before an immediate packet can reach the worker.
 	const int queued = s_QueuedFrameCount.fetch_add(1);
@@ -544,6 +459,21 @@ void MTGS::InitAndReadFIFO(u8* mem, u32 qwc)
 	EECycleRateSampler::EndGSWait(wait_begin);
 }
 
+union PacketTagType
+{
+	struct
+	{
+		u32 command;
+		u32 data[3];
+	};
+	struct
+	{
+		u32 _command;
+		u32 _data[1];
+		uptr pointer;
+	};
+};
+
 void MTGS::MainLoop()
 {
 	// Threading info: run in MTGS thread
@@ -595,7 +525,7 @@ void MTGS::MainLoop()
 
 		// note: m_ReadPos is intentionally not volatile, because it should only
 		// ever be modified by this thread.
-		while (s_ReadPos.load(std::memory_order_relaxed) != s_SentPos.load(std::memory_order_acquire))
+		while (s_ReadPos.load(std::memory_order_relaxed) != s_WritePos.load(std::memory_order_acquire))
 		{
 			const unsigned int local_ReadPos = s_ReadPos.load(std::memory_order_relaxed);
 
@@ -853,9 +783,9 @@ void MTGS::MainLoop()
 
 #ifdef PCSX2_DEVBUILD
 						default:
-							Console.Error("GSThreadProc, bad packet (%x) at m_ReadPos: %x, m_WritePos: %x", tag.command, local_ReadPos, s_SentPos.load());
+							Console.Error("GSThreadProc, bad packet (%x) at m_ReadPos: %x, m_WritePos: %x", tag.command, local_ReadPos, s_WritePos.load());
 							pxFail("Bad packet encountered in the MTGS Ringbuffer.");
-							s_ReadPos.store(s_SentPos.load(std::memory_order_acquire), std::memory_order_release);
+							s_ReadPos.store(s_WritePos.load(std::memory_order_acquire), std::memory_order_release);
 							continue;
 #else
 							// Optimized performance in non-Dev builds.
@@ -869,7 +799,7 @@ void MTGS::MainLoop()
 
 			if (IsDevBuild && EmuConfig.GS.SynchronousMTGS) [[unlikely]]
 			{
-				pxAssert(s_SentPos == newringpos);
+				pxAssert(s_WritePos == newringpos);
 			}
 
 			s_ReadPos.store(newringpos, std::memory_order_release);
@@ -911,13 +841,12 @@ void MTGS::MainLoop()
 	}
 
 	// Unblock any threads in WaitGS in case MTGS gets cancelled while still processing work
-	s_ReadPos.store(s_SentPos.load(std::memory_order_acquire), std::memory_order_relaxed);
+	s_ReadPos.store(s_WritePos.load(std::memory_order_acquire), std::memory_order_relaxed);
 	s_sem_event.Kill();
 }
 
 void MTGS::WaitForRingEmpty()
 {
-	CloseVsync();
 	SetEvent();
 
 	// Sleeps until the ring drains, so it is timed.
@@ -992,7 +921,7 @@ void MTGS::SendDataPacket(u32 flags)
 	tag.data[0] = actualSize;
 	tag.data[1] = flags;
 
-	Publish(s_packet_writepos);
+	s_WritePos.store(s_packet_writepos, std::memory_order_release);
 
 	if (IsDevBuild && EmuConfig.GS.SynchronousMTGS) [[unlikely]]
 	{
@@ -1036,9 +965,6 @@ void MTGS::GenericStall(uint size)
 
 	if (freeroom <= size)
 	{
-		// The GS thread makes room only from what it can read.
-		CloseVsync();
-
 		// Both branches below block the EE thread (one sleeps, one spins) and are timed; the fast
 		// return above is not.
 		const u64 wait_begin = EECycleRateSampler::BeginWait();
@@ -1144,7 +1070,7 @@ void MTGS::PrepDataPacket(GIF_PATH pathidx, u32 size)
 {
 	//m_PacketLocker.Acquire();
 
-	SendVsyncBeforeData();
+	SendVsync();
 	PrepDataPacket(static_cast<Command>(pathidx), size);
 }
 
@@ -1152,7 +1078,7 @@ __fi void MTGS::_FinishSimplePacket()
 {
 	uint future_writepos = (s_WritePos.load(std::memory_order_relaxed) + 1) & RingBufferMask;
 	pxAssert(future_writepos != s_ReadPos.load(std::memory_order_acquire));
-	Publish(future_writepos);
+	s_WritePos.store(future_writepos, std::memory_order_release);
 
 	if (IsDevBuild && EmuConfig.GS.SynchronousMTGS) [[unlikely]]
 		WaitGS();
@@ -1166,9 +1092,7 @@ void MTGS::SendSimplePacket(Command type, int data0, int data1, int data2)
 
 	// A mark can refer to data from the previous field. It must not
 	// snapshot the display before the game writes its swap registers.
-	if (type == Command::GSPacket || type == Command::MTVUGSPacket)
-		SendVsyncBeforeData();
-	else if (type != Command::PaceMark)
+	if (type != Command::PaceMark)
 		SendVsync();
 	GenericStall(1);
 	PacketTagType& tag = (PacketTagType&)RingBuffer[s_WritePos.load(std::memory_order_relaxed)];

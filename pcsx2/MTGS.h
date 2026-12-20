@@ -85,16 +85,13 @@ namespace MTGS
 	void PostVsyncStart(bool wait_for_data);
 	/// Puts the packet that waits into the ring, if one does.
 	void SendVsync();
-	/// The vblank is over. If data sent this field's packet after a swap, the GS thread stopped ahead of it, as the game
-	/// could still undo the swap. It reads on now.
-	void VblankEnd();
 	/// GS thread: the last vsync packet no longer counts as queued. A field that waits for its copy ends here when it is
 	/// shown or the game draws something else first, so that the EE gets no further ahead than when every field was shown
 	/// at its packet.
 	void FinishVsync();
 	/// The game put another buffer on show. If this field's packet went without it, the GS thread is told: what follows
-	/// is drawn into the buffer that packet has on show. A packet still open takes back a swap that is undone.
-	void NoteDisplaySwap(u32 circuit);
+	/// is drawn into the buffer that packet has on show.
+	void NoteDisplaySwap();
 	void InitAndReadFIFO(u8* mem, u32 qwc);
 
 	void RunOnGSThread(AsyncCallType func);
