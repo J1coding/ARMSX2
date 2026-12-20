@@ -990,6 +990,7 @@ bool Pcsx2Config::GSOptions::OptionsAreEqual(const GSOptions& right) const
 		OpEqu(LsfgDllPath) &&
 		OpEqu(LsfgPerformance) &&
 		OpEqu(LsfgFp16) &&
+		OpEqu(LsfgModel) &&
 		OpEqu(LsfgFlowScale) &&
 		OpEqu(LsfgTargetRate) &&
 
@@ -1277,6 +1278,7 @@ void Pcsx2Config::GSOptions::LoadSave(SettingsWrapper& wrap)
 	SettingsWrapEntryEx(LsfgDllPath, "LsfgDllPath");
 	SettingsWrapEntryEx(LsfgPerformance, "LsfgPerformance");
 	SettingsWrapEntryEx(LsfgFp16, "LsfgFp16");
+	SettingsWrapBitfieldEx(LsfgModel, "LsfgModel");
 	SettingsWrapBitfieldEx(LsfgFlowScale, "LsfgFlowScale");
 	SettingsWrapBitfieldEx(LsfgTargetRate, "LsfgTargetRate");
 

@@ -408,6 +408,7 @@ namespace PanelSync
 		AChoreographer* owner = nullptr;
 		std::uintptr_t generation = 0;
 		s64 mode = 0, stamp = 0;
+		PanelRate rate;
 		PanelClock clock;
 		WorkClock work;
 	};
@@ -443,7 +444,7 @@ namespace PanelSync
 		beat.stamp = 0;
 	}
 
-	static void Stop()
+	static void Suspend()
 	{
 		request.Invalidate();
 		if (beat.owner)
@@ -455,6 +456,12 @@ namespace PanelSync
 			beat.work.reset();
 			beat.mode = beat.stamp = 0;
 		}
+	}
+
+	static void Stop()
+	{
+		beat.rate = {};
+		Suspend();
 	}
 
 	static bool Eligible()
@@ -471,13 +478,21 @@ namespace PanelSync
 	static void Retrain()
 	{
 		request.Recheck();
+		beat.rate.retrain();
 		beat.clock = {};
 		beat.work.reset();
 		beat.stamp = 0;
 	}
 
-	static s64 Adjust()
+	static s64 Adjust(s64 field_start)
 	{
+		if (!beat.rate.track(field_start, s_limiter_ticks_per_frame))
+		{
+			if (beat.owner)
+				Suspend();
+			return 0;
+		}
+
 		const auto& api = Api();
 		if (!beat.owner)
 		{
@@ -1107,6 +1122,9 @@ void VMManager::LoadCoreSettings(SettingsInterface& si)
 	SettingsLoadWrapper slw(si);
 	EmuConfig.LoadSave(slw);
 #if defined(__ANDROID__)
+	// Both full settings loads and ELF changes resolve the two INI layers here.
+	FileMcd_ValidateSlots(EmuConfig, EmuFolders::MemoryCards, s_disc_serial);
+
 	// Android chooses presentation automatically. Ignore old VSync choices in
 	// both the base and game layers, including legacy CRC-only game files.
 	EmuConfig.GS.VsyncEnable = false;
@@ -1659,11 +1677,22 @@ bool VMManager::UpdateGameSettingsLayer()
 		{
 			Console.WriteLn("Loading game settings from '%s'...", filename.c_str());
 			new_interface = std::make_unique<INISettingsInterface>(std::move(filename));
-			if (!new_interface->Load())
+#ifdef __ANDROID__
+			const bool editable = new_interface->LoadForEdit();
+#else
+			const bool editable = false;
+#endif
+			if (!editable && !new_interface->Load())
 			{
 				Console.Error("Failed to parse game settings ini '%s'", new_interface->GetFileName().c_str());
 				new_interface.reset();
 			}
+#ifdef __ANDROID__
+			else if (!editable)
+			{
+				Console.WarningFmt("Skipping migration of unreadable settings {}", new_interface->GetFileName());
+			}
+#endif
 			else if (Internal::MigrateGameSettings(*new_interface) && !new_interface->Save())
 			{
 				Console.Error("Failed to save game settings ini '%s'", new_interface->GetFileName().c_str());
@@ -2867,10 +2896,10 @@ void VMManager::Shutdown(bool save_resume_state)
 	FWclose();
 	FileMcd_EmuClose();
 
-	// If the fullscreen UI is running, do a hardware reset on the GS
-	// so that the texture cache and targets are all cleared.
+	// The fullscreen UI keeps the GS open, so close the selector before the reset.
 	if (s_gs_open_on_initialize)
 	{
+		MTGS::RunOnGSThread(&SaveStateSelectorUI::DestroyTextures);
 		MTGS::WaitGS(false);
 		MTGS::ResetGS(true);
 		MTGS::GameChanged();
@@ -3591,7 +3620,7 @@ void VMManager::Internal::Throttle(bool vsync_start)
 	ScopedGuard begin_next_frame_work([]() { PerformanceMetrics::OnFrameWorkBegin(); });
 
 #ifdef __ANDROID__
-	const s64 panel_shift = (vsync_start && panel_eligible) ? PanelSync::Adjust() : 0;
+	const s64 panel_shift = (vsync_start && panel_eligible) ? PanelSync::Adjust(iEnd) : 0;
 #endif
 	const u64 uExpectedEnd =
 		s_limiter_frame_start +
@@ -3848,6 +3877,10 @@ bool VMManager::IsSaveStateFileName(const std::string_view path)
 
 bool VMManager::IsDiscFileName(const std::string_view path)
 {
+#ifndef __ANDROID__
+	if (StringUtil::EndsWithNoCase(path, ".cue"))
+		return true;
+#endif
 	static const char* extensions[] = {".iso", ".bin", ".img", ".mdf", ".gz", ".cso", ".zso", ".chd"};
 
 	for (const char* test_extension : extensions)

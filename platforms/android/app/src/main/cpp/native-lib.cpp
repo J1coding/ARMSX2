@@ -2712,14 +2712,19 @@ Java_kr_co_iefriends_pcsx2_NativeApp_setEnabledPatches(
         // Load-then-modify: this file ALSO carries the EmuCore per-game overrides written
         // by gameIniCommitWrite, so it must never be regenerated from scratch here.
         INISettingsInterface gsi_file(game_ini);
-        gsi_file.Load();
+        if (!gsi_file.LoadForEdit()) {
+            Console.ErrorFmt("@@ANDROID_PNACH@@ refusing to rewrite {}", game_ini);
+            return;
+        }
         for (const auto& n : all)
             gsi_file.RemoveFromStringList(section, "Enable", n.c_str());
         for (const auto& n : enabled)
             gsi_file.AddToStringList(section, "Enable", n.c_str());
         Error error;
-        if (!gsi_file.Save(&error))
+        if (!gsi_file.Save(&error)) {
             Console.ErrorFmt("@@ANDROID_PNACH@@ game ini save failed: {}", error.GetDescription());
+            return;
+        }
 
         // Mirror into the live in-memory game layer so the next ReloadEnabledLists sees the
         // change without re-reading the file. Null when the game booted without an INI —
@@ -4545,6 +4550,26 @@ Java_kr_co_iefriends_pcsx2_NativeApp_lsfgDllChanged(JNIEnv *env, jclass clazz) {
 }
 
 extern "C"
+JNIEXPORT jboolean JNICALL
+Java_kr_co_iefriends_pcsx2_NativeApp_lsfgDllHasLsfg4(JNIEnv *env, jclass clazz, jstring dll_path) {
+    const char *path = dll_path ? env->GetStringUTFChars(dll_path, nullptr) : nullptr;
+    const bool has = path && GSLsfg::DllHasLsfg4(std::string(path));
+    if (path)
+        env->ReleaseStringUTFChars(dll_path, path);
+    return has ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C"
+JNIEXPORT jint JNICALL
+Java_kr_co_iefriends_pcsx2_NativeApp_lsfgInspectDll(JNIEnv *env, jclass clazz, jstring dll_path) {
+    const char *path = dll_path ? env->GetStringUTFChars(dll_path, nullptr) : nullptr;
+    const u32 result = path ? GSLsfg::InspectDll(std::string(path)) : 0u;
+    if (path)
+        env->ReleaseStringUTFChars(dll_path, path);
+    return static_cast<jint>(result);
+}
+
+extern "C"
 JNIEXPORT void JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_lsfgRetry(JNIEnv *env, jclass clazz) {
     GSLsfg::ForgetDeviceLost();
@@ -6246,7 +6271,10 @@ static constexpr const char* OWNED_GAME_INI_SECTIONS[] = {
 // sections we regenerate.
 static std::unique_ptr<INISettingsInterface> OpenGameIniForExport(const std::string& path) {
     auto ini = std::make_unique<INISettingsInterface>(path);
-    ini->Load(); // failure just means there was no file yet, i.e. nothing to preserve
+    if (!ini->LoadForEdit()) {
+        Console.ErrorFmt("@@ANDROID_GAMEINI@@ refusing to rewrite {}", path);
+        return nullptr;
+    }
     // Per-host DNS entries live in INDEXED sections (DEV9/Eth/Hosts/Host0, Host1, ...) that can't
     // be listed statically. Read the count BEFORE clearing, since Count lives in the parent
     // section we are about to blank, then clear generously so shrinking the host list can't
@@ -6348,6 +6376,7 @@ static void AndroidWriteStagedGameIni(const std::string& serial, const std::stri
     }
 
     std::unique_ptr<INISettingsInterface> ini = OpenGameIniForExport(path);
+    if (!ini) return;
     for (const auto& [section, key, value] : staged->entries)
         ini->SetStringValue(section.c_str(), key.c_str(), value.c_str());
     CommitGameIniExport(*ini, staged->claims, "boot");
@@ -6366,7 +6395,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_gameIniBeginWrite(JNIEnv*, jclass) {
     if (crc == 0)
         return JNI_FALSE;
     BeginGameIniExport(VMManager::GetGameSettingsPath(VMManager::GetDiscSerial(), crc));
-    return JNI_TRUE;
+    return s_export_game_ini ? JNI_TRUE : JNI_FALSE;
 }
 
 // VM-less variant: rewrite a game's per-game INI when NOTHING is running — the case behind the
@@ -6573,7 +6602,8 @@ Java_kr_co_iefriends_pcsx2_NativeApp_setElfDiscOverride(JNIEnv* env, jclass, jst
     // GetDiscOverrideFromGameSettings loads.
     const std::string ini_path = VMManager::GetGameSettingsPath(std::string_view(), crc);
     INISettingsInterface si(ini_path);
-    si.Load();  // keep whatever else is in there; this is the same file per-game settings use
+    if (!si.LoadForEdit())
+        return JNI_FALSE;
     if (disc_path.empty())
         si.DeleteValue("EmuCore", "DiscPath");
     else
@@ -6616,7 +6646,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_gameIniBeginWriteForSerial(JNIEnv* env, jcl
         return JNI_FALSE;
     // A serial normally has exactly one CRC-keyed file; rewrite that one.
     BeginGameIniExport(results.front().FileName);
-    return JNI_TRUE;
+    return s_export_game_ini ? JNI_TRUE : JNI_FALSE;
 }
 
 extern "C" JNIEXPORT void JNICALL
