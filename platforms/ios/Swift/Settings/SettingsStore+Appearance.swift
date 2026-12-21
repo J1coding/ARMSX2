@@ -57,35 +57,6 @@ extension SettingsStore.Appearance {
         )
     }
 
-    /// Applies the warning palette only to a truly untouched fresh install.
-    /// It changes the established PS2 background colour inputs without
-    /// replacing a saved or customized theme snapshot.
-    func applyAutomaticNoJITAppearanceIfEligible() {
-        let defaults = UserDefaults.standard
-        guard !defaults.bool(
-            forKey: AutomaticJITAppearanceState.userModifiedKey
-        ), !defaults.bool(
-            forKey: AutomaticJITAppearanceState.automaticThemeActiveKey
-        ) else { return }
-
-        var preferences = dynamicAppearancePreferences
-        preferences.dynamicBackground = .playStation2Menu
-        preferences.sharedPalette = .crimson
-        preferences.sharedCustomColor = nil
-        preferences.sharedMultiColor = ThemeMultiColorSelection()
-        preferences.ribbonPalette = .silver
-        preferences.ribbonCustomColor = nil
-        preferences.ribbonMultiColor = ThemeMultiColorSelection()
-        preferences.hasSelectedPlayStation3XMBByMart = false
-        preferences.isPlayStation3XMBPresetExplicit = false
-        dynamicBackgroundsEnabled = true
-        dynamicAppearancePreferences = preferences
-        defaults.set(
-            true,
-            forKey: AutomaticJITAppearanceState.automaticThemeActiveKey
-        )
-    }
-
     /// Reverts the untouched automatic warning appearance once JIT becomes
     /// available. An intervening user edit clears the automatic marker.
     func restoreDefaultAppearanceAfterAutomaticNoJITIfNeeded(
@@ -298,6 +269,10 @@ extension SettingsStore.Appearance {
     var controllerCriticalTextColor: Color {
         customRoleColor("critical-text-colour") ?? controllerCriticalTextPalette.semanticAccentColor
     }
+    var usesThemeStill: Bool {
+        !dynamicBackgroundsEnabled && backgroundPrimaryAsset == nil && backgroundLandscapeAsset == nil
+    }
+
     func applyControllerUIThemePreset(
         _ preset: ControllerUIThemePreset,
         preservingCustomTheme: Bool = true
@@ -307,12 +282,14 @@ extension SettingsStore.Appearance {
             return
         }
         if preservingCustomTheme { ThemeGalleryStore.shared.preserveCustomTheme(self) }
+        let keepStill = usesThemeStill
         ThemeGalleryStore.shared.clearActiveSavedTheme()
         if (preset == .purpleMilk || preset == .enderPearlPul),
            ThemeGalleryStore.shared.applyBundledPreset(
                preset,
                to: self
            ) {
+            if keepStill { dynamicBackgroundsEnabled = false }
             backgroundDim = 0
             return
         }
@@ -358,36 +335,11 @@ extension SettingsStore.Appearance {
         // this user-owned toggle untouched ensures orbs only turn on manually.
 
         if let dynamicConfiguration = preset.dynamicConfiguration {
-            var preferences = dynamicAppearancePreferences
-            preferences.dynamicBackground = dynamicConfiguration.background
-            preferences.sharedPalette = dynamicConfiguration.sharedPalette
-            preferences.sharedCustomColor = dynamicConfiguration.sharedCustomColor
-            preferences.sharedMultiColor = ThemeMultiColorSelection(
-                isEnabled: !dynamicConfiguration.sharedMultiColorPalettes.isEmpty,
-                animates: dynamicConfiguration.animatesMultiColor,
-                palettes: dynamicConfiguration.sharedMultiColorPalettes.isEmpty
-                    ? [dynamicConfiguration.sharedPalette]
-                    : dynamicConfiguration.sharedMultiColorPalettes
-            )
-            preferences.ribbonPalette = dynamicConfiguration.ribbonPalette
-            preferences.ribbonCustomColor = dynamicConfiguration.ribbonCustomColor
-            preferences.ribbonMultiColor = ThemeMultiColorSelection(
-                isEnabled: !dynamicConfiguration.ribbonMultiColorPalettes.isEmpty,
-                animates: dynamicConfiguration.animatesMultiColor,
-                palettes: dynamicConfiguration.ribbonMultiColorPalettes.isEmpty
-                    ? [dynamicConfiguration.ribbonPalette]
-                    : dynamicConfiguration.ribbonMultiColorPalettes
-            )
-            preferences.particleSettings = dynamicConfiguration.particleSettings
-            preferences.hasSelectedPlayStation3XMBByMart =
-                dynamicConfiguration.background == .playStation3XMBByMart
-            preferences.isPlayStation3XMBPresetExplicit =
-                dynamicConfiguration.background == .playStation3XMBByMart
             // Publish the complete theme before making its renderer visible.
             // Default -> themed transitions otherwise mount the previous
             // background first and replace it again during the same input edge.
-            dynamicAppearancePreferences = preferences
-            dynamicBackgroundsEnabled = true
+            dynamicAppearancePreferences = dynamicConfiguration.preferences(from: dynamicAppearancePreferences)
+            dynamicBackgroundsEnabled = !keepStill
         }
         controllerUIThemePreset = preset
     }
@@ -434,5 +386,37 @@ extension SettingsStore.Appearance {
             try? JSONEncoder().encode(color),
             forKey: key
         )
+    }
+}
+
+extension ControllerUIDynamicThemeConfiguration {
+    /// Map a saved theme configuration to the renderer’s current preferences.
+    func preferences(from current: DynamicAppearancePreferences) -> DynamicAppearancePreferences {
+        var preferences = current
+        preferences.dynamicBackground = self.background
+        preferences.sharedPalette = self.sharedPalette
+        preferences.sharedCustomColor = self.sharedCustomColor
+        preferences.sharedMultiColor = ThemeMultiColorSelection(
+            isEnabled: !self.sharedMultiColorPalettes.isEmpty,
+            animates: self.animatesMultiColor,
+            palettes: self.sharedMultiColorPalettes.isEmpty
+                ? [self.sharedPalette]
+                : self.sharedMultiColorPalettes
+        )
+        preferences.ribbonPalette = self.ribbonPalette
+        preferences.ribbonCustomColor = self.ribbonCustomColor
+        preferences.ribbonMultiColor = ThemeMultiColorSelection(
+            isEnabled: !self.ribbonMultiColorPalettes.isEmpty,
+            animates: self.animatesMultiColor,
+            palettes: self.ribbonMultiColorPalettes.isEmpty
+                ? [self.ribbonPalette]
+                : self.ribbonMultiColorPalettes
+        )
+        preferences.particleSettings = self.particleSettings
+        preferences.hasSelectedPlayStation3XMBByMart =
+            self.background == .playStation3XMBByMart
+        preferences.isPlayStation3XMBPresetExplicit =
+            self.background == .playStation3XMBByMart
+        return preferences
     }
 }

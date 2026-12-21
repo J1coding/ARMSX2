@@ -203,8 +203,8 @@ final class GameLibraryAppearance {
         legacyHideRunningIndicator = defaults.object(forKey: "ARMSX2iOSHideRunningIndicator") as? Bool ?? false
         portraitHideRunningIndicator = defaults.object(forKey: "ARMSX2iOSPortraitHideRunningIndicator") as? Int ?? -1
         landscapeHideRunningIndicator = defaults.object(forKey: "ARMSX2iOSLandscapeHideRunningIndicator") as? Int ?? -1
-        portraitGameCardScale = defaults.object(forKey: "ARMSX2iOSExperimentalPortraitGameCardScale") as? Double ?? 1.0
-        landscapeGameCardScale = defaults.object(forKey: "ARMSX2iOSExperimentalLandscapeGameCardScale") as? Double ?? 1.0
+        portraitGameCardScale = Self.cardScale(defaults, key: "ARMSX2iOSExperimentalPortraitGameCardScale")
+        landscapeGameCardScale = Self.cardScale(defaults, key: "ARMSX2iOSExperimentalLandscapeGameCardScale")
         portraitGameCardWidthScale = defaults.object(forKey: "ARMSX2iOSExperimentalPortraitGameCardWidthScale") as? Double ?? 1.0
         landscapeGameCardWidthScale = defaults.object(forKey: "ARMSX2iOSExperimentalLandscapeGameCardWidthScale") as? Double ?? 1.0
         portraitGameCardHeightScale = defaults.object(forKey: "ARMSX2iOSExperimentalPortraitGameCardHeightScale") as? Double ?? 1.0
@@ -231,6 +231,11 @@ final class GameLibraryAppearance {
         landscapeGameCoverShadowStrength = defaults.object(forKey: "ARMSX2iOSExperimentalLandscapeGameCoverShadow") as? Double ?? 1.0
         portraitGameCoverOpacity = defaults.object(forKey: "ARMSX2iOSExperimentalPortraitGameCoverOpacity") as? Double ?? 1.0
         landscapeGameCoverOpacity = defaults.object(forKey: "ARMSX2iOSExperimentalLandscapeGameCoverOpacity") as? Double ?? 1.0
+    }
+
+    private static func cardScale(_ defaults: UserDefaults, key: String) -> Double {
+        let value = defaults.double(forKey: key)
+        return value.isFinite && value > 0 ? min(1.32, max(0.72, value)) : 1
     }
 
     static func orientationBoolBinding(

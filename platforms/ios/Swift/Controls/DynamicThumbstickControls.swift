@@ -99,6 +99,8 @@ enum DynamicThumbstickMath {
 }
 
 struct DynamicThumbstickView: View {
+    @Environment(\.padBridge) private var padBridge
+    private var bridge: EmulatorBridge { padBridge ?? .shared }
     let isLeft: Bool
     let radius: CGFloat
     let maximumRadius: CGFloat
@@ -217,9 +219,9 @@ struct DynamicThumbstickView: View {
 
     private func pulseStickButton() {
         let button: ARMSX2PadButton = isLeft ? .L3 : .R3
-        EmulatorBridge.shared.setPadButton(button, pressed: true)
+        bridge.setPadButton(button, pressed: true)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.10) {
-            EmulatorBridge.shared.setPadButton(button, pressed: false)
+            bridge.setPadButton(button, pressed: false)
         }
     }
 
@@ -523,6 +525,7 @@ struct VirtualPadCameraSwipeView: View {
 
 @MainActor
 final class SwipeCameraInputDriver: NSObject {
+    var bridge: EmulatorBridge = .shared
     private var displayLink: CADisplayLink?
     private var pendingDelta = CGSize.zero
     private var pendingDeltaIsAiming = false
@@ -605,7 +608,7 @@ final class SwipeCameraInputDriver: NSObject {
     private func publish(_ motion: DynamicThumbstickVector) {
         outputWasActive = motion != .zero
         onCameraMotion?(motion)
-        EmulatorBridge.shared.setRightStick(
+        bridge.setRightStick(
             x: Float(motion.x),
             y: Float(motion.y)
         )
@@ -614,6 +617,7 @@ final class SwipeCameraInputDriver: NSObject {
 
 @MainActor
 final class VirtualPadGyroscopeController {
+    var bridge: EmulatorBridge = .shared
     private let motionManager = CMMotionManager()
     private var filteredRate = DynamicThumbstickVector.zero
     var onCameraMotion: ((DynamicThumbstickVector) -> Void)?
@@ -641,7 +645,7 @@ final class VirtualPadGyroscopeController {
         motionManager.stopGyroUpdates()
         filteredRate = .zero
         onCameraMotion?(.zero)
-        EmulatorBridge.shared.setRightStickMotion(x: 0, y: 0)
+        bridge.setRightStickMotion(x: 0, y: 0)
     }
 
     private func consume(x: Double, y: Double) {
@@ -669,7 +673,7 @@ final class VirtualPadGyroscopeController {
             y: processed.y / referenceRadiansPerSecond
         )
         onCameraMotion?(motion)
-        EmulatorBridge.shared.setRightStickMotion(
+        bridge.setRightStickMotion(
             x: Float(motion.x),
             y: Float(motion.y)
         )

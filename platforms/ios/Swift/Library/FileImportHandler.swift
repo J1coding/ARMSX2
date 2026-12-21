@@ -18,6 +18,7 @@ final class FileImportHandler {
 
     enum ImportDestination {
         case automatic
+
         case bios
         case game
         case pnachCheat
@@ -84,8 +85,8 @@ final class FileImportHandler {
                 if let importedGame {
                     importedGames.append(importedGame)
                 }
-            case .unsupported(let message):
-                rejected.append(message)
+            case .unsupported:
+                rejected.append(url.lastPathComponent)
             case .failure(let message):
                 failed.append(message)
             }
@@ -96,7 +97,7 @@ final class FileImportHandler {
             lines.append(imported.count == 1 ? imported[0] : "Imported \(imported.count) files.")
         }
         if !rejected.isEmpty {
-            lines.append(rejected.joined(separator: "\n"))
+            lines.append(Self.unsupportedImportMessage(for: rejected, destination: preferredDestination))
         }
         if !failed.isEmpty {
             lines.append(failed.joined(separator: "\n"))
@@ -158,7 +159,7 @@ final class FileImportHandler {
 
     private enum ImportResult {
         case success(String, importedGame: ImportedGame? = nil)
-        case unsupported(message: String)
+        case unsupported
         case failure(String)
     }
 
@@ -186,14 +187,14 @@ final class FileImportHandler {
         if preferredDestination == .game {
             guard Self.gameExtensions.contains(ext) else {
                 NSLog("[ARMSX2 iOS Import] unsupported game file: %@", fileName)
-                return .unsupported(message: Self.unsupportedGameImportMessage(for: fileName))
+                return .unsupported
             }
             destDir = (docsPath as NSString).appendingPathComponent("iso")
             category = "Game"
         } else if preferredDestination == .bios {
             guard Self.biosExtensions.contains(ext) else {
                 NSLog("[ARMSX2 iOS Import] unsupported BIOS file: %@", fileName)
-                return .unsupported(message: Self.unsupportedBIOSImportMessage(for: fileName))
+                return .unsupported
             }
 
             let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
@@ -221,7 +222,7 @@ final class FileImportHandler {
             }
         } else {
             NSLog("[ARMSX2 iOS Import] unsupported file: %@", fileName)
-            return .unsupported(message: Self.unsupportedAutomaticImportMessage(for: fileName))
+            return .unsupported
         }
 
         // Create directory if needed
@@ -310,20 +311,17 @@ final class FileImportHandler {
         Array(Set([.item, .data, .content] + contentTypes(for: extensions)))
     }
 
-    private static func unsupportedGameImportMessage(for fileName: String) -> String {
-        "This does not look like a supported game image: \(fileName). Try importing a PS2 game file such as \(formatList(gameExtensionList))."
-    }
-
-    private static func unsupportedBIOSImportMessage(for fileName: String) -> String {
-        "This does not look like a PS2 BIOS file: \(fileName). Try importing a BIOS dump such as \(formatList(biosExtensionList))."
+    private static func unsupportedImportMessage(for names: [String], destination: ImportDestination) -> String {
+        let reason = switch destination {
+        case .game: "This does not look like a supported game image. Expected \(formatList(gameExtensionList)):"
+        case .bios: "This does not look like a PS2 BIOS file. Expected \(formatList(biosExtensionList)):"
+        case .automatic, .pnachCheat: "ARMSX2 could not import the following files:"
+        }
+        return ([reason] + names.map { "• \($0)" }).joined(separator: "\n")
     }
 
     private static func oversizedBIOSImportMessage(for fileName: String) -> String {
         "This file is too large to be a normal PS2 BIOS dump: \(fileName). Try importing a BIOS dump between 1 MB and 50 MB, usually \(formatList(biosExtensionList))."
-    }
-
-    private static func unsupportedAutomaticImportMessage(for fileName: String) -> String {
-        "ARMSX2 could not import \(fileName). Try importing it from the matching Games, BIOS, or PNACH patch option."
     }
 
     private static func unreadablePNACHImportMessage(for fileName: String) -> String {

@@ -192,6 +192,20 @@ protected:
 	bool m_savedCached = true;
 };
 
+TEST_F(MtvuInterpTest, IdenticalUploadsAreComparedInWorkerOrder)
+{
+	const u32 a = 0x12345678;
+	const u32 b = 0x12345679;
+	const u64 initial = VuCachedInterp::GetStats(1).invalidations;
+	for (const u32 word : {a, a, b, b, a})
+		vu1Thread.WriteMicroMem(60, &word, sizeof(word));
+	vu1Thread.WaitVU();
+	u32 actual;
+	std::memcpy(&actual, VU1.Micro + 60, sizeof(actual));
+	EXPECT_EQ(actual, a);
+	EXPECT_EQ(VuCachedInterp::GetStats(1).invalidations, initial + 3);
+}
+
 TEST_F(MtvuInterpTest, BasicExecuteAndEBitPropagatesViaMtvu)
 {
 	ASSERT_TRUE(vu1Thread.IsOpen());

@@ -3,7 +3,7 @@
 
 import SwiftUI
 
-struct GameLibraryViewOptionsValues {
+struct GameLibraryViewOptionsValues: Equatable {
     let cardScale: Double
     let cardWidthScale: Double
     let cardHeightScale: Double
@@ -31,6 +31,104 @@ struct GameLibraryViewOptionsValues {
     let hideRegionFlag: Bool
     let singleLineGameNames: Bool
     let hideRunningIndicator: Bool
+}
+
+/// Both orientations can change in a single session (including inside All Options).
+struct LibraryLayoutState: Equatable {
+    let portrait: GameLibraryViewOptionsValues
+    let landscape: GameLibraryViewOptionsValues
+    let layout: String
+    let coverFlow: Bool
+    let inlineAddOns: Bool
+
+    let arrangementLayout: ImportLayout?
+
+    @MainActor init(arrangement: LibraryArrangement? = nil) {
+        arrangementLayout = arrangement?.layout
+        let appearance = GameLibraryAppearance.shared
+        portrait = appearance.snapshot(isLandscape: false)
+        landscape = appearance.snapshot(isLandscape: true)
+        layout = appearance.libraryLayout
+        coverFlow = appearance.landscapeCoverFlowEnabled
+        inlineAddOns = SettingsStore.shared.appearance.showGameAddOnsInContextMenu
+    }
+
+    @MainActor func restore(in arrangement: LibraryArrangement? = nil) {
+        if let arrangement, var restored = arrangementLayout, arrangement.layout != restored {
+            // Never hide a game imported after the checkpoint was taken.
+            restored.include(arrangement.layout.order.filter { arrangement.lookup[$0] != nil })
+            restored.include(arrangement.lookup.keys.sorted())
+            arrangement.save(restored, record: false)
+        }
+        let appearance = GameLibraryAppearance.shared
+        if appearance.snapshot(isLandscape: false) != portrait {
+            appearance.restore(portrait, isLandscape: false)
+        }
+        if appearance.snapshot(isLandscape: true) != landscape {
+            appearance.restore(landscape, isLandscape: true)
+        }
+        if appearance.libraryLayout != layout { appearance.libraryLayout = layout }
+        if appearance.landscapeCoverFlowEnabled != coverFlow { appearance.landscapeCoverFlowEnabled = coverFlow }
+        let settings = SettingsStore.shared.appearance
+        if settings.showGameAddOnsInContextMenu != inlineAddOns { settings.showGameAddOnsInContextMenu = inlineAddOns }
+    }
+}
+
+@MainActor @Observable
+final class LibraryLayoutHistory {
+    private var past: [LibraryLayoutState] = []
+    private var future: [LibraryLayoutState] = []
+    private var current: LibraryLayoutState?
+    var canUndo: Bool { !past.isEmpty }
+    var canRedo: Bool { !future.isEmpty }
+
+    private weak var arrangement: LibraryArrangement?
+    private var baseline: LibraryLayoutState?
+
+    func begin(in arrangement: LibraryArrangement) {
+        self.arrangement = arrangement
+        past.removeAll()
+        future.removeAll()
+        current = LibraryLayoutState(arrangement: arrangement)
+        baseline = current
+    }
+
+    // The bindings persist continuously. Capture only completed interactions,
+    // not a copy of both orientations for every pixel of a drag.
+    func record() {
+        let next = LibraryLayoutState(arrangement: arrangement)
+        guard let current, current != next else { return }
+        past.append(current)
+        if past.count > 50 { past.removeFirst() }
+        self.current = next
+        future.removeAll()
+    }
+
+    func cancel() {
+        baseline?.restore(in: arrangement)
+    }
+
+    func finish() {
+        baseline = nil
+        current = nil
+        past.removeAll()
+        future.removeAll()
+        arrangement = nil
+    }
+
+    func undo() {
+        guard let current, let previous = past.popLast() else { return }
+        future.append(current)
+        self.current = previous
+        previous.restore(in: arrangement)
+    }
+
+    func redo() {
+        guard let current, let next = future.popLast() else { return }
+        past.append(current)
+        self.current = next
+        next.restore(in: arrangement)
+    }
 }
 
 extension GameLibraryAppearance {

@@ -5,6 +5,7 @@ import SwiftUI
 
 struct GameLibraryCoverFlowLayout: View {
     let library: GameLibraryModel
+    let page: LibraryPage
     let controller: GameLibraryControllerCoordinator
     let style: GameLibraryCardStyle
     let containerSize: CGSize
@@ -88,25 +89,37 @@ struct GameLibraryCoverFlowLayout: View {
                             .transition(.scale(scale: 0.86).combined(with: .opacity))
                     }
 
-                    ForEach(library.games) { game in
+                    ForEach(page.items(controller.editor, library.arrangement)) { item in
                         GameLibraryControllerFocusScope(
                             focusState: controller.controllerFocusState,
-                            gameID: game.id,
+                            gameID: item.id,
                             isEnabled: controllerInput != nil
                         ) { controllerFocused in
-                            coverFlowCard(
-                                game,
-                                metrics: metrics,
-                                controllerFocused: controllerFocused,
-                                visualEffectsEnabled: true
-                            )
+                            switch item {
+                            case .game(let game):
+                                coverFlowCard(
+                                    game,
+                                    metrics: metrics,
+                                    controllerFocused: controllerFocused,
+                                    visualEffectsEnabled: true
+                                )
+                            case .folder(let folder, let members):
+                                LibraryFolderButton(folder: folder, games: members, arrangement: library.arrangement,
+                                    height: controllerCoverFlowFocusGeometry(metrics: metrics, availableHeight: availableHeight).height,
+                                    style: style, metrics: metrics)
+                                .frame(width: cardWidth)
+                                .overlay {
+                                    if controllerFocused { RoundedRectangle(cornerRadius: metrics.cornerRadius).stroke(style.cardFocusedColor, lineWidth: 3) }
+                                }
+                            }
                         }
-                            .id(game.id)
+                            .modifier(LibraryArrangeTile(item: item, controller: controller))
+                            .id(item.id)
                             .offset(y: style.resolvedGameLibraryVerticalPosition)
                             .registerGameLibraryFocusScrollTarget(
-                                for: game.id,
+                                for: item.id,
                                 in: controller.focusScrollCoordinator,
-                                isEnabled: controllerInput != nil
+                                isEnabled: page.active && controllerInput != nil
                             )
                     }
                     }
@@ -125,7 +138,7 @@ struct GameLibraryCoverFlowLayout: View {
                         if controllerInput != nil {
                             ZStack {
                                 GameLibraryControllerRightStickTarget(
-                                    controllerInput: controllerInput,
+                                    controllerInput: page.locked ? nil : controllerInput,
                                     availability: controller.controllerScrollAvailability,
                                     axes: .horizontal,
                                     priority: 10,
@@ -141,9 +154,10 @@ struct GameLibraryCoverFlowLayout: View {
                     }
                 }
                 .scrollIndicators(.hidden)
-                .scrollDisabled(false)
+                .scrollDisabled(page.locked)
                 .scrollBounceBehavior(.always, axes: .horizontal)
                 .trackGameLibraryScrollPhase(library.gameLibraryActivity)
+                .animation(controller.reduceMotion ? nil : .snappy(duration: 0.26), value: controller.editor.insertionTarget)
                 .transaction { transaction in
                     if transaction.isContinuous {
                         transaction.animation = nil
@@ -151,6 +165,7 @@ struct GameLibraryCoverFlowLayout: View {
                 }
                 .overlay {
                     GameLibraryScrollObserver(
+                    page: page,
                         focusState: controller.controllerFocusState,
                         proxy: proxy,
                         favoriteScrollRequest: controller.favoriteScrollRequest,
@@ -166,7 +181,7 @@ struct GameLibraryCoverFlowLayout: View {
         .frame(height: availableHeight)
         .overlay {
             ZStack {
-                if controllerConnected {
+                if controllerConnected && page.active {
                     let geometry = controllerCoverFlowFocusGeometry(
                         metrics: metrics,
                         availableHeight: availableHeight
@@ -306,6 +321,7 @@ final class GameLibraryCoverFlowPreheater {
 
 struct GameLibraryScrollObserver: View {
     static let topAnchor = "game-library-top"
+    let page: LibraryPage
 
     let focusState: GameLibraryControllerFocusState
     let proxy: ScrollViewProxy
@@ -327,9 +343,10 @@ struct GameLibraryScrollObserver: View {
                 of: restoreState.topRequestSequence,
                 initial: true
             ) { _, sequence in
-                guard sequence > 0,
+                guard !page.locked, sequence > 0,
                       restoreState.consumeTopRestore(sequence) else { return }
                 DispatchQueue.main.async {
+                    guard !page.locked else { return }
                     var transaction = Transaction()
                     transaction.animation = nil
                     withTransaction(transaction) {
@@ -341,11 +358,11 @@ struct GameLibraryScrollObserver: View {
                 of: focusState.selectionScrollRequest,
                 initial: true
             ) { _, request in
-                guard let request else { return }
+                guard !page.locked, let request else { return }
                 // Lazy content is still mounting the focused card, so scroll on
                 // the next main turn; rapid moves coalesce to the newest request.
                 DispatchQueue.main.async {
-                    guard focusState.selectionScrollRequest == request else {
+                    guard !page.locked, focusState.selectionScrollRequest == request else {
                         return
                     }
                     if let focusScrollCoordinator {
@@ -389,11 +406,12 @@ struct GameLibraryScrollObserver: View {
                 }
             }
             .onChange(of: favoriteScrollRequest) { _, request in
-                guard let request else { return }
+                guard !page.locked, let request else { return }
                 DispatchQueue.main.async {
                     // Resolve the destination after the favorite-first sort
                     // has completed a layout pass.
                     DispatchQueue.main.async {
+                        guard !page.locked else { return }
                         if request.destination == .nowRunning {
                             var transaction = Transaction(animation: nil)
                             transaction.disablesAnimations = true

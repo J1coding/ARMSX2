@@ -113,7 +113,12 @@ inline constexpr int ARMSX2_GAMEPAD_MAPPING_COUNT = 17;
 struct SDL_Gamepad;
 extern SDL_Gamepad* s_gamepads[ARMSX2_MAX_IOS_GAMEPADS];
 
+struct PadBase;
 extern bool g_touchPadState[64];
+void ARMSX2SetTimedMacroMask(u32 mask);
+void ARMSX2ApplyTimedMacroInput(PadBase* pad, bool hasPlayerOneGamepad);
+void ARMSX2RestoreTimedMacroSticks(PadBase* pad);
+void ARMSX2SampleMacroRecording(PadBase* pad);
 extern std::atomic<bool> s_captureMode;
 extern std::atomic<int>  s_capturedButton;
 extern int s_buttonMap[ARMSX2_GAMEPAD_MAPPING_COUNT];

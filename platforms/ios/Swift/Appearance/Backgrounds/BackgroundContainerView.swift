@@ -54,13 +54,14 @@ struct BackgroundContainerView: View {
                         preferences: effectiveDynamicAppearancePreferences,
                         allowsMainMenuThermalFallback: true
                     )
+                    .id(settings.appearance.backgroundResetGeneration)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .clipped()
                     .animation(
                         .easeInOut(duration: 0.46),
                         value: gameCoverThemePreview.preview
                     )
-                } else if let asset = activeAsset {
+                } else if let asset = activeAsset, BackgroundStorage.exists(asset) {
                     let url = BackgroundStorage.fileURL(for: asset)
                     switch asset.kind {
                     case .image:
@@ -79,11 +80,14 @@ struct BackgroundContainerView: View {
                             video(url)
                         }
                     }
+                } else {
+                    StillThemeBackground(preferences: settings.appearance.dynamicAppearancePreferences, size: size)
                 }
             }
             Color.black.opacity(effectiveDim)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .modifier(WallpaperParallax(size: size, active: isRenderingEnabled && isPresentationActive))
         .ignoresSafeArea()
         .onAppear {
             inactiveReleaseTask?.cancel()
@@ -148,10 +152,61 @@ struct BackgroundContainerView: View {
     }
 }
 
+/// Freeze one high-detail frame at the screen's aspect ratio. The parent
+/// applies dimming, so changing brightness doesn't trigger a new capture.
+struct StillThemeBackground: View {
+    let preferences: DynamicAppearancePreferences
+    let size: CGSize
+    @Environment(\.menuBackgroundSessionStart) private var sessionStart
+    @State private var image: CGImage?
+
+    private struct Request: Equatable {
+        let preferences: DynamicAppearancePreferences
+        let pixels: CGSize
+
+        init(preferences: DynamicAppearancePreferences, size: CGSize) {
+            self.preferences = preferences
+            // Match the canvas aspect instead of cropping a 16:9 export.
+            // Limit the pixel budget to 4K UHD on wider iPads and square windows.
+            guard size.width > 0, size.height > 0 else { pixels = .zero; return }
+            let factor = min(3840 / max(size.width, size.height),
+                             sqrt((3840 * 2160) / (size.width * size.height)))
+            pixels = CGSize(width: (size.width * factor).rounded(), height: (size.height * factor).rounded())
+        }
+    }
+
+    var body: some View {
+        let request = Request(preferences: preferences, size: size)
+        ZStack {
+            if let image {
+                Image(decorative: image, scale: 1).resizable().scaledToFill()
+            } else {
+                StaticDynamicBackgroundView(theme: DynamicBackgroundTheme(preferences: preferences))
+            }
+        }
+        .frame(width: size.width, height: size.height)
+        .clipped()
+        .task(id: request) {
+            guard request.pixels != .zero else { return }
+            let date = Date()
+            do {
+                // Freeze immediately on entry; debounce subsequent theme scrubbing.
+                if image != nil { try await Task.sleep(for: .milliseconds(160)) }
+                let result = try await WallpaperCapture.render(request.preferences, pixels: request.pixels,
+                                                               sessionStart: sessionStart, at: date)
+                try Task.checkCancellation()
+                image = result
+            } catch {
+                if !Task.isCancelled { image = nil }
+            }
+        }
+    }
+}
+
 /// Loads a screen-sized static wallpaper away from the main actor. The source
 /// image can be much larger than the display, so ImageIO downsamples it before
 /// UIKit and SwiftUI retain the decoded pixels.
-private struct StaticLibraryBackgroundImageView: View {
+struct StaticLibraryBackgroundImageView: View {
     let url: URL
     let fitMode: BackgroundFitMode
     let size: CGSize

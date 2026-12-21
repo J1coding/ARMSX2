@@ -213,6 +213,9 @@ struct DirectionalFaceArt {
 }
 
 struct CompositeDPadView: View {
+    @Environment(\.macroPlaybackArtwork) private var macroArtwork
+    @Environment(\.padBridge) private var padBridge
+    private var bridge: EmulatorBridge { padBridge ?? .shared }
     let faces: [CompositeDPadFaceInfo]
     let centroid: CGPoint
     let captureDiameter: CGFloat
@@ -227,10 +230,11 @@ struct CompositeDPadView: View {
     @Environment(\.padUsesFullSkin) private var padUsesFullSkin
 
     var body: some View {
+        let visualPresses = pressed.union(faces.map(\.button).filter { macroArtwork?.displaysPress($0) == true })
         ZStack {
             if let frame = backgroundFrame {
                 let image = directional == nil
-                    ? (pressed.isEmpty ? backgroundNormal : (backgroundPressed ?? backgroundNormal))
+                    ? (visualPresses.isEmpty ? backgroundNormal : (backgroundPressed ?? backgroundNormal))
                     : backgroundNormal
                 if let image {
                     Image(uiImage: image)
@@ -247,7 +251,7 @@ struct CompositeDPadView: View {
             if let directional {
                 ForEach(faces, id: \.button) { face in
                     if let art = directional[face.button],
-                       let image = pressed.contains(face.button) ? (art.pressed ?? art.normal) : art.normal {
+                       let image = visualPresses.contains(face.button) ? (art.pressed ?? art.normal) : art.normal {
                         Image(uiImage: image)
                             .resizable()
                             .interpolation(.high)
@@ -305,10 +309,10 @@ struct CompositeDPadView: View {
     // that left it, so quarter-circle slides never leave a stale direction held.
     private func apply(_ next: Set<ARMSX2PadButton>) {
         for button in pressed.subtracting(next) {
-            EmulatorBridge.shared.setPadButton(button, pressed: false)
+            bridge.setPadButton(button, pressed: false)
         }
         for button in next.subtracting(pressed) {
-            EmulatorBridge.shared.setPadButton(button, pressed: true)
+            bridge.setPadButton(button, pressed: true)
         }
         pressed = next
     }
@@ -317,7 +321,7 @@ struct CompositeDPadView: View {
         let held = pressed
         guard !held.isEmpty else { return }
         for button in held {
-            EmulatorBridge.shared.setPadButton(button, pressed: false)
+            bridge.setPadButton(button, pressed: false)
         }
         pressed = []
     }
@@ -339,6 +343,7 @@ struct CompositeFaceButtonInfo {
 
 // Render-only visual for an action (face) button; the cluster owns all press/release.
 private struct PSButtonFace: View {
+    @Environment(\.macroPlaybackArtwork) private var macroArtwork
     let button: ARMSX2PadButton
     let symbol: String
     let color: Color
@@ -386,7 +391,8 @@ private struct PSButtonFace: View {
     }
 
     private var buttonFace: some View {
-        ZStack {
+        let isPressed = isPressed || macroArtwork?.displaysPress(button) == true
+        return ZStack {
             // Ellipse (not Circle) so the press-mask shape matches a non-uniform
             // visible frame; degenerates to a circle when the axes are equal.
             Ellipse()
@@ -530,6 +536,8 @@ private struct CompositeFaceTouchSurface: UIViewRepresentable {
 // buttons; the union of active touches is pressed. Buttons leaving the union
 // release immediately so no press goes stale.
 struct CompositeFaceView: View {
+    @Environment(\.padBridge) private var padBridge
+    private var bridge: EmulatorBridge { padBridge ?? .shared }
     let faces: [CompositeFaceButtonInfo]
     let centroid: CGPoint
     let captureDiameter: CGFloat
@@ -587,10 +595,10 @@ struct CompositeFaceView: View {
         let released = pressed.subtracting(next)
         let newlyPressed = next.subtracting(pressed)
         for button in released {
-            EmulatorBridge.shared.setPadButton(button, pressed: false)
+            bridge.setPadButton(button, pressed: false)
         }
         for button in newlyPressed {
-            EmulatorBridge.shared.setPadButton(button, pressed: true)
+            bridge.setPadButton(button, pressed: true)
         }
         if !newlyPressed.isEmpty, SettingsStore.shared.controller.hapticFeedback {
             GameEventHaptics.shared.medium.impactOccurred()
@@ -602,7 +610,7 @@ struct CompositeFaceView: View {
         let held = pressed
         guard !held.isEmpty else { return }
         for button in held {
-            EmulatorBridge.shared.setPadButton(button, pressed: false)
+            bridge.setPadButton(button, pressed: false)
         }
         pressed = []
     }

@@ -14,6 +14,7 @@ struct NativeMenuTouchInputObserver: UIViewRepresentable {
     let blocksUnderlyingTouches: Bool
     let onTouch: () -> Void
     let onTap: () -> Void
+    let onUnclassifiedTap: () -> Void
     let onBack: () -> Void
     let onToggle: (Bool) -> Void
     let onContextMenu: () -> Void
@@ -25,6 +26,7 @@ struct NativeMenuTouchInputObserver: UIViewRepresentable {
         view.blocksUnderlyingTouches = blocksUnderlyingTouches
         view.onTouch = onTouch
         view.onTap = onTap
+        view.onUnclassifiedTap = onUnclassifiedTap
         view.onBack = onBack
         view.onToggle = onToggle
         view.onContextMenu = onContextMenu
@@ -37,6 +39,7 @@ struct NativeMenuTouchInputObserver: UIViewRepresentable {
         uiView.blocksUnderlyingTouches = blocksUnderlyingTouches
         uiView.onTouch = onTouch
         uiView.onTap = onTap
+        uiView.onUnclassifiedTap = onUnclassifiedTap
         uiView.onBack = onBack
         uiView.onToggle = onToggle
         uiView.onContextMenu = onContextMenu
@@ -63,6 +66,7 @@ struct NativeMenuTouchInputObserver: UIViewRepresentable {
         }
         var onTouch: () -> Void = {}
         var onTap: () -> Void = {}
+        var onUnclassifiedTap: () -> Void = {}
         var onBack: () -> Void = {}
         var onToggle: (Bool) -> Void = { _ in }
         var onContextMenu: () -> Void = {}
@@ -151,6 +155,10 @@ struct NativeMenuTouchInputObserver: UIViewRepresentable {
                 stoppingAt: host
             ) {
                 onTap()
+            } else {
+                // SwiftUI can coalesce the button and its surrounding view into
+                // one hosting view without exposing a UIKit button trait.
+                onUnclassifiedTap()
             }
         }
 

@@ -42,7 +42,7 @@ def store_text():
 # Each store's main file, with the text that opens its class and its init.
 STORE_INITS = {
     "SettingsStore.swift": ("final class SettingsStore {", "private init()"),
-    "SettingsStoreAppearance.swift": ("final class Appearance {", "        init() {"),
+    "SettingsStoreAppearance.swift": ("final class Appearance {", "        init(loadPreferences: Bool = true) {"),
     "SettingsStoreController.swift": ("final class Controller {", "        init() {"),
     "SettingsStoreDynamicThumbsticks.swift": ("final class DynamicThumbsticks {", "        init() {"),
     "SettingsStoreNetwork.swift": ("final class Network {", "        init() {"),

@@ -11,7 +11,7 @@ extension GameLibraryControllerCoordinator {
         case .automaticCustomSkin:
             return settings.localized(
                 pendingAutomaticCustomSkinLaunch?.purpose == .library
-                    ? "Per-Game Custom Skin"
+                    ? "Virtual Pad Skin"
                     : "Set New Per-Game Custom Skin?"
             )
         case .restart:
@@ -510,6 +510,8 @@ extension GameLibraryControllerCoordinator {
             discLinkTarget = nil
         } else if compressGamesTarget != nil {
             compressGamesTarget = nil
+        } else if savesManagerTarget != nil {
+            savesManagerTarget = nil
         } else if cheatsManagerTarget != nil {
             cheatsManagerTarget = nil
         } else if showRestartAlert {

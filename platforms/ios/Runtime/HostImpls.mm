@@ -290,6 +290,7 @@ namespace Host
 
         PadBase* pad = Pad::GetPad(0, 0);
         if (!pad) return;
+        ARMSX2RestoreTimedMacroSticks(pad);
 
 #if TARGET_OS_SIMULATOR
         const bool* keys = SDL_GetKeyboardState(nullptr);
@@ -324,6 +325,7 @@ namespace Host
 #endif // TARGET_OS_SIMULATOR — keyboard mapping
 
         // MFi / External gamepad support via SDL3
+        bool hasPlayerOneGamepad = false;
         {
             ARMSX2RefreshIOSGamepads();
             for (u32 gamepad_index = 0; gamepad_index < ARMSX2_MAX_IOS_GAMEPADS; gamepad_index++) {
@@ -346,8 +348,11 @@ namespace Host
                     continue;
 
                 ARMSX2ApplyIOSGamepadInput(gamepad_index, gamepad, gamepad_pad, gamepad_index == 0);
+                hasPlayerOneGamepad |= pad_slot == 0;
             }
         }
+        ARMSX2ApplyTimedMacroInput(pad, hasPlayerOneGamepad);
+        ARMSX2SampleMacroRecording(pad);
     }
     std::string TranslatePluralToString(const char*, const char* msg, const char*, int count)
     {

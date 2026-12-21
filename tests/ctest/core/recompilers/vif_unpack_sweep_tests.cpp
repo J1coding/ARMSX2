@@ -388,6 +388,24 @@ TEST_F(VifUnpackSweep, RejectPayloadInTailPadding)
 	EXPECT_EQ(vif1Regs.num, 0u);
 }
 
+TEST_F(VifUnpackSweep, PackedAndInterleavedV4BatchesAndTails)
+{
+	for (u32 format : {12u, 13u, 14u})
+	for (u32 num : {7u, 8u, 9u, 10u, 11u, 31u})
+	for (u32 mode : {0u, 1u})
+	for (u32 stride : {1u, 3u})
+	for (u32 usn : {0u, 1u})
+	for (bool mtvu : {false, true})
+	{
+		const SweepCase c{format, 0, mode, 0, stride == 1 ? 7u : stride, stride == 1 ? 7u : 1u, num, usn, false, true, false};
+		const auto words = BuildTransfer(c);
+		Oracle oracle(words);
+		oracle.Run();
+		EXPECT_EQ(Run(c, words, oracle, mtvu, true), "")
+			<< "format=" << format << " num=" << num << " usn=" << usn << " mtvu=" << mtvu;
+	}
+}
+
 TEST_F(VifUnpackSweep, EveryPathMatchesTheRules)
 {
 	static constexpr u32 kFormats[] = {0x0, 0x1, 0x2, 0x4, 0x5, 0x6, 0x8, 0x9, 0xa, 0xc, 0xd, 0xe, 0xf};

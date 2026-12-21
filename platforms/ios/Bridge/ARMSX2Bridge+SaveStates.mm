@@ -20,6 +20,8 @@
 #include "IconsFontAwesome.h"
 
 #include <atomic>
+#include <cstdlib>
+#include <cstring>
 #include <optional>
 
 // A queued task can outlive the game that asked for it and must not touch another game's slots.
@@ -272,11 +274,18 @@ void ARMSX2IOSCompleteGameBoot(const std::string& game, bool loadLastSaveState)
         ARMSX2RestoreSaveStateBackup(path);
     }
 
-    if (!loadLastSaveState || !Host::GetBaseBoolSettingValue(
-            "ARMSX2iOS/Boot", "AutomaticLoadLastSaveState", false))
+    // Only the first boot can opt in. A missing numbered slot must never silently
+    // substitute an autosave or a different scene in a benchmark.
+    static bool benchmarkAttempted = false;
+    const char* requested = std::getenv("ARMSX2_BENCH_SLOT");
+    const int number = requested && std::strlen(requested) <= 2 ? std::atoi(requested) : 0;
+    const bool benchmark = !benchmarkAttempted && number > 0 && number <= VMManager::NUM_SAVE_STATE_SLOTS;
+    benchmarkAttempted = true;
+    if (!loadLastSaveState || (!benchmark && !Host::GetBaseBoolSettingValue(
+            "ARMSX2iOS/Boot", "AutomaticLoadLastSaveState", false)))
         return;
 
-    const auto slot = ARMSX2LatestSaveStateSlot(serial, crc);
+    const auto slot = benchmark ? std::optional<s32>(number) : ARMSX2LatestSaveStateSlot(serial, crc);
     if (!slot)
         return;
 
@@ -296,6 +305,9 @@ void ARMSX2IOSCompleteGameBoot(const std::string& game, bool loadLastSaveState)
     // Run here on the CPU thread, before the first VMManager::Execute().
     const bool loaded = VMManager::LoadState(path.c_str(), &error);
     s_saveStateLoadedSinceBoot = loaded;
+    if (benchmark)
+        std::fprintf(stderr, "@@BENCH_LOAD@@ serial=%s crc=%08X slot=%d loaded=%d\n",
+            serial.c_str(), crc, *slot, loaded ? 1 : 0);
     Host::AddIconOSDMessage("AutomaticLoadState", ICON_FA_FOLDER_OPEN,
         loaded ? "Loaded last saved state." : "Could not load the last saved state. Starting normally.",
         Host::OSD_QUICK_DURATION);
@@ -460,10 +472,9 @@ static void ARMSX2WriteSaveState(s32 nativeSlot, bool automatic, bool leaving, v
     });
 }
 
-+ (void)loadStateFromSlot:(NSInteger)slot
-         expectedModified:(nullable NSDate *)expectedModified
-              keepingUndo:(BOOL)keepingUndo
-               completion:(nullable void (^)(BOOL loaded, NSString *_Nullable undoPath))completion {
+static void ARMSX2LoadStateSlot(NSInteger slot, NSDate* expectedModified,
+                               bool keepingUndo, bool macroTest,
+                               void (^completion)(BOOL loaded, NSString* undoPath)) {
     const s32 nativeSlot = static_cast<s32>(slot);
     void (^callback)(BOOL, NSString*) = [completion copy];
     std::string serial;
@@ -483,10 +494,10 @@ static void ARMSX2WriteSaveState(s32 nativeSlot, bool automatic, bool leaving, v
 
     dispatch_async(ARMSX2SaveStateQueue(), ^{
         // By value: the main-queue block below outlives this one.
-        auto finish = [callback, undoPath](bool loaded) {
+        auto finish = [callback, undoPath, macroTest](bool loaded, bool checkpointSaved = false) {
             void (^reply)(BOOL, NSString*) = callback;
-            NSString* undo = loaded ? undoPath : nil;
-            if (!loaded && undoPath)
+            NSString* undo = loaded || (macroTest && checkpointSaved) ? undoPath : nil;
+            if (!undo && undoPath)
                 [[NSFileManager defaultManager] removeItemAtPath:undoPath error:nil];
             if (reply)
                 dispatch_async(dispatch_get_main_queue(), ^{ reply(loaded ? YES : NO, undo); });
@@ -515,11 +526,12 @@ static void ARMSX2WriteSaveState(s32 nativeSlot, bool automatic, bool leaving, v
             flushResult = ARMSX2SaveStateIdentityMatches(serial, crc) &&
                 ARMSX2FlushNVRAMAndMemoryCards("pre-load-state");
         }, true);
-        if (flushResult)
+        if (flushResult && !macroTest)
             ARMSX2BackupAssignedMemoryCards("pre-load-state", nativeSlot, serial, crc);
 
         bool result = false;
-        Host::RunOnCPUThread([nativeSlot, serial, crc, flushResult, undoPath, &result]() {
+        bool checkpointSaved = false;
+        Host::RunOnCPUThread([nativeSlot, serial, crc, flushResult, undoPath, &result, &checkpointSaved]() {
             if (!flushResult || !ARMSX2SaveStateIdentityMatches(serial, crc) || MemcardBusy::IsBusy()) {
                 NSLog(@"[ARMSX2 iOS SaveState] CPU load rejected slot=%d", nativeSlot);
                 return;
@@ -532,6 +544,7 @@ static void ARMSX2WriteSaveState(s32 nativeSlot, bool automatic, bool leaving, v
                     NSLog(@"[ARMSX2 iOS SaveState] CPU load cancelled slot=%d reason=undo-state-failed", nativeSlot);
                     return;
                 }
+                checkpointSaved = true;
             }
             result = VMManager::LoadStateFromSlot(nativeSlot);
             if (result)
@@ -540,11 +553,59 @@ static void ARMSX2WriteSaveState(s32 nativeSlot, bool automatic, bool leaving, v
             Host::RemoveKeyedOSDMessage("LoadStateFromSlot");
             NSLog(@"[ARMSX2 iOS SaveState] CPU load finished slot=%d result=%d", nativeSlot, result ? 1 : 0);
         }, true);
-        finish(result);
+        finish(result, checkpointSaved);
     });
 }
 
-+ (void)undoLoadStateFromPath:(nonnull NSString *)path completion:(nullable ARMSX2SaveStateCompletion)completion {
++ (void)loadStateFromSlot:(NSInteger)slot
+         expectedModified:(nullable NSDate *)expectedModified
+              keepingUndo:(BOOL)keepingUndo
+               completion:(nullable void (^)(BOOL loaded, NSString *_Nullable undoPath))completion {
+    ARMSX2LoadStateSlot(slot, expectedModified, keepingUndo, false, completion);
+}
+
++ (void)loadMacroTestStateFromSlot:(NSInteger)slot
+                  expectedModified:(nullable NSDate *)expectedModified
+                        completion:(nonnull void (^)(BOOL loaded, NSString *_Nullable checkpoint))completion {
+    ARMSX2LoadStateSlot(slot, expectedModified, true, true, completion);
+}
+
++ (void)rewindMacroTestStateFromSlot:(NSInteger)slot
+                    expectedModified:(nullable NSDate *)expectedModified
+                          completion:(nonnull ARMSX2SaveStateCompletion)completion {
+    ARMSX2SaveStateCompletion callback = [completion copy];
+    ARMSX2LoadStateSlot(slot, expectedModified, false, true, ^(BOOL loaded, NSString*) { callback(loaded); });
+}
+
++ (void)captureMacroRecordingCheckpointWithCompletion:(nonnull ARMSX2TemporaryStateCreationCompletion)completion {
+    ARMSX2TemporaryStateCreationCompletion callback = [completion copy];
+    std::string serial;
+    u32 crc = 0;
+    if (!ARMSX2GetCurrentSaveStateIdentity(&serial, &crc) || ARMSX2RetroAchievementsHardcoreActive()) {
+        dispatch_async(dispatch_get_main_queue(), ^{ callback(nil); });
+        return;
+    }
+    NSString* path = [NSTemporaryDirectory() stringByAppendingPathComponent:
+        [NSString stringWithFormat:@"ARMSX2-macro-recording-%@.p2s", NSUUID.UUID.UUIDString]];
+    dispatch_async(ARMSX2SaveStateQueue(), ^{
+        bool saved = false;
+        Host::RunOnCPUThread([serial, crc, path, &saved]() {
+            if (!ARMSX2SaveStateIdentityMatches(serial, crc) || MemcardBusy::IsBusy() ||
+                ARMSX2RetroAchievementsHardcoreActive() || VMManager::GetState() != VMState::Paused)
+                return;
+            std::string error;
+            VMManager::SaveState(path.fileSystemRepresentation, false, false,
+                [&error](const std::string& message) { error = message; });
+            saved = error.empty() && FileSystem::FileExists(path.fileSystemRepresentation);
+        }, true);
+        if (!saved)
+            [[NSFileManager defaultManager] removeItemAtPath:path error:nil];
+        dispatch_async(dispatch_get_main_queue(), ^{ callback(saved ? path : nil); });
+    });
+}
+
+static void ARMSX2RestoreMacroOrUndoCheckpoint(NSString* path, bool consume,
+                                               ARMSX2SaveStateCompletion completion) {
     ARMSX2SaveStateCompletion callback = [completion copy];
     std::string serial;
     u32 crc = 0;
@@ -564,11 +625,19 @@ static void ARMSX2WriteSaveState(s32 nativeSlot, bool automatic, bool leaving, v
                     s_saveStateLoadedSinceBoot = true;
             }, true);
         }
-        if (result)
+        if (result && consume)
             [[NSFileManager defaultManager] removeItemAtPath:path error:nil];
         if (callback)
             dispatch_async(dispatch_get_main_queue(), ^{ callback(result ? YES : NO); });
     });
+}
+
++ (void)undoLoadStateFromPath:(nonnull NSString *)path completion:(nullable ARMSX2SaveStateCompletion)completion {
+    ARMSX2RestoreMacroOrUndoCheckpoint(path, true, completion);
+}
+
++ (void)rewindMacroRecordingCheckpoint:(nonnull NSString *)path completion:(nonnull ARMSX2SaveStateCompletion)completion {
+    ARMSX2RestoreMacroOrUndoCheckpoint(path, false, completion);
 }
 
 + (void)discardUndoLoadStateAtPath:(nonnull NSString *)path {

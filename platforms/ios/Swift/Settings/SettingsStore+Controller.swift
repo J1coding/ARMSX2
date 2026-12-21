@@ -63,10 +63,24 @@ extension SettingsStore.Controller {
         section: "ARMSX2iOS/UI", key: "PadOpacity", default: 0.6,
         suppressible: false,
         codec: .float)
+    static let _functionButtonMaskConfig = Setting<Int>(
+        section: "ARMSX2iOS/UI", key: "FunctionButtonMask", default: 0,
+        suppressible: false, codec: .int)
+    static let _functionButtonsBelowConfig = Setting<Bool>(
+        section: "ARMSX2iOS/UI", key: "FunctionButtonsBelow", default: false,
+        suppressible: false, codec: .bool)
     static let _phoneRumbleStrengthConfig = Setting<Float>(
         section: "ARMSX2iOS/UI", key: "PhoneRumbleStrength", default: 0.25,
         suppressible: false,
         codec: .float)
+    static let _functionIconTransparencyConfig = Setting<Float>(
+        section: "ARMSX2iOS/UI", key: "FunctionIconTransparency", default: 0, suppressible: false, codec: .float)
+    static let _functionTextTransparencyConfig = Setting<Float>(
+        section: "ARMSX2iOS/UI", key: "FunctionTextTransparency", default: 0, suppressible: false, codec: .float)
+    static let _functionShadowConfig = Setting<Float>(
+        section: "ARMSX2iOS/UI", key: "FunctionShadow", default: 1, suppressible: false, codec: .float)
+    static let _macroRecordJoysticksConfig = Setting<Bool>(
+        section: "ARMSX2iOS/UI", key: "MacroRecordJoysticks", default: true, suppressible: false, codec: .bool)
     static let _increaseRumbleDurationAndInterpolationConfig = Setting<Bool>(
         section: "ARMSX2iOS/UI", key: "IncreaseRumbleDurationAndInterpolation", default: true,
         suppressible: false,

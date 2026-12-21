@@ -4,6 +4,42 @@
 import Foundation
 import SwiftUI
 
+struct MenuMotionTuning: Codable, Equatable {
+    var sensitivity = 1.0
+    var intensity = 1.0
+    var speed = 0.75
+    var haptics = 0.25
+
+    static let cards = Self(sensitivity: 0.25, intensity: 0.15, speed: 0.75, haptics: 0.70)
+
+    static func load(_ key: String, fallback: Self = .init()) -> Self {
+        guard let data = UserDefaults.standard.data(forKey: key),
+              let value = try? JSONDecoder().decode(Self.self, from: data) else { return fallback }
+        return value
+    }
+
+    func save(_ key: String) {
+        if let data = try? JSONEncoder().encode(self) { UserDefaults.standard.set(data, forKey: key) }
+    }
+}
+
+struct GameInfoOptions: Codable, Equatable {
+    var duration = 5.0
+    var description = true
+    var discDetails = true
+    var downloads = true
+    var panelTint = 0.40
+
+    static let key = "ARMSX2iOSGameInfoOptions"
+    static func load() -> Self {
+        guard let data = UserDefaults.standard.data(forKey: key),
+              var options = try? JSONDecoder().decode(Self.self, from: data) else { return Self() }
+        options.duration = min(30, max(1, options.duration))
+        options.panelTint = min(0.85, max(0, options.panelTint))
+        return options
+    }
+}
+
 extension SettingsStore {
     @MainActor
     @Observable
@@ -64,6 +100,36 @@ extension SettingsStore {
                 )
             }
         }
+        var showGameAddOnsInContextMenu = false {
+            didSet {
+                UserDefaults.standard.set(showGameAddOnsInContextMenu, forKey: "ARMSX2iOSShowGameAddOnsInContextMenu")
+            }
+        }
+        var gameInfoOptions = GameInfoOptions() {
+            didSet {
+                if let data = try? JSONEncoder().encode(gameInfoOptions) {
+                    UserDefaults.standard.set(data, forKey: GameInfoOptions.key)
+                }
+            }
+        }
+        var gameOnlineInfo = true {
+            didSet { UserDefaults.standard.set(gameOnlineInfo, forKey: "ARMSX2iOSGameOnlineInfo") }
+        }
+        var parallaxTuning = MenuMotionTuning() {
+            didSet { parallaxTuning.save("ARMSX2iOSParallaxTuning") }
+        }
+        var cardTuning = MenuMotionTuning.cards {
+            didSet { cardTuning.save("ARMSX2iOSCardTuning") }
+        }
+        var gyroParallax = true {
+            didSet { UserDefaults.standard.set(gyroParallax, forKey: "ARMSX2iOSGyroParallax") }
+        }
+        var gyroGameCards = true {
+            didSet { UserDefaults.standard.set(gyroGameCards, forKey: "ARMSX2iOSGyroGameCards") }
+        }
+        var folderAnimation = true {
+            didSet { UserDefaults.standard.set(folderAnimation, forKey: "ARMSX2iOSFolderAnimation") }
+        }
         var gameCardZoomAnimationEnabled: Bool = true {
             didSet {
                 UserDefaults.standard.set(
@@ -104,7 +170,7 @@ extension SettingsStore {
                 )
             }
         }
-        var hideMenuStatusBar: Bool = false {
+        var hideMenuStatusBar: Bool = true {
             didSet {
                 UserDefaults.standard.set(
                     hideMenuStatusBar,
@@ -121,17 +187,12 @@ extension SettingsStore {
             }
         }
         // Retain the preset's readable semantic defaults while editing Custom.
-        var controllerCustomThemeBase: ControllerUIThemePreset = ControllerUIThemePreset(
-            rawValue: UserDefaults.standard.string(forKey: "ARMSX2iOSCustomThemeBase") ?? ""
-        ) ?? .defaultTheme {
+        var controllerCustomThemeBase: ControllerUIThemePreset = .defaultTheme {
             didSet {
                 UserDefaults.standard.set(controllerCustomThemeBase.rawValue, forKey: "ARMSX2iOSCustomThemeBase")
             }
         }
-        var controllerRoleCustomColors: [String: SavedPaletteColor] = {
-            guard let data = UserDefaults.standard.data(forKey: "ARMSX2iOSRoleCustomColors") else { return [:] }
-            return (try? JSONDecoder().decode([String: SavedPaletteColor].self, from: data)) ?? [:]
-        }() {
+        var controllerRoleCustomColors: [String: SavedPaletteColor] = [:] {
             didSet {
                 if let data = try? JSONEncoder().encode(controllerRoleCustomColors) {
                     UserDefaults.standard.set(data, forKey: "ARMSX2iOSRoleCustomColors")
@@ -416,15 +477,16 @@ extension SettingsStore {
                 }
             }
         }
-        var backgroundFitMode: BackgroundFitMode {
+        var backgroundFitMode: BackgroundFitMode = .fill {
             didSet { UserDefaults.standard.set(backgroundFitMode.rawValue, forKey: "ARMSX2iOSBackgroundFitMode") }
         }
         var backgroundLandscapeFitMode: BackgroundFitMode = .fill {
             didSet { UserDefaults.standard.set(backgroundLandscapeFitMode.rawValue, forKey: "ARMSX2iOSBackgroundLandscapeFitMode") }
         }
-        var backgroundVideoMuted: Bool {
+        var backgroundVideoMuted: Bool = true {
             didSet { UserDefaults.standard.set(backgroundVideoMuted, forKey: "ARMSX2iOSBackgroundVideoMuted") }
         }
+        // Initialize last so restoring preferences cannot fire observers mid-load.
         var backgroundDim: Double {
             didSet {
                 let clamped = Self.clampedBackgroundDim(backgroundDim)
@@ -448,7 +510,20 @@ extension SettingsStore {
             }
         }
 
-        init() {
+        // A reset must also discard any crossfade and renderer state for the old palette.
+        var backgroundResetGeneration = 0
+
+        init(loadPreferences: Bool = true) {
+            guard loadPreferences else {
+                backgroundDim = 0
+                return
+            }
+            controllerCustomThemeBase = ControllerUIThemePreset(
+                rawValue: UserDefaults.standard.string(forKey: "ARMSX2iOSCustomThemeBase") ?? ""
+            ) ?? .defaultTheme
+            if let data = UserDefaults.standard.data(forKey: "ARMSX2iOSRoleCustomColors") {
+                controllerRoleCustomColors = (try? JSONDecoder().decode([String: SavedPaletteColor].self, from: data)) ?? [:]
+            }
             BackgroundStorage.migrateLegacyBackgroundsIfNeeded()
             dynamicBackgroundsEnabled = UserDefaults.standard.object(
                 forKey: "ARMSX2iOSDynamicBackgroundsEnabled"
@@ -497,6 +572,14 @@ extension SettingsStore {
             perGameLivePreviewStopsWithCircle = UserDefaults.standard.object(
                 forKey: "ARMSX2iOSPerGameLivePreviewStopsWithCircle"
             ) as? Bool ?? true
+            showGameAddOnsInContextMenu = UserDefaults.standard.bool(forKey: "ARMSX2iOSShowGameAddOnsInContextMenu")
+            gyroParallax = UserDefaults.standard.object(forKey: "ARMSX2iOSGyroParallax") as? Bool ?? true
+            gyroGameCards = UserDefaults.standard.object(forKey: "ARMSX2iOSGyroGameCards") as? Bool ?? true
+            parallaxTuning = .load("ARMSX2iOSParallaxTuning")
+            cardTuning = .load("ARMSX2iOSCardTuning", fallback: .cards)
+            gameInfoOptions = .load()
+            gameOnlineInfo = UserDefaults.standard.object(forKey: "ARMSX2iOSGameOnlineInfo") as? Bool ?? true
+            folderAnimation = UserDefaults.standard.object(forKey: "ARMSX2iOSFolderAnimation") as? Bool ?? true
             gameCardZoomAnimationEnabled = UserDefaults.standard.object(
                 forKey: "ARMSX2iOSGameCardZoomAnimationEnabled"
             ) as? Bool ?? true
@@ -514,7 +597,7 @@ extension SettingsStore {
             ) as? Bool ?? true
             hideMenuStatusBar = UserDefaults.standard.object(
                 forKey: "ARMSX2iOSHideMenuStatusBar"
-            ) as? Bool ?? false
+            ) as? Bool ?? true
             focusOrbsEnabled = UserDefaults.standard.object(
                 forKey: "ARMSX2iOSFocusOrbsEnabled"
             ) as? Bool ?? false

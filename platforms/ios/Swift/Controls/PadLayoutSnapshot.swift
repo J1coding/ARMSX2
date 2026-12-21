@@ -62,7 +62,8 @@ struct PadLayoutSnapshot: Codable, Equatable {
         landscape isLandscape: Bool,
         analogStickScale: CGFloat,
         includeHidden: Bool = false,
-        joined: Set<String> = []
+        joined: Set<String> = [],
+        functionIDs: [String] = []
     ) -> [PadEditorControlGeometry] {
         let shown = { (id: String) in includeHidden || isControlVisible(id) }
         func geometry(_ id: String, _ p: PadGroupPosition) -> PadEditorControlGeometry {
@@ -90,10 +91,64 @@ struct PadLayoutSnapshot: Codable, Equatable {
         let buttons = PadLayoutStore.perButtonIDs.filter { shown($0) && !joined.contains(PadLayoutStore.groupID(for: $0)) }.map {
             geometry($0, perButtonPosition(for: $0, landscape: isLandscape, areaW: size.width, areaH: size.height))
         }
-        let groups = PadLayoutStore.groupIDs.filter { (PadLayoutStore.clusterMembers[$0] == nil || joined.contains($0)) && shown($0) }.map {
+        let groups = (PadLayoutStore.groupIDs + functionIDs).filter { (PadLayoutStore.clusterMembers[$0] == nil || joined.contains($0)) && shown($0) }.map {
             geometry($0, position(for: $0, landscape: isLandscape))
         }
         return buttons + groups
+    }
+
+    /// Pack only missing controls. The editor freezes these positions on the first edit,
+    /// so moving one button never reflows the rest under the player's finger.
+    @MainActor func placingFunctionButtons(size: CGSize, landscape isLandscape: Bool,
+                                           macroIDs: [String]? = nil,
+                                           obstacles: () -> [CGRect]) -> Self {
+        guard size.width >= 44, size.height >= 44 else { return self }
+        let controller = SettingsStore.shared.controller
+        let ids = PadFunction.selected(controller.functionButtonMask).map(\.layoutID)
+            + (macroIDs ?? PadMacroLibrary.shared.enabledButtons.map(\.layoutID))
+        var positions = isLandscape ? landscape : portrait
+        let missing = ids.filter { positions[$0] == nil }
+        guard !missing.isEmpty else { return self }
+
+        var occupied = obstacles()
+        for id in ids {
+            guard let p = positions[id] else { continue }
+            let w = PadLayoutMetrics.touchLength(baseLength: 39, hitScale: p.hitScaleX)
+            let h = PadLayoutMetrics.touchLength(baseLength: 39, hitScale: p.hitScaleY)
+            occupied.append(CGRect(x: p.x * size.width - w / 2, y: p.y * size.height - h / 2, width: w, height: h))
+        }
+        let pitch: CGFloat = 46
+        let columns = max(1, min(9, Int((size.width - (isLandscape ? 124 : 8)) / pitch)))
+        let rows = max(1, Int((size.height - 32) / pitch))
+        var slots: [CGPoint] = []
+        var fallback: [(CGPoint, CGFloat)] = []
+        for row in 0..<rows {
+            let start = controller.functionButtonsBelow ? size.height - 48 : 28
+            let y = min(size.height - 22, max(22, start + CGFloat(row) * pitch * (controller.functionButtonsBelow ? -1 : 1)))
+            var free: [CGPoint] = []
+            for col in 0..<columns {
+                let x = size.width / 2 + (CGFloat(col) - CGFloat(columns - 1) / 2) * pitch
+                let center = CGPoint(x: x, y: y)
+                let target = CGRect(x: x - 22, y: y - 22, width: 44, height: 44)
+                let overlap = occupied.reduce(CGFloat.zero) { sum, rect in
+                    let intersection = rect.intersection(target)
+                    return sum + intersection.width * intersection.height
+                }
+                if overlap == 0 { free.append(center) } else { fallback.append((center, overlap)) }
+            }
+            let take = min(free.count, missing.count - slots.count)
+            slots += free.dropFirst((free.count - take) / 2).prefix(take)
+            if slots.count == missing.count { break }
+        }
+        // Keep every shortcut editable even on dense skins.
+        slots += fallback.sorted { $0.1 < $1.1 }.map(\.0)
+        for (id, point) in zip(missing, slots) {
+            positions[id] = PadGroupPosition(x: point.x / size.width, y: point.y / size.height,
+                                             scale: 1, hitScale: 44 / PadLayoutMetrics.minimumTouchLength)
+        }
+        var result = self
+        if isLandscape { result.landscape = positions } else { result.portrait = positions }
+        return result
     }
 
     /// True while no other control's own touch area reaches R1's. The face buttons' combo surface still can.
@@ -103,12 +158,6 @@ struct PadLayoutSnapshot: Codable, Equatable {
         return !pieces.contains { $0.id != "r1" && $0.hitFrame.intersects(r1) }
     }
 
-    /// True where the No JIT label would cover a landscape control from its usual place beside the pause button.
-    func reachesNoJITLabel(size: CGSize, analogStickScale: CGFloat) -> Bool {
-        let label = CGRect(x: size.width - 114, y: 16, width: 56, height: 28)
-        return controlGeometries(size: size, landscape: true, analogStickScale: analogStickScale)
-            .contains { $0.visibleFrame.intersects(label) }
-    }
 
     func portraitEnvelope(analogStickScale: CGFloat) -> (top: CGFloat, height: CGFloat) {
         let reference = CGSize(width: PadPortraitFit.referenceDeckWidth, height: PadPortraitFit.referenceDeckHeight)
@@ -125,6 +174,10 @@ struct PadLayoutSnapshot: Codable, Equatable {
     func fittedToPortraitDeck(_ fit: PadPortraitFit, size: CGSize, analogStickScale: CGFloat) -> PadLayoutSnapshot {
         var fitted = self
         fitted.portrait = Dictionary(uniqueKeysWithValues: PadLayoutStore.groupIDs.map { ($0, fit.fitted(position(for: $0, landscape: false), of: $0)) })
+        // Extra buttons live in normalized deck coordinates, not in the reference skin.
+        for (id, position) in portrait where isExtraPadButton(id) {
+            fitted.portrait[id] = position
+        }
         fitted.perButtonPortrait = Dictionary(uniqueKeysWithValues: perButtonPortrait.map { ($0.key, fit.fitted($0.value, of: $0.key)) })
 
         for g in fitted.controlGeometries(size: size, landscape: false, analogStickScale: analogStickScale) where !g.id.hasSuffix("stick") {
@@ -262,7 +315,12 @@ func isStick(_ id: String) -> Bool {
     id == "lstick" || id == "rstick"
 }
 
+func isExtraPadButton(_ id: String) -> Bool {
+    PadFunction.forLayout(id) != nil || PadMacroButton.isLayoutID(id)
+}
+
 func padEditorBaseSize(for id: String, isLandscape: Bool, analogStickScale: CGFloat) -> CGSize {
+    if isExtraPadButton(id) { return CGSize(width: 39, height: 39) }
     switch id {
     case "dpad", "action":
         let members = PadLayoutStore.clusterMembers[id] ?? []

@@ -12,16 +12,17 @@ import UIKit
 struct NativeMenuTabSwipeRecognizer: UIViewRepresentable {
     let isEnabled: Bool
     let onSwipe: (CGFloat) -> Void
+    var folderBackEnabled = false
 
     func makeUIView(context: Context) -> InstallerView {
         let view = InstallerView()
-        view.onSwipe = onSwipe
-        view.setEnabled(isEnabled)
+        updateUIView(view, context: context)
         return view
     }
 
     func updateUIView(_ uiView: InstallerView, context: Context) {
         uiView.onSwipe = onSwipe
+        uiView.folderBackEnabled = folderBackEnabled
         uiView.setEnabled(isEnabled)
     }
 
@@ -31,6 +32,8 @@ struct NativeMenuTabSwipeRecognizer: UIViewRepresentable {
 
     final class InstallerView: UIView, UIGestureRecognizerDelegate {
         var onSwipe: (CGFloat) -> Void = { _ in }
+        var folderBackEnabled = false
+        private var folderBackOnly = false
         private var recognizesTabSwipes = true
         private weak var gestureHost: UIView?
         private lazy var panGesture: UIPanGestureRecognizer = {
@@ -71,12 +74,14 @@ struct NativeMenuTabSwipeRecognizer: UIViewRepresentable {
 
         @objc
         private func handlePan(_ gesture: UIPanGestureRecognizer) {
-            guard gesture.state == .ended, let gestureHost else { return }
+            guard let gestureHost else { return }
+            guard gesture.state == .ended else { return }
             let translation = gesture.translation(in: gestureHost)
             let velocity = gesture.velocity(in: gestureHost)
             let projectedTranslation = translation.x + velocity.x * 0.12
             let usesDirectTranslation = abs(translation.x) >= 64
             let direction = usesDirectTranslation ? translation.x : projectedTranslation
+            guard !folderBackOnly || direction > 0 else { return }
             guard abs(direction) >= (usesDirectTranslation ? 64 : 96) else { return }
             onSwipe(direction)
         }
@@ -90,6 +95,7 @@ struct NativeMenuTabSwipeRecognizer: UIViewRepresentable {
                 return false
             }
             let velocity = pan.velocity(in: gestureHost)
+            if folderBackOnly && velocity.x <= 0 { return false }
             return abs(velocity.x) > abs(velocity.y) * 1.25
         }
 
@@ -108,10 +114,8 @@ struct NativeMenuTabSwipeRecognizer: UIViewRepresentable {
             let protectedTrailingEdge = gestureHost.bounds.width
                 - gestureHost.safeAreaInsets.right
                 - 24
-            guard location.x > protectedLeadingEdge,
-                  location.x < protectedTrailingEdge else {
-                return false
-            }
+            folderBackOnly = location.x <= protectedLeadingEdge
+            guard (!folderBackOnly || folderBackEnabled), location.x < protectedTrailingEdge else { return false }
 
             var touchedView: UIView? = touchView
             while let view = touchedView, view !== gestureHost {
@@ -124,7 +128,11 @@ struct NativeMenuTabSwipeRecognizer: UIViewRepresentable {
                        scrollView.alwaysBounceHorizontal
                            || scrollView.contentSize.width > scrollView.bounds.width + 24
                    ) {
-                    return false
+                    // Let the rail scroll back to its first item before a
+                    // rightward pull dismisses the folder.
+                    guard folderBackEnabled,
+                          folderBackOnly || scrollView.contentOffset.x <= -scrollView.adjustedContentInset.left + 1 else { return false }
+                    folderBackOnly = true
                 }
                 touchedView = view.superview
             }

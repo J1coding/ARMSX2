@@ -5,6 +5,11 @@
 
 #include "Config.h"
 #include "VMManager.h"
+#include "pcsx2/R5900.h"
+#include "pcsx2/EECycleRate.h"
+#include "pcsx2/EECycleRateSampler.h"
+#include "pcsx2/IopThread/IopThreadVm.h"
+#include "pcsx2/MTVU.h"
 #include "pcsx2/MTGS.h"
 #include "pcsx2/Host.h"
 #include "pcsx2/INISettingsInterface.h"
@@ -34,6 +39,7 @@
 }
 
 + (void)requestVMStop {
+    ARMSX2SetTimedMacroMask(0);
     s_requestVMStop.store(true);
     NSLog(@"[ARMSX2Bridge] VM stop requested");
 }
@@ -48,6 +54,7 @@
 
         const VMState state = VMManager::GetState();
         if (paused && state == VMState::Running) {
+            ARMSX2SetTimedMacroMask(0);
             VMManager::SetPaused(true);
             Console.WriteLn("@@IOS_VM_PAUSE@@ paused=1 reason=swiftui-menu");
         } else if (!paused && state == VMState::Paused) {
@@ -207,19 +214,15 @@
     });
 }
 
-#pragma mark - Frame-time history
+#pragma mark - Adaptive resolution
 
-// Returns the 150-sample PerformanceMetrics frame-time history as contiguous float data.
-+ (nonnull NSData *)frameTimeHistory {
-    const PerformanceMetrics::FrameTimeHistory& history = PerformanceMetrics::GetFrameTimeHistory();
-    return [NSData dataWithBytes:history.data() length:sizeof(history)];
-}
-
-// Current write cursor inside the ring buffer, so callers can read the most
-// recent N samples (those just before the cursor) rather than treating the
-// array as a linear window.
-+ (NSUInteger)frameTimeHistoryPos {
-    return (NSUInteger)PerformanceMetrics::GetFrameTimeHistoryPos();
++ (ARMSX2ResolutionWindow)resolutionWindow {
+    PerformanceMetrics::WindowSnapshot window;
+    if (VMManager::GetState() != VMState::Running || !PerformanceMetrics::TryGetWindowSnapshot(&window))
+        return {};
+    return {window.sequence, window.present_ms, window.present_budget_ms,
+            window.has_gpu_timer ? window.gpu_usage : -1.0f,
+            std::max({static_cast<float>(window.ee_usage), window.vu_usage, window.iop_usage})};
 }
 
 + (int)limiterMode
@@ -228,6 +231,53 @@
         return static_cast<int>(LimiterModeType::Nominal);
 
     return static_cast<int>(VMManager::GetLimiterMode());
+}
+
++ (void)stepRuntimeEECycleRate:(int)step completion:(void (^)(int))completion
+{
+    if (!VMManager::HasValidVM())
+        return;
+
+    Host::RunOnCPUThread([step, completion]() {
+        if (!VMManager::Internal::IsOnCPUThread() || !VMManager::HasValidVM() || !Cpu)
+            return;
+
+        using Limits = Pcsx2Config::SpeedhackOptions;
+        const int minimum = ARMSX2RetroAchievementsHardcoreActive() ? 0 : Limits::MIN_EE_CYCLE_RATE;
+        const int current = EECycleRate::GetEffective();
+        const int next = std::clamp<int>(current + std::clamp(step, -1, 1), minimum, Limits::MAX_EE_CYCLE_RATE);
+        if (next != current)
+        {
+            // Change only this VM. Reset the sampling window so the governor cannot
+            // immediately undo a step using measurements from the previous rate.
+            EmuConfig.Speedhacks.DynamicEECycleRate = false;
+            EmuConfig.Speedhacks.EECycleRate = static_cast<s8>(next);
+            EECycleRateSampler::OnLifecycleReset("virtual pad");
+        }
+        const int applied = EECycleRate::GetEffective();
+        dispatch_async(dispatch_get_main_queue(), ^{ completion(applied); });
+    }, false);
+}
+
++ (void)toggleRuntimeSkipMPEG:(void (^)(BOOL))completion
+{
+    if (!VMManager::HasValidVM())
+        return;
+
+    Host::RunOnCPUThread([completion]() {
+        if (!VMManager::Internal::IsOnCPUThread() || !VMManager::HasValidVM() || !Cpu)
+            return;
+
+        // The EE replaces sceMpegIsEnd when compiling/decoding a block. Invalidate
+        // only that processor's translations, leaving the game's INI intact.
+        IopThread::VmHold hold;
+        if (THREAD_VU1)
+            vu1Thread.WaitVU();
+        const bool enabled = !EmuConfig.Gamefixes.SkipMPEGHack;
+        EmuConfig.Gamefixes.SkipMPEGHack = enabled;
+        Cpu->Reset();
+        dispatch_async(dispatch_get_main_queue(), ^{ completion(enabled); });
+    }, false);
 }
 
 + (void)setRuntimeFastForwardEnabled:(BOOL)enabled speedPercent:(int)percent
@@ -408,6 +458,10 @@ extern "C" void ARMSX2_ApplyEffectivePresentFPSCap(void)
 
 + (BOOL)isVMPaused {
     return VMManager::GetState() == VMState::Paused;
+}
+
++ (BOOL)isVMExecuting {
+    return VMManager::GetState() == VMState::Running;
 }
 
 + (BOOL)hasBIOS {

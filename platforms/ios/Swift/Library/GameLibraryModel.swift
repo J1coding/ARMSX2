@@ -11,6 +11,7 @@ final class GameLibraryActivityState {
     var isLoading = false
     private var scheduledReloadTask: Task<Void, Never>?
     private var loadTask: Task<Void, Never>?
+    private var nextLoad: (@MainActor () async -> Void)?
     private var cachedRunningName: String?
     private var cachedRunningIdentifiers: Set<String> = []
 
@@ -39,17 +40,25 @@ final class GameLibraryActivityState {
     func startLoad(
         _ operation: @escaping @MainActor () async -> Void
     ) {
+        // File imports and cover downloads can finish during the initial
+        // scan. Coalesce their refreshes, but don't lose the final update.
+        nextLoad = operation
         guard loadTask == nil else { return }
         isLoading = true
         loadTask = Task { @MainActor [weak self] in
-            await operation()
             guard let self else { return }
+            while let scan = nextLoad {
+                nextLoad = nil
+                await scan()
+                guard !Task.isCancelled else { return }
+            }
             isLoading = false
             loadTask = nil
         }
     }
 
     func cancelLoad() {
+        nextLoad = nil
         loadTask?.cancel()
         loadTask = nil
         isLoading = false
@@ -77,7 +86,10 @@ final class GameLibraryActivityState {
 final class GameLibraryModel {
     static let shared = GameLibraryModel()
 
-    var games: [ISOEntry] = []
+    let arrangement = LibraryArrangement()
+    var games: [ISOEntry] = [] {
+        didSet { arrangement.reload(games) }
+    }
     @ObservationIgnored var externalCoverAutoDownloadAttemptedIDs = Set<String>()
     @ObservationIgnored var coverWorkTask: Task<Void, Never>?
     let gameLibraryActivity = GameLibraryActivityState()
@@ -255,12 +267,13 @@ final class GameLibraryModel {
         return (url, entry?.coverSignature)
     }
 
-    func downloadMissingCovers() {
+    func downloadMissingCovers(reviewMissing: Bool = true) {
         let targets = games.map(\.coverInfo)
         coverWorkTask?.cancel()
         coverWorkTask = Task { @MainActor in
-            _ = await coverStore.downloadMissingCovers(for: targets)
+            let summary = await coverStore.downloadMissingCovers(for: targets, reviewMissing: reviewMissing)
             guard !Task.isCancelled else { return }
+            if !summary.missing.isEmpty { coverStore.review = CoverReviewBatch(games: summary.missing) }
             loadGames()
         }
     }
@@ -371,10 +384,11 @@ final class GameLibraryModel {
         return ("Delete Game", success ? settings.localized("Game deleted.") : settings.localized("Could not delete this game file."))
     }
 
-    func importGames(_ urls: [URL], allowReplacingExistingFiles: Bool) -> [FileImportHandler.ImportedGame] {
+    func importGames(_ urls: [URL], allowReplacingExistingFiles: Bool,
+                     includeBIOS: Bool = false) -> [FileImportHandler.ImportedGame] {
         let importedGames = fileImporter.importURLs(
             urls,
-            preferredDestination: .game,
+            preferredDestination: includeBIOS ? .automatic : .game,
             allowReplacingExistingFiles: allowReplacingExistingFiles
         )
         loadGames()

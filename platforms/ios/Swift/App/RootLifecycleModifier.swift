@@ -65,8 +65,7 @@ struct RootLifecycleModifier: ViewModifier {
             session.startAutomaticGameIfNeeded()
         }
         .onChange(of: session.automaticGameStartupPending) { _, pending in
-            // Update the destination before releasing the startup music gate;
-            // controller-owned JIT prompts are not an emulation Quick Menu.
+            // Update the destination before releasing the startup music gate.
             menuControllerInput.setMenuActive(menuScreenActive)
             MenuAudioPackManager.shared.setMainInterfaceActive(mainAudioInterfaceActive)
             MenuAudioPackManager.shared.setAutomaticGameStartupActive(pending)
@@ -107,7 +106,6 @@ struct RootLifecycleModifier: ViewModifier {
             settings.appearance.restoreDefaultAppearanceAfterAutomaticNoJITIfNeeded(
                 jitAvailable: ARMSX2Bridge.isJITAvailable()
             )
-            session.resumeAutomaticGameAfterJITIfReady()
         }
         .onReceive(
             NotificationCenter.default.publisher(

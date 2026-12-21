@@ -32,6 +32,7 @@ enum DynamicBackgroundStyle: String, CaseIterable, Identifiable, Codable {
         // backed by the established PS2/PS3 engines. Preserve stored selections
         // across that migration instead of invalidating all appearance settings.
         switch rawValue {
+        case "spaceEngine": self = .playStation3XMBByMart
         case "frutigerEco", "dorfic", "frutigerMetro", "vectorbloom":
             self = .playStation2Menu
         case "frutigerAero", "darkAero", "technozen", "mcBling", "skeuomorphicAqua":

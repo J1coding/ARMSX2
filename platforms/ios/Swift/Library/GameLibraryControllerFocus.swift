@@ -327,7 +327,7 @@ struct GameLibraryControllerFocusScope<Content: View>: View {
     let focusState: GameLibraryControllerFocusState
     let gameID: String
     let isEnabled: Bool
-    let content: (Bool) -> Content
+    @ViewBuilder let content: (Bool) -> Content
 
     var body: some View {
         // Touch-only library browsing does not need one observable focus object

@@ -27,35 +27,8 @@ struct GameLibraryViewOptionsCover: View {
                             ? "Landscape"
                             : "Portrait"
                     ),
-                    cardScale: appearance.activeGameCardScaleBinding(isLandscape: controller.usesLandscapeGameCardScale),
-                    cardWidthScale: appearance.activeGameCardWidthScaleBinding(isLandscape: controller.usesLandscapeGameCardScale),
-                    cardHeightScale: appearance.activeGameCardHeightScaleBinding(isLandscape: controller.usesLandscapeGameCardScale),
-                    libraryVerticalPosition:
-                        appearance.activeGameLibraryVerticalPositionBinding(isLandscape: controller.usesLandscapeGameCardScale),
-                    gapScale: appearance.activeGameCardGapScaleBinding(isLandscape: controller.usesLandscapeGameCardScale),
-                    contentPaddingScale:
-                        appearance.activeGameCardContentPaddingScaleBinding(isLandscape: controller.usesLandscapeGameCardScale),
-                    verticalPaddingScale:
-                        appearance.activeGameCardVerticalPaddingScaleBinding(isLandscape: controller.usesLandscapeGameCardScale),
-                    textSpacingScale:
-                        appearance.activeGameCardTextSpacingScaleBinding(isLandscape: controller.usesLandscapeGameCardScale),
-                    gameNameTextScale:
-                        appearance.activeGameNameTextScaleBinding(isLandscape: controller.usesLandscapeGameCardScale),
-                    gameInfoTextScale:
-                        appearance.activeGameInfoTextScaleBinding(isLandscape: controller.usesLandscapeGameCardScale),
-                    cardCornerRadius: appearance.activeGameCardCornerRadiusBinding(isLandscape: controller.usesLandscapeGameCardScale),
-                    coverCornerRadius: appearance.activeGameCoverCornerRadiusBinding(isLandscape: controller.usesLandscapeGameCardScale),
-                    coverShadowStrength:
-                        appearance.activeGameCoverShadowStrengthBinding(isLandscape: controller.usesLandscapeGameCardScale),
-                    coverOpacity: appearance.activeGameCoverOpacityBinding(isLandscape: controller.usesLandscapeGameCardScale),
-                    bottomNavigationTabBarHeight:
-                        tabBar.activeBottomNavigationTabBarHeightBinding(isLandscape: controller.usesLandscapeGameCardScale),
-                    bottomNavigationTabBarIconScale:
-                        tabBar.activeBottomNavigationTabBarIconScaleBinding(isLandscape: controller.usesLandscapeGameCardScale),
-                    bottomNavigationTabBarLabelScale:
-                        tabBar.activeBottomNavigationTabBarLabelScaleBinding(isLandscape: controller.usesLandscapeGameCardScale),
-                    bottomNavigationTabBarClearance:
-                        tabBar.activeBottomNavigationTabBarClearanceBinding(isLandscape: controller.usesLandscapeGameCardScale),
+                    groups: LibraryLayoutMetric.groups(appearance: appearance, tabBar: tabBar,
+                                                       landscape: controller.usesLandscapeGameCardScale),
                     bottomNavigationTabBarShowsLabels:
                         tabBar.activeBottomNavigationTabBarShowsLabelsBinding(isLandscape: controller.usesLandscapeGameCardScale),
                     hideGamesScreenTitle:
@@ -103,6 +76,142 @@ struct GameLibraryViewOptionsCover: View {
     }
 }
 
+struct GameLibrarySkinGallery: View {
+    let controller: GameLibraryControllerCoordinator
+    let controllerInput: MenuControllerInputRouter?
+    var body: some View {
+        if let pending = controller.pendingAutomaticCustomSkinLaunch {
+            let launching = pending.purpose == .gameLaunch
+            let suppress = Binding(
+                get: { controller.pendingAutomaticCustomSkinLaunch?.doNotShowAgain ?? false },
+                set: { controller.pendingAutomaticCustomSkinLaunch?.doNotShowAgain = $0 }
+            )
+            VirtualPadSkinGallery(
+                controllerInput: controllerInput, gameName: pending.game.displayName,
+                proposals: pending.proposals, selectedID: pending.proposal.skinID,
+                layout: Binding(
+                    get: { controller.pendingAutomaticCustomSkinLaunch?.setCustomLayout ?? false },
+                    set: { controller.pendingAutomaticCustomSkinLaunch?.setCustomLayout = $0 }
+                ),
+                suppressPrompt: launching ? suppress : nil,
+                onSelect: { choice in
+                    guard let index = pending.proposals.firstIndex(where: { $0.skinID == choice.skinID }) else { return }
+                    controller.pendingAutomaticCustomSkinLaunch?.selectedProposalIndex = index
+                },
+                apply: { controller.completeAutomaticCustomSkinLaunch(apply: true) },
+                close: { controller.cancelAutomaticCustomSkinLaunch(playsReturnSound: true) },
+                skip: launching ? { controller.completeAutomaticCustomSkinLaunch(apply: false) } : nil
+            )
+        }
+    }
+}
+
+struct VirtualPadSkinGallery: View {
+    let controllerInput: MenuControllerInputRouter?
+    let gameName: String
+    let proposals: [AutomaticCustomSkinProposal]
+    let selectedID: String
+    let layout: Binding<Bool>
+    var suppressPrompt: Binding<Bool>? = nil
+    let onSelect: (AutomaticCustomSkinProposal) -> Void
+    let apply: () -> Void
+    let close: () -> Void
+    var skip: (() -> Void)? = nil
+    private var cancelTitle: String { skip == nil ? "Cancel" : "Cancel and Launch" }
+    private func cancel() { (skip ?? close)() }
+    @Environment(\.uiAccentColour) private var accent
+    @State private var settings = SettingsStore.shared
+
+    var body: some View {
+        GameLibraryForegroundPanel(maximumWidth: 720, maximumHeight: 720, onDismiss: close) {
+            NavigationStack {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text(gameName)
+                            .font(.headline)
+                            .accessibilityAddTraits(.isHeader)
+                        Toggle(settings.localized("Set Custom Layout"), isOn: layout)
+                            .controllerAccessibilityToggleTarget(id: "library.skin.layout",
+                                label: settings.localized("Set Custom Layout"), isOn: layout)
+                        if let suppressPrompt {
+                            Toggle(settings.localized("Do not show this again"), isOn: suppressPrompt)
+                        }
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 155, maximum: 310), spacing: 12)], spacing: 12) {
+                            ForEach(proposals, id: \.skinID) { proposal in
+                                skinTile(proposal, isSelected: selectedID == proposal.skinID)
+                            }
+                        }
+                    }
+                    .padding(16)
+                }
+                .toolbarBackground(.hidden, for: .navigationBar)
+                .navigationTitle(settings.localized("Virtual Pad Skin"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(settings.localized(cancelTitle), action: cancel)
+                            .controllerAccessibilityActionTarget(id: "library.skin.cancel",
+                                label: settings.localized(cancelTitle), action: cancel)
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(settings.localized("Apply"), action: apply)
+                            .controllerAccessibilityActionTarget(id: "library.skin.apply",
+                                label: settings.localized("Apply"), action: apply)
+                    }
+                }
+            }
+            .clearNavigationContainerBackground()
+            .glassSurface(clear: false, cornerRadius: 26)
+            .controllerAccessibilityNavigation(controllerInput: controllerInput,
+                scopeKey: "library.skin.gallery", priority: 640,
+                onBack: { close(); return true })
+        }
+    }
+
+    private func skinTile(_ proposal: AutomaticCustomSkinProposal, isSelected: Bool) -> some View {
+        let select = { onSelect(proposal) }
+        return Button(action: select) {
+            VStack(alignment: .leading, spacing: 6) {
+                artwork(proposal)
+                    .frame(maxWidth: .infinity)
+                    .aspectRatio(2.05, contentMode: .fit)
+                    .clipped()
+                    .accessibilityHidden(true)
+                HStack {
+                    Text(proposal.skinName)
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(2, reservesSpace: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if isSelected { Image(systemName: "checkmark.circle.fill").foregroundStyle(accent) }
+                    else if proposal.isCatalogListing { Image(systemName: "icloud.and.arrow.down").foregroundStyle(.secondary) }
+                }
+            }
+            .padding(8)
+            .background(.primary.opacity(0.07), in: .rect(cornerRadius: 14))
+            .overlay {
+                RoundedRectangle(cornerRadius: 14).strokeBorder(isSelected ? accent : .clear, lineWidth: 2)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .controllerAccessibilityActionTarget(id: "library.skin.\(proposal.skinID)", label: proposal.skinName, action: select)
+    }
+
+    @ViewBuilder private func artwork(_ proposal: AutomaticCustomSkinProposal) -> some View {
+        if let descriptor = VPadSkinLibraryStore.shared.descriptor(id: proposal.skinID) {
+            ControllerSkinArtworkPreview(descriptor: descriptor)
+        } else if let url = AutomaticCustomSkinManager.shared.previewURL(for: proposal) {
+            AsyncImage(url: url) { phase in
+                if let image = phase.image { image.resizable().scaledToFit() }
+                else { Image(systemName: "gamecontroller").font(.title2) }
+            }
+        } else {
+            Image(systemName: "gamecontroller").font(.title2)
+        }
+    }
+}
+
 struct GameLibraryContextMenuCover: View {
     let controller: GameLibraryControllerCoordinator
     let library: GameLibraryModel
@@ -125,6 +234,8 @@ struct GameLibraryContextMenuCover: View {
                     ),
                     selectedAction: selectedAction,
                     isGameRunning: library.isRunning(game),
+                    showsInlineAddOns: section == .root && controller.settings.appearance.showGameAddOnsInContextMenu,
+                    onAddOnDetailChanged: { controller.contextAddOnDetailOpen = $0 },
                     onPlayOrStop: {
                         controller.deferControllerContextMenuSelection(
                             .playOrStop,
@@ -142,6 +253,7 @@ struct GameLibraryContextMenuCover: View {
                     }
                 )
                 .isolatedMenuGlassContainer()
+                .onDisappear { controller.contextAddOnDetailOpen = false }
             }
         }
     }

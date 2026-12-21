@@ -435,13 +435,21 @@ struct ControllerMacrosSettingsView: View {
                 "controller.macros.\(action.rawValue).first",
                 "controller.macros.\(action.rawValue).second",
             ]
-        } + ["controller.macros.reset"]
+        } + ["controller.macros.studio", "controller.macros.reset"]
     }
 
     @State private var settings = SettingsStore.shared
 
     var body: some View {
         SettingsForm(order: Self.controllerTargetOrder) {
+            SettingsGroup("Timed Macros") {
+                NavigationLink {
+                    VirtualPadFunctionsPage()
+                } label: {
+                    Label("Macro Studio", systemImage: "timeline.selection")
+                }
+                .settingsRow("controller.macros.studio")
+            }
             ForEach(ControllerMacroAction.allCases) { action in
                 SettingsGroup(action.title, note: action.detail) {
                     SettingsPicker("First Button", id: "controller.macros.\(action.rawValue).first",

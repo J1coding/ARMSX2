@@ -45,12 +45,12 @@ final class PlayStation3XMBMartSplinePipeline {
     private var displacement: [Double]
 
     init(detailScale: Double = 1) {
-        let clampedScale = min(1, max(0.25, detailScale))
+        let clampedScale = min(4, max(0.25, detailScale))
         textureWidth = max(64, Int((256 * clampedScale).rounded()))
         textureHeight = max(16, Int((64 * clampedScale).rounded()))
         controlPoints = Array(
             repeating: 0,
-            count: max(12, Int((28 * clampedScale).rounded()))
+            count: max(12, Int((28 * min(1, clampedScale)).rounded()))
         )
         displacement = Array(
             repeating: 0,
@@ -245,7 +245,9 @@ final class PlayStation3XMBMartSplinePipeline {
 
             for index in 0..<controlPointCount {
                 let x = Double(index) / Double(max(1, controlPointCount - 1))
-                let kernelPosition = Double(row) * 0.93 + Double(index) * 0.61 + flow * 0.35
+                // Denser export rows interpolate the same field instead of changing the wave's phase.
+                let sampleRow = textureHeight > 64 ? Double(row) * 63 / Double(textureHeight - 1) : Double(row)
+                let kernelPosition = sampleRow * 0.93 + Double(index) * 0.61 + flow * 0.35
                 let lowerVector = positiveModulo(
                     Int(floor(kernelPosition)),
                     kernelVectorCount

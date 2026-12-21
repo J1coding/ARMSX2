@@ -115,7 +115,7 @@ extension PatchStore {
         }
     }
 
-    private func resolvedDatabaseURL(template: String, serial: String, crc: String, title: String) -> URL? {
+    func resolvedDatabaseURL(template: String, serial: String, crc: String, title: String) -> URL? {
         guard Self.isConfiguredDatabaseTemplate(template) else { return nil }
         if template.contains("${serial}") && serial.isEmpty { return nil }
         if template.contains("${crc}") && crc.isEmpty { return nil }
@@ -146,7 +146,7 @@ extension PatchStore {
 
     /// Caps downloaded patch files so a misconfigured or hostile source cannot push an
     /// arbitrarily large payload through the single-template download path.
-    private static let maxPatchDownloadBytes = 2_000_000
+    nonisolated static let maxPatchDownloadBytes = 2_000_000
 
     /// Validates a resolved download URL for the current single-template surface: only
     /// http/https with a real, non-loopback host. Broader private-range blocking and

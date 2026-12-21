@@ -11,6 +11,7 @@ enum QuickMenuDestination: Equatable {
     case cheats
     case retroAchievements
     case padLayout
+    case functionButtons
     case resetROM
     case clearCache
     case changeDisc

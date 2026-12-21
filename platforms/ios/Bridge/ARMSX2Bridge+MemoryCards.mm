@@ -52,6 +52,29 @@ static MemoryCardFileType ARMSX2MemoryCardFileTypeForSizeMB(NSInteger sizeMB)
 
 @implementation ARMSX2Bridge (MemoryCards)
 
++ (nullable NSData *)readPSVArchive:(nonnull NSURL *)url {
+    if (!url.isFileURL)
+        return nil;
+    auto archive = zip_open_managed(url.fileSystemRepresentation, ZIP_RDONLY, nullptr);
+    if (!archive || zip_get_num_entries(archive.get(), 0) != 1)
+        return nil;
+    zip_stat_t stat = {};
+    if (zip_stat_index(archive.get(), 0, 0, &stat) != 0 || !stat.name ||
+        !(stat.valid & ZIP_STAT_SIZE) || stat.size < 220 || stat.size > 8 * 1024 * 1024)
+        return nil;
+    NSString *name = [NSString stringWithUTF8String:stat.name];
+    if (![name.pathExtension.lowercaseString isEqualToString:@"psv"])
+        return nil;
+    auto file = zip_fopen_index_managed(archive.get(), 0, 0);
+    if (!file)
+        return nil;
+    NSMutableData *data = [NSMutableData dataWithLength:stat.size];
+    if (zip_fread(file.get(), data.mutableBytes, stat.size) != (zip_int64_t)stat.size)
+        return nil;
+    unsigned char extra;
+    return zip_fread(file.get(), &extra, 1) == 0 ? data : nil;
+}
+
 + (nullable NSString *)extractMemoryCardArchiveAtURL:(nonnull NSURL *)archiveURL {
     static const zip_uint64_t kMaxMemcardEntryBytes = 128 * 1024 * 1024;
     static const zip_int64_t kMaxMemcardTotalEntries = 64;

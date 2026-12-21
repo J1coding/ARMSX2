@@ -42,6 +42,7 @@ private struct ControllerNavigationResolvedOrbTarget: Equatable {
 /// the same presentation-level model: a new 0.34-second anchor transition starts
 /// from the field's currently displayed position instead of creating a new field.
 private struct ControllerNavigationMovingOrbOverlay: View {
+    @Environment(\.usesStaticControllerFocus) private var staticFocus
     let target: ControllerNavigationResolvedOrbTarget?
     let controllerInput: MenuControllerInputRouter?
 
@@ -52,7 +53,7 @@ private struct ControllerNavigationMovingOrbOverlay: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            if let displayedTarget, displayedTarget.id.hasPrefix("tab-bar.") {
+            if !staticFocus, let displayedTarget, displayedTarget.id.hasPrefix("tab-bar.") {
                 ControllerNavigationAnimatedOrbField(
                     targetID: displayedTarget.id,
                     targetFrame: displayedTarget.frame,
@@ -65,7 +66,7 @@ private struct ControllerNavigationMovingOrbOverlay: View {
                     showsNeonOutline: true
                 )
                 .opacity(isVisible ? 1 : 0)
-            } else if settings.appearance.focusOrbsEnabled, let displayedTarget {
+            } else if !staticFocus && settings.appearance.focusOrbsEnabled, let displayedTarget {
                 ControllerNavigationAnimatedOrbField(
                     targetID: displayedTarget.id,
                     targetFrame: displayedTarget.frame,
@@ -235,6 +236,11 @@ private struct ControllerNavigationOrbOverlayHostModifier: ViewModifier {
             orbScale: target.orbScale
         )
     }
+}
+
+extension EnvironmentValues {
+    /// A presentation can keep focus visible without running a decorative timeline.
+    @Entry var usesStaticControllerFocus = false
 }
 
 extension View {

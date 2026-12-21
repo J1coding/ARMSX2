@@ -195,6 +195,9 @@ struct SkinManifestControllerOverlay<InputZones: View>: View {
 
 // MARK: - Manifest v2 single button
 private struct SkinManifestButtonView: View {
+    @Environment(\.macroPlaybackArtwork) private var macroArtwork
+    @Environment(\.padBridge) private var padBridge
+    private var bridge: EmulatorBridge { padBridge ?? .shared }
     let button: ARMSX2PadButton
     let visualRect: CGRect
     let hitRect: CGRect
@@ -285,6 +288,7 @@ private struct SkinManifestButtonView: View {
 
     @ViewBuilder
     private var visualFace: some View {
+        let on = on || macroArtwork?.displaysPress(button) == true
         if on, let pressed = pressedImage ?? normalImage {
             Image(uiImage: pressed)
                 .resizable()
@@ -316,7 +320,7 @@ private struct SkinManifestButtonView: View {
     private func setPressed(_ pressed: Bool) {
         guard on != pressed else { return }
         on = pressed
-        EmulatorBridge.shared.setPadButton(button, pressed: pressed)
+        bridge.setPadButton(button, pressed: pressed)
         if pressed, SettingsStore.shared.controller.hapticFeedback {
             GameEventHaptics.shared.medium.impactOccurred()
         }

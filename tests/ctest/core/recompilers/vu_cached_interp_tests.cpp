@@ -367,6 +367,27 @@ TEST(VuCachedInterp, ReuploadedProgramRunsWithoutRecompiling)
 	EXPECT_EQ(VuCachedInterp::GetStats(1).blockCompiles, afterA2.blockCompiles);
 }
 
+TEST(VuCachedInterp, UploadRetainsUnchangedLinesOfActiveProgram)
+{
+	ASSERT_TRUE(RecompilerTestEnvironment::IsReady());
+	ScopedCachedEnable mode(true);
+	CpuIntVU1.Reset();
+	UploadProgram(1, 0, AddLoopProgram(8));
+	SeedAddLoop();
+	CpuIntVU1.Execute(4096);
+	const auto before = VuCachedInterp::GetStats(1);
+	std::array<u8, 1024> upload;
+	std::memcpy(upload.data(), VU1.Micro, upload.size());
+	upload[511] ^= 1;
+	upload.back() ^= 2;
+	CpuIntVU1.WriteMicro(0, upload.data(), static_cast<u32>(upload.size()));
+	SeedAddLoop();
+	CpuIntVU1.Execute(4096);
+	EXPECT_EQ(before.cacheMisses, VuCachedInterp::GetStats(1).cacheMisses);
+	EXPECT_FLOAT_EQ(VU1.VF[5].f.x, 13.0f);
+	EXPECT_EQ(std::memcmp(VU1.Micro, upload.data(), upload.size()), 0);
+}
+
 TEST(VuCachedInterp, ReuploadDifferingInOneWordCompilesAfresh)
 {
 	ASSERT_TRUE(RecompilerTestEnvironment::IsReady());
@@ -1797,6 +1818,138 @@ TEST(VuCachedInterp, MulOnePreservesSignAndFlagsExact)
 		};
 		AssertExactParity(vuIdx, "mul vf00.w", prog, seed);
 		ASSERT_FALSE(HasFailure()) << "VU" << vuIdx;
+	}
+}
+
+TEST(VuCachedInterp, MatrixChainPreservesAccumulatorFlagsAndIntegerStep)
+{
+	ASSERT_TRUE(RecompilerTestEnvironment::IsReady());
+	const u32 nop = VIADD_L(0, 0, 0);
+	for (const bool increment : {false, true})
+	{
+		const std::vector<VuOp> program = {
+			{increment ? VIADDI_L(3, 3, -1) : nop, VMULAx_U(mask::xyzw, 1, 5)},
+			{nop, VMADDAy_U(mask::xyzw, 2, 5)},
+			{nop, VMADDAz_U(mask::xyzw, 3, 5)},
+			{nop, VMADDw_U(mask::xyzw, 6, 4, 5)},
+			{nop, VCLIP_U(6, 6)},
+			{nop, VADD_U(mask::xyzw, 7, 6, 1)},
+			EBitNopPair(),
+			NopPair(),
+		};
+		for (const u32 edge : {0x3F800000u, 0x80000000u, 0x00800000u, 0x7FFFFFFFu})
+		{
+			AssertExactParity(1, "VU1 matrix", program, [&] {
+				for (u32 i = 1; i <= 5; ++i)
+					VU1.VF[i].f = {1.25f * i, -0.5f * i, 2.5f * i, 0.75f * i};
+				VU1.VF[5].UL[2] = edge;
+				VU1.VI[3].US[0] = 7;
+			});
+		}
+	}
+}
+
+TEST(VuCachedInterp, NormalTransformWithInterleavedLoads)
+{
+	ASSERT_TRUE(RecompilerTestEnvironment::IsReady());
+	for (u32 lanes : {mask::xyz, mask::xyzw})
+	{
+		// VF1 aliases an earlier source and must not be loaded before MULAx.
+		for (u32 target : {1u, 3u, 7u})
+		{
+			const std::vector<VuOp> program = {
+				{VLQI_L(mask::xyzw, 5, 1), VNOP_U()},
+				{VLQ_L(mask::xyzw, target, 1, 0), VMULAx_U(lanes, 1, 5)},
+				{VIADDI_L(3, 3, -1), VMADDAy_U(lanes, 2, 5)},
+				{VIADD_L(0, 0, 0), VMADDz_U(lanes, 6, 3, 5)},
+				EBitNopPair(), NopPair(),
+			};
+			AssertExactParity(1, "VU1 normal transform", program, [] {
+				for (u32 i = 1; i <= 6; ++i)
+					VU1.VF[i].f = {0.25f * i, -1.5f * i, 0.5f * i, 3.5f * i};
+				VU1.ACC.UL[3] = 0xBE800000u;
+				VU1.VI[1].US[0] = 0xFFFF;
+				std::memcpy(VU1.Mem + 0x3FF0, &VU1.VF[4], 16);
+				std::memcpy(VU1.Mem, &VU1.VF[2], 16);
+			});
+		}
+	}
+}
+
+TEST(VuCachedInterp, AffineTransformsPreserveMaskedLanesAndAccumulator)
+{
+	ASSERT_TRUE(RecompilerTestEnvironment::IsReady());
+	const u32 nop = VIADD_L(0, 0, 0);
+	for (u32 lanes : {mask::xyz, mask::xyzw})
+	{
+		for (u32 source : {0u, 5u})
+		{
+			const std::vector<VuOp> program = {
+				{nop, VMULAx_U(lanes, 1, 5)}, {nop, VMADDAy_U(lanes, 2, 5)},
+				{nop, VMADDAz_U(lanes, 3, 5)}, {nop, VMADDw_U(lanes, 5, 4, source)},
+				EBitNopPair(), NopPair(),
+			};
+			for (u32 w : {0x3F000000u, 0x00800000u, 0x7FFFFFFFu})
+			{
+				AssertExactParity(1, "masked affine transform", program, [&] {
+					for (u32 i = 1; i <= 5; ++i)
+						VU1.VF[i].f = {1.25f * i, -0.5f * i, 2.5f * i, 0.75f * i};
+					VU1.VF[4].UL[2] = w;
+					VU1.ACC.F[3] = -7.25f;
+				});
+			}
+		}
+	}
+}
+
+TEST(VuCachedInterp, QuadRunsWrapLocalMemoryAndVi)
+{
+	ASSERT_TRUE(RecompilerTestEnvironment::IsReady());
+	for (bool increment : {false, true})
+	{
+		std::vector<VuOp> program;
+		for (s16 j = 0; j < 4; ++j)
+			program.push_back({increment ? VLQI_L(mask::xyzw, 8 + j, 1) : VLQ_L(mask::xyzw, 8 + j, 1, j), VNOP_U()});
+		for (s16 j = 0; j < 4; ++j)
+			program.push_back({increment ? VSQI_L(mask::xyzw, 8 + j, 2) : VSQ_L(mask::xyzw, 8 + j, 2, j), VNOP_U()});
+		program.insert(program.end(), {EBitNopPair(), NopPair()});
+		AssertExactParity(1, "wrapped quad runs", program, [] {
+			VU1.VI[1].US[0] = 0xFFFE;
+			VU1.VI[2].US[0] = 0x03FF;
+			for (u32 i = 0; i < 64; ++i)
+				VU1.Mem[(0x3FE0 + i) & 0x3FFF] = static_cast<u8>(i + 1);
+		});
+	}
+}
+
+TEST(VuCachedInterp, ProjectionAndNormalPairsExact)
+{
+	ASSERT_TRUE(RecompilerTestEnvironment::IsReady());
+	const u32 nop = VIADD_L(vi::vi0, vi::vi0, vi::vi0);
+	const std::vector<VuOp> program = {
+		{VDIV_L(21, 0, 20, 0), VNOP_U()},
+		{VWAITQ_L(), VNOP_U()},
+		{nop, VMULq_U(mask::xyz, 10, 1)},
+		{nop, VOPMULA_U(mask::xyz, 10, 2)},
+		{nop, VOPMSUB_U(mask::xyz, 2, 2, 10)}, // overwrite one source, preserving W
+		{nop, VNOP_U()},
+		EBitNopPair(), NopPair(),
+	};
+	for (int vuIdx : {0, 1})
+	{
+		for (u32 x : {0x3F800001u, 0x80000000u, 0x00800000u, 0x7FFFFFFFu})
+		{
+			AssertExactParity(vuIdx, "projected cross product", program, [&] {
+				auto& vu = vuRegs[vuIdx];
+				vu.VF[1].f = {1.0f, 2.75f, -1.5f, 3.0f};
+				vu.VF[1].UL[0] = x;
+				vu.VF[2].f = {-3.5f, 0.25f, 5.0f, -7.5f};
+				vu.VF[10].F[3] = 9.0f;
+				vu.VF[20].F[0] = 3.0f;
+				vu.VF[21].F[0] = 2.0f;
+				vu.ACC.F[3] = -2.0f;
+			});
+		}
 	}
 }
 

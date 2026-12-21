@@ -5,7 +5,10 @@ import QuartzCore
 
 @MainActor
 private final class VirtualPadActionPressCoordinator {
-    static let shared = VirtualPadActionPressCoordinator()
+    static let shared = VirtualPadActionPressCoordinator(bridge: .shared)
+    private let bridge: EmulatorBridge
+
+    init(bridge: EmulatorBridge) { self.bridge = bridge }
 
     private var pressedSources: [VirtualPadActionButton: Set<String>] = [:]
     private var pulseTasks: [String: Task<Void, Never>] = [:]
@@ -28,7 +31,7 @@ private final class VirtualPadActionPressCoordinator {
 
         let isPressed = !sources.isEmpty
         if wasPressed != isPressed {
-            EmulatorBridge.shared.setPadButton(button.padButton, pressed: isPressed)
+            bridge.setPadButton(button.padButton, pressed: isPressed)
         }
     }
 
@@ -52,19 +55,6 @@ private final class VirtualPadActionPressCoordinator {
             self.pulseButtons.removeValue(forKey: source)
         }
     }
-}
-
-@MainActor
-func pulseVirtualPadActionButton(
-    _ button: VirtualPadActionButton,
-    source: String,
-    duration: TimeInterval = 0.075
-) {
-    VirtualPadActionPressCoordinator.shared.pulse(
-        button,
-        source: source,
-        duration: duration
-    )
 }
 
 @MainActor
@@ -249,7 +239,10 @@ final class VirtualPadTouchActionController {
     private var activeTapFireButton: VirtualPadActionButton?
     private var activeHoldFireButton: VirtualPadActionButton?
 
-    init(side: VirtualPadThumbstickSide) {
+    private let presses: VirtualPadActionPressCoordinator
+
+    fileprivate init(side: VirtualPadThumbstickSide, presses: VirtualPadActionPressCoordinator) {
+        self.presses = presses
         self.side = side
     }
 
@@ -475,7 +468,7 @@ final class VirtualPadTouchActionController {
 
     private func setAimPressed(_ pressed: Bool) {
         crosshairState.setAiming(pressed)
-        Self.setActionButton(
+        setActionButton(
             pressed: pressed,
             activeButton: &activeAimButton,
             selectedButton: SettingsStore.shared.dynamicThumbsticks.aimButton(for: side),
@@ -487,7 +480,7 @@ final class VirtualPadTouchActionController {
     }
 
     private func setTapFirePressed(_ pressed: Bool) {
-        Self.setActionButton(
+        setActionButton(
             pressed: pressed,
             activeButton: &activeTapFireButton,
             selectedButton: SettingsStore.shared.dynamicThumbsticks.fireButton(for: side),
@@ -497,7 +490,7 @@ final class VirtualPadTouchActionController {
 
     private func setHoldFirePressed(_ pressed: Bool) {
         if pressed && automaticFireIsBlocked {
-            Self.setActionButton(
+            setActionButton(
                 pressed: false,
                 activeButton: &activeHoldFireButton,
                 selectedButton: SettingsStore.shared.dynamicThumbsticks.holdFireButton(for: side),
@@ -505,7 +498,7 @@ final class VirtualPadTouchActionController {
             )
             return
         }
-        Self.setActionButton(
+        setActionButton(
             pressed: pressed,
             activeButton: &activeHoldFireButton,
             selectedButton: SettingsStore.shared.dynamicThumbsticks.holdFireButton(for: side),
@@ -528,7 +521,7 @@ final class VirtualPadTouchActionController {
         side == .left ? "leftThumbstick" : "rightThumbstick"
     }
 
-    private static func setActionButton(
+    private func setActionButton(
         pressed: Bool,
         activeButton: inout VirtualPadActionButton?,
         selectedButton: VirtualPadActionButton,
@@ -536,12 +529,12 @@ final class VirtualPadTouchActionController {
     ) {
         if pressed {
             if let previous = activeButton, previous != selectedButton {
-                VirtualPadActionPressCoordinator.shared.set(previous, source: source, pressed: false)
+                presses.set(previous, source: source, pressed: false)
             }
             activeButton = selectedButton
-            VirtualPadActionPressCoordinator.shared.set(selectedButton, source: source, pressed: true)
+            presses.set(selectedButton, source: source, pressed: true)
         } else if let button = activeButton {
-            VirtualPadActionPressCoordinator.shared.set(button, source: source, pressed: false)
+            presses.set(button, source: source, pressed: false)
             activeButton = nil
         }
     }
@@ -552,10 +545,21 @@ final class VirtualPadTouchActionController {
 /// the Metal viewport while VirtualControllerView continues driving input.
 @MainActor
 final class VirtualPadTouchActionSession {
-    let left = VirtualPadTouchActionController(side: .left)
-    let right = VirtualPadTouchActionController(side: .right)
+    let left: VirtualPadTouchActionController
+    let right: VirtualPadTouchActionController
+    private let presses: VirtualPadActionPressCoordinator
 
-    init() {
+    func pulse(_ button: VirtualPadActionButton, source: String) {
+        presses.pulse(button, source: source)
+    }
+
+    init(bridge: EmulatorBridge = .shared) {
+        let presses = bridge === EmulatorBridge.shared
+            ? VirtualPadActionPressCoordinator.shared
+            : VirtualPadActionPressCoordinator(bridge: bridge)
+        self.presses = presses
+        left = VirtualPadTouchActionController(side: .left, presses: presses)
+        right = VirtualPadTouchActionController(side: .right, presses: presses)
         refreshHardcoreAutomaticFireRestriction()
     }
 

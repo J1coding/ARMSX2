@@ -9,6 +9,8 @@ struct SettingsDestination: View {
 
     var body: some View {
         switch pane {
+        case .quickSettings:
+            QuickSettingsView()
         case .language:
             LanguageSettingsView()
         case .appearance:
@@ -85,6 +87,8 @@ struct SettingsDestination: View {
             VirtualPadSkinsPage()
         case .virtualPadButtons:
             VirtualPadButtonsPage()
+        case .virtualPadFunctions:
+            VirtualPadFunctionsPage()
         case .virtualPadDynamic:
             VirtualPadDynamicPage()
         case .menuSounds:

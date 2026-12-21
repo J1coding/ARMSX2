@@ -116,6 +116,7 @@ enum SettingsOptions {
         (100, "100% (Default)"), (75, "75%"), (67, "67%"), (50, "50%")
     ]
 
+
     static let textureFiltering: [(id: Int, title: String)] = [
         (0, "Nearest (Pixelated)"), (1, "Bilinear (Forced)"), (2, "Bilinear (PS2 Default)"),
         (3, "Bilinear (Forced excl. Sprite)")

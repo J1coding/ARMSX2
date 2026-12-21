@@ -3,12 +3,8 @@
 
 import Foundation
 
-/// Bumps `upscale_multiplier` in 0.25 steps from the core's frame-time history,
-/// polled roughly every 500 ms and changed no more often. Floor 1.0 (native PS2);
-/// the ceiling is the UpscaleMultiplier set when adaptive was enabled, raised
-/// only by the user. Over the last ~60 samples, above 22 ms drops a step and
-/// below 14 ms raises one. Writes go through SettingsStore.upscaleMultiplier
-/// (clamped, applied on the GS thread); a per-game INI value overrides the toggle.
+/// Adjust only after two consistent performance windows at the same cadence.
+/// The nominal PS2 refresh and a presentation-only cap are different clocks.
 @MainActor
 @Observable
 final class FrameTimeDynamicResolutionController {
@@ -30,13 +26,9 @@ final class FrameTimeDynamicResolutionController {
     private static let step: Float = 0.25
     /// Min clamp — never below native PS2.
     private static let minMultiplier: Float = 1.0
-    /// Smoothing window — last 60 samples (~1 second at 60 Hz).
-    private static let smoothingWindow: Int = 60
-    private static let reduceThresholdMs: Float = 22.0
-    private static let increaseThresholdMs: Float = 14.0
-    /// Minimum non-zero samples required to act. Derived, because when this and
-    /// the window were both 60 one 0 ms frame left 59 and silenced the poll.
-    private static let minSamplesForAction: Int = smoothingWindow / 2
+    @ObservationIgnored private var lastSequence: UInt32 = 0
+    @ObservationIgnored private var lastBudget: Float = 0
+    @ObservationIgnored private var pendingStep: Float = 0
     /// Window after one of our own writes during which an observed change is
     /// treated as our echo rather than a manual user change.
     private static let ownWriteEchoWindow: TimeInterval = 1.0
@@ -126,6 +118,8 @@ final class FrameTimeDynamicResolutionController {
     }
 
     private func stopTimer() {
+        lastSequence = 0
+        pendingStep = 0
         pollTimer?.invalidate()
         pollTimer = nil
     }
@@ -140,36 +134,25 @@ final class FrameTimeDynamicResolutionController {
 
     private func poll() {
         guard !heldForCapture else { return }
-        // A per-game value, when present, overrides the global enable for the
-        // running game: absent uses the global setting, 0 forces off, 1 on.
-        if let perGame = ARMSX2Bridge.perGameINIBoolIfPresent(
-            Self.perGameSection,
-            key: Self.perGameKey,
-            forISO: nil
-        ), !perGame.boolValue {
+        // Let core auto-tune own resolution during its trials and measurements.
+        guard !SettingsStore.shared.autoTune,
+              ARMSX2Bridge.perGameINIBoolIfPresent(Self.perGameSection, key: Self.perGameKey,
+                                                   forISO: nil)?.boolValue != false else {
+            pendingStep = 0
             return
         }
 
-        let data = ARMSX2Bridge.frameTimeHistory()
-        let total = data.count / MemoryLayout<Float>.size
-        guard total > 0 else { return }
-
-        // Collect the most recent `smoothingWindow` non-zero samples before
-        // the cursor, wrapping around the ring buffer.
-        let cursor = Int(ARMSX2Bridge.frameTimeHistoryPos())
-        var samples: [Float] = []
-        samples.reserveCapacity(Self.smoothingWindow)
-        data.withUnsafeBytes { raw in
-            let buffer = raw.bindMemory(to: Float.self)
-            for i in 0..<Self.smoothingWindow {
-                let idx = ((cursor - 1 - i) % total + total) % total
-                let value = buffer[idx]
-                if value > 0 { samples.append(value) }
-            }
+        let window = ARMSX2Bridge.resolutionWindow()
+        guard window.sequence != 0, window.frameMs > 0, window.budgetMs > 0 else {
+            pendingStep = 0
+            return
         }
-        guard samples.count >= Self.minSamplesForAction else { return }
-
-        let smoothed: Float = samples.reduce(0, +) / Float(samples.count)
+        guard window.sequence != lastSequence else { return }
+        if window.sequence != lastSequence &+ 1 || abs(window.budgetMs - lastBudget) > 0.1 {
+            pendingStep = 0
+        }
+        lastSequence = window.sequence
+        lastBudget = window.budgetMs
 
         // Manual-change tracking: if UpscaleMultiplier moved by more than a
         // step-and-a-half from our last write and we didn't write recently,
@@ -186,20 +169,19 @@ final class FrameTimeDynamicResolutionController {
 
         let canChange = now.timeIntervalSince(lastChangeAt) >= Self.minChangeInterval
 
-        // Hysteresis: above 22 ms drop one step, below 14 ms raise one step.
-        if smoothed > Self.reduceThresholdMs,
-           currentMultiplier > Self.minMultiplier,
-           canChange {
-            let newValue = max(Self.minMultiplier, currentMultiplier - Self.step)
-            guard newValue != currentMultiplier else { return }
-            commitChange(newValue: newValue, now: now)
-        } else if smoothed < Self.increaseThresholdMs,
-                  currentMultiplier < maxMultiplier,
-                  canChange {
-            let newValue = min(maxMultiplier, currentMultiplier + Self.step)
-            guard newValue != currentMultiplier else { return }
-            commitChange(newValue: newValue, now: now)
+        let ratio = window.frameMs / window.budgetMs
+        let gpuKnown = window.gpuUsage >= 0
+        let gpuBound = gpuKnown ? window.gpuUsage >= 80 : window.cpuUsage < 85
+        let canRecover = gpuKnown ? ratio < 1.05 && window.gpuUsage < 65 : ratio < 0.84
+        let change: Float = ratio > 1.32 && gpuBound ? -Self.step : (canRecover ? Self.step : 0)
+        guard canChange, change != 0, pendingStep == change else {
+            pendingStep = change
+            return
         }
+        pendingStep = 0
+        let newValue = min(maxMultiplier, max(Self.minMultiplier, currentMultiplier + change))
+        guard newValue != currentMultiplier else { return }
+        commitChange(newValue: newValue, now: now)
     }
 
     /// Sets the new multiplier on SettingsStore, so the Graphics tab and Q-Menu

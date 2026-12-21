@@ -346,7 +346,8 @@ struct PadEditorView: View {
                     layoutSnapshot: editor.trying ? editor.shownSnapshot() : editor.drawnSnapshot(),
                     skinDescriptor: shownSkin,
                     largeLayout: largeLayout,
-                    fitScale: fit?.scale ?? (isBuiltIn ? builtIn.scale : nil)
+                    fitScale: fit?.scale ?? (isBuiltIn ? builtIn.scale : nil),
+                    onFunction: { _ in } // Try mode previews presses without running VM commands.
                 )
                 .allowsHitTesting(editor.trying)
                 .accessibilityHidden(!editor.trying)

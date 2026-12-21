@@ -6,6 +6,12 @@ import Foundation
 import SwiftUI
 import UIKit
 
+// Core Graphics may drop the last reference on a background render queue.
+nonisolated private func releaseFramePixels(_ info: UnsafeMutableRawPointer?,
+                                             _ data: UnsafeRawPointer, _ size: Int) {
+    if let info { Unmanaged<AnyObject>.fromOpaque(info).release() }
+}
+
 // MARK: - PlayStation3XMBByMartMetalRenderer
 
 private struct XMBBackgroundUniforms {
@@ -88,13 +94,12 @@ final class PlayStation3XMBMartMetalRenderer: NSObject, MTKViewDelegate {
 
     @MainActor
     init?(
-        view: MTKView,
+        device: MTLDevice,
         renderMode: PlayStation3XMBMartRenderMode,
         sessionStartTime: TimeInterval,
         geometryDetailScale: Double
     ) {
-        guard let device = view.device,
-            let commandQueue = device.makeCommandQueue(),
+        guard let commandQueue = device.makeCommandQueue(),
             let library = PlayStation3XMBByMartShaderLibrary.makeLibrary(device: device),
             let backgroundVertex = library.makeFunction(name: "xmbBackgroundVertex"),
             let backgroundFragment = library.makeFunction(name: "xmbBackgroundFragment"),
@@ -109,12 +114,12 @@ final class PlayStation3XMBMartMetalRenderer: NSObject, MTKViewDelegate {
         let backgroundDescriptor = MTLRenderPipelineDescriptor()
         backgroundDescriptor.vertexFunction = backgroundVertex
         backgroundDescriptor.fragmentFunction = backgroundFragment
-        backgroundDescriptor.colorAttachments[0].pixelFormat = view.colorPixelFormat
+        backgroundDescriptor.colorAttachments[0].pixelFormat = .bgra8Unorm
 
         let waveDescriptor = MTLRenderPipelineDescriptor()
         waveDescriptor.vertexFunction = waveVertex
         waveDescriptor.fragmentFunction = waveFragment
-        waveDescriptor.colorAttachments[0].pixelFormat = view.colorPixelFormat
+        waveDescriptor.colorAttachments[0].pixelFormat = .bgra8Unorm
         waveDescriptor.colorAttachments[0].isBlendingEnabled = true
         waveDescriptor.colorAttachments[0].sourceRGBBlendFactor = .sourceAlpha
         waveDescriptor.colorAttachments[0].destinationRGBBlendFactor = .oneMinusSourceAlpha
@@ -124,7 +129,7 @@ final class PlayStation3XMBMartMetalRenderer: NSObject, MTKViewDelegate {
         let particleDescriptor = MTLRenderPipelineDescriptor()
         particleDescriptor.vertexFunction = particleVertex
         particleDescriptor.fragmentFunction = particleFragment
-        particleDescriptor.colorAttachments[0].pixelFormat = view.colorPixelFormat
+        particleDescriptor.colorAttachments[0].pixelFormat = .bgra8Unorm
         particleDescriptor.colorAttachments[0].isBlendingEnabled = true
         particleDescriptor.colorAttachments[0].sourceRGBBlendFactor = .one
         particleDescriptor.colorAttachments[0].destinationRGBBlendFactor = .one
@@ -145,11 +150,9 @@ final class PlayStation3XMBMartMetalRenderer: NSObject, MTKViewDelegate {
             return nil
         }
 
-        let clampedDetailScale = min(1, max(0.25, geometryDetailScale))
-        let gridResolution = max(
-            32,
-            min(100, Int((100 * clampedDetailScale).rounded()))
-        )
+        let clampedDetailScale = min(4, max(0.25, geometryDetailScale))
+        // Two vertices per column per strip; 181 is the last safe UInt16 grid.
+        let gridResolution = min(181, max(32, Int((100 * clampedDetailScale).rounded())))
         let grid = Self.makeWaveGrid(resolution: gridResolution)
         guard
             let waveVertexBuffer = device.makeBuffer(
@@ -243,12 +246,20 @@ final class PlayStation3XMBMartMetalRenderer: NSObject, MTKViewDelegate {
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
 
     func draw(in view: MTKView) {
-        let elapsed = max(0, CFAbsoluteTimeGetCurrent() - sessionStartTime)
+        let now = CFAbsoluteTimeGetCurrent()
+        prepareFrame(elapsed: max(0, now - sessionStartTime), paletteTime: now)
+        guard let descriptor = view.currentRenderPassDescriptor,
+              let drawable = view.currentDrawable,
+              let buffer = encodeFrame(descriptor, size: view.drawableSize) else { return }
+        buffer.present(drawable)
+        buffer.commit()
+    }
+
+    private func prepareFrame(elapsed: TimeInterval, paletteTime: TimeInterval) {
         splineTime = elapsed
         particleTime = particleTimeOffset + elapsed
 
         if let theme {
-            let paletteTime = CFAbsoluteTimeGetCurrent()
             let progress = paletteTransitionProgress(at: paletteTime)
             if renderMode == .fullBackground {
                 let gradient = PlayStation3XMBMartThemeResolver.backgroundGradient(
@@ -295,12 +306,14 @@ final class PlayStation3XMBMartMetalRenderer: NSObject, MTKViewDelegate {
             }
         }
 
-        guard let descriptor = view.currentRenderPassDescriptor,
-            let drawable = view.currentDrawable,
-            let commandBuffer = commandQueue.makeCommandBuffer(),
+    }
+
+    private func encodeFrame(_ descriptor: MTLRenderPassDescriptor, size: CGSize,
+                             pointScale: Float = 1) -> MTLCommandBuffer? {
+        guard let commandBuffer = commandQueue.makeCommandBuffer(),
             let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: descriptor)
         else {
-            return
+            return nil
         }
 
         if renderMode == .fullBackground {
@@ -309,10 +322,54 @@ final class PlayStation3XMBMartMetalRenderer: NSObject, MTKViewDelegate {
         if renderMode != .particlesOnly {
             encodeWave(encoder: encoder)
         }
-        encodeParticles(encoder: encoder, drawableSize: view.drawableSize)
+        encodeParticles(encoder: encoder, drawableSize: size, pointScale: pointScale)
         encoder.endEncoding()
-        commandBuffer.present(drawable)
-        commandBuffer.commit()
+        return commandBuffer
+    }
+
+    // ImageRenderer cannot draw an MTKView. Render the same pass into CPU-readable
+    // storage and keep that storage alive only as long as the image provider.
+    @MainActor
+    func captureFrame(size: CGSize, pointScale: Float, at date: Date) async throws -> CGImage {
+        let device = commandQueue.device
+        let width = Int(size.width), height = Int(size.height)
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
+        descriptor.usage = .renderTarget
+        descriptor.storageMode = .shared
+        let alignment = device.minimumLinearTextureAlignment(for: .bgra8Unorm)
+        let stride = (width * 4 + alignment - 1) / alignment * alignment
+        guard let pixels = device.makeBuffer(length: stride * height, options: .storageModeShared),
+              let texture = pixels.makeTexture(descriptor: descriptor, offset: 0, bytesPerRow: stride)
+        else { throw WallpaperCaptureError.render }
+        let pass = MTLRenderPassDescriptor()
+        let color = pass.colorAttachments[0]!
+        color.texture = texture
+        color.loadAction = .clear
+        color.clearColor = MTLClearColorMake(0, 0, 0, renderMode == .fullBackground ? 1 : 0)
+        color.storeAction = .store
+        let time = date.timeIntervalSinceReferenceDate
+        prepareFrame(elapsed: max(0, time - sessionStartTime), paletteTime: time)
+        guard let buffer = encodeFrame(pass, size: size, pointScale: pointScale) else {
+            throw WallpaperCaptureError.render
+        }
+        let completed = await withCheckedContinuation { continuation in
+            buffer.addCompletedHandler { continuation.resume(returning: $0.status == .completed) }
+            buffer.commit()
+        }
+        guard completed else { throw WallpaperCaptureError.render }
+        let owner = Unmanaged.passRetained(pixels as AnyObject)
+        guard let provider = CGDataProvider(dataInfo: owner.toOpaque(), data: pixels.contents(),
+                                          size: pixels.length, releaseData: releaseFramePixels) else {
+            owner.release()
+            throw WallpaperCaptureError.render
+        }
+        guard let image = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
+                                  bytesPerRow: stride, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: [.byteOrder32Little, CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue)],
+                                  provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+        else { throw WallpaperCaptureError.render }
+        return image
     }
 
     private func encodeBackground(encoder: MTLRenderCommandEncoder) {
@@ -354,7 +411,8 @@ final class PlayStation3XMBMartMetalRenderer: NSObject, MTKViewDelegate {
 
     private func encodeParticles(
         encoder: MTLRenderCommandEncoder,
-        drawableSize: CGSize
+        drawableSize: CGSize,
+        pointScale: Float
     ) {
         guard particleCount > 0, let particleBuffer else { return }
         let rendersParticleOverlay = renderMode == .particlesOnly
@@ -379,7 +437,7 @@ final class PlayStation3XMBMartMetalRenderer: NSObject, MTKViewDelegate {
             sizing: SIMD4(
                 Float(settings.particleSizeBase),
                 Float(settings.particleSizeVariance),
-                rendersParticleOverlay ? Float(1.5 * particleControls.size) : 1,
+                (rendersParticleOverlay ? Float(1.5 * particleControls.size) : 1) * pointScale,
                 rendersParticleOverlay
                     ? Float(1 - particleControls.verticalLevel * 2)
                     : 0

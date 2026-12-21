@@ -6,6 +6,245 @@ import UIKit
 import GameController
 import Observation
 
+extension View {
+    /// Compact controls that leave their live content visible and interactive.
+    func liveEditingPanel() -> some View {
+        padding(10)
+            .frame(maxWidth: 430)
+            .background(.regularMaterial, in: .rect(cornerRadius: 14))
+            .padding(.horizontal, 12)
+            .padding(.top, 6)
+    }
+}
+
+private struct GameplayMacroRecorderPanel: View {
+    let recorder: GameplayMacroRecorder
+    let overlay: GameplayOverlayModel
+    @State private var countdown: Int?
+    @State private var editing = false
+    @State private var confirmRewind = false
+    @State private var confirmDiscard = false
+    @State private var showJoysticks = false
+
+    var body: some View {
+        let liveStep = activeStep
+        let plan = PadMacroPreviewPlan(steps: liveStep.map { recorder.steps + [$0] } ?? recorder.steps)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Label(recorder.recording ? "Recording" : overlay.macroReplayElapsed != nil ? "Playing Take" : "Macro Recorder",
+                      systemImage: recorder.recording ? "record.circle.fill" : overlay.macroReplayElapsed != nil ? "play.fill" : "waveform")
+                    .foregroundStyle(recorder.recording ? Color.red : Color.primary)
+                    .font(.caption.bold())
+                Spacer()
+                Text("\(recorder.elapsed / 1000).\(recorder.elapsed % 1000 / 100) s")
+                    .font(.caption.monospacedDigit())
+                Button {
+                    countdown = nil
+                    if recorder.recording || !recorder.steps.isEmpty { confirmDiscard = true }
+                    else { overlay.finishMacroTest() }
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                }
+                .accessibilityLabel("Exit Recorder")
+                .disabled(overlay.macroTestBusy || overlay.macroTestRestoreFailed)
+            }
+            if overlay.macroTestBusy {
+                ProgressView(overlay.macroTakePreparing ? "Saving Starting Point…" :
+                                overlay.macroReplayPreparing ? "Preparing Playback…" :
+                                overlay.macroRewinding ? "Rewinding…" : "Restoring Game…").font(.caption)
+            } else if overlay.macroTestRestoreFailed {
+                Text("Restore failed. If a memory card is busy, let the game run briefly before retrying.")
+                    .font(.caption2)
+                HStack {
+                    Button("Retry Restore") { overlay.finishMacroTest() }
+                    Button("Continue Test") { overlay.resumeMacroTestAfterRestoreFailure() }
+                }
+                .buttonStyle(.bordered)
+            } else {
+                controls
+                timeline(plan)
+                if recorder.recording && recorder.options.recordSticks && showJoysticks {
+                    PadMacroJoystickOctagons(axes: recorder.manualJoysticks, liveAxes: recorder.current?.sticks,
+                                             onSelect: recorder.setJoystick)
+                }
+                if recorder.full {
+                    Text("Step limit reached. Trim this take or use a lower stick detail on the next one.")
+                        .font(.caption2).foregroundStyle(.orange)
+                } else if recorder.recording, let liveStep {
+                    Text(liveStep.glyphs).font(.caption.monospaced()).lineLimit(1)
+                        .foregroundStyle(.secondary)
+                } else if overlay.macroRecorderRestoreRecovery {
+                    Text("The game is running to finish memory-card work. Try Save or Rewind again shortly.")
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .liveEditingPanel()
+        .task(id: countdown != nil) {
+            guard let initial = countdown else { return }
+            for value in stride(from: initial, through: 1, by: -1) {
+                countdown = value
+                do { try await Task.sleep(for: .seconds(1)); try Task.checkCancellation() }
+                catch { return }
+            }
+            countdown = nil
+            overlay.startMacroTake()
+        }
+        .alert("Rewind This Take?", isPresented: $confirmRewind) {
+            Button("Rewind", role: .destructive) { overlay.rewindMacroTake() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This restores the start of the take and clears the recording when the reload succeeds.")
+        }
+        .alert("Discard Recording?", isPresented: $confirmDiscard) {
+            Button("Discard Take", role: .destructive) { overlay.finishMacroTest() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Your previous game position will be restored.")
+        }
+        .sheet(isPresented: $editing, onDismiss: overlay.resumeMacroTakeAfterEdit) { editTake }
+    }
+
+    @ViewBuilder
+    private func timeline(_ plan: PadMacroPreviewPlan) -> some View {
+        if let replayElapsed = overlay.macroReplayElapsed {
+            let elapsed = Double(replayElapsed)
+            PadMacroTimelineBar(plan: plan, selection: recorder.selected, elapsed: elapsed,
+                                playing: true, activePreviewStep: plan.clip(at: elapsed)?.id) { _ in }
+        } else {
+            PadMacroTimelineBar(plan: plan, selection: recorder.selected,
+                                elapsed: recorder.recording ? Double(plan.durationMS) : nil,
+                                playing: recorder.recording, canSelectWhilePlaying: true) { id in
+                guard recorder.steps.contains(where: { $0.id == id }) else { return }
+                recorder.selected = id
+                if recorder.recording { overlay.pauseMacroTakeForEdit() }
+                editing = true
+            }
+            .accessibilityHidden(recorder.recording)
+        }
+    }
+
+    private var activeStep: PadMacroStep? {
+        guard recorder.recording, let sample = recorder.current else { return nil }
+        let length = max(1, recorder.elapsed - sample.timeMS)
+        if sample.hasInput {
+            return PadMacroStep(id: liveStepID, keys: PadMacroKey.allCases.filter { sample.mask & $0.mask != 0 },
+                                holdMS: length, delayMS: 0, sticks: sample.sticks)
+        }
+        return PadMacroStep(id: liveStepID, delayMS: length)
+    }
+
+    @State private var liveStepID = UUID()
+
+    private var controls: some View {
+        HStack(spacing: 8) {
+            if let countdown {
+                Button("Cancel \(countdown)", systemImage: "timer") { self.countdown = nil }
+            } else if overlay.macroReplayElapsed != nil {
+                Button("Stop Playback", systemImage: "stop.fill") { overlay.stopMacroTakePlayback() }
+            } else if recorder.recording {
+                Button("Stop", systemImage: "stop.fill") { overlay.stopMacroTake() }
+                    .tint(.red)
+                Button("Edit", systemImage: "slider.horizontal.3") {
+                    overlay.pauseMacroTakeForEdit()
+                    editing = true
+                }
+                .disabled(recorder.steps.isEmpty && recorder.current?.hasInput != true)
+                if recorder.options.recordSticks {
+                    Button("Sticks", systemImage: "circle.grid.cross") { showJoysticks.toggle() }
+                        .accessibilityLabel(showJoysticks ? "Hide Joystick Directions" : "Show Joystick Directions")
+                }
+            } else {
+                Button("Record", systemImage: "record.circle") {
+                    if recorder.options.countdown > 0 { countdown = recorder.options.countdown }
+                    else { overlay.startMacroTake() }
+                }
+                .tint(.red)
+                .disabled(!recorder.steps.isEmpty || overlay.macroRecorderRestoreRecovery)
+                Button { overlay.playMacroTake() } label: { Image(systemName: "play.fill") }
+                    .disabled(recorder.macro == nil)
+                    .accessibilityLabel("Play Take")
+                    .accessibilityHint("Reloads the starting point and plays the recorded inputs.")
+                Button {
+                    if recorder.steps.isEmpty { overlay.rewindMacroTake() }
+                    else { confirmRewind = true }
+                } label: { Image(systemName: "backward.end.fill") }
+                    .accessibilityLabel("Rewind to Save State")
+                Button { editing = true } label: { Image(systemName: "slider.horizontal.3") }
+                    .disabled(recorder.steps.isEmpty)
+                    .accessibilityLabel("Edit Recorded Inputs")
+                Spacer(minLength: 0)
+                Button("Edit Recorded Macro", systemImage: "pencil") { overlay.editRecordedMacro() }
+                    .disabled(recorder.macro == nil)
+            }
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+    }
+
+    private var editTake: some View {
+        NavigationStack {
+            Form {
+                Picker("Step", selection: Binding(get: { recorder.selected }, set: { recorder.selected = $0 })) {
+                    Text("Select a step").tag(nil as UUID?)
+                    ForEach(Array(recorder.steps.enumerated()), id: \.element.id) { index, step in
+                        Text("\(index + 1). \(step.hasInput ? step.glyphs : "Wait")").tag(Optional(step.id))
+                    }
+                }
+                if let step = recorder.steps.first(where: { $0.id == recorder.selected }) {
+                    Section("Timing") {
+                        if step.hasInput {
+                            Stepper("Hold: \(step.holdMS) ms", value: binding(step, \.holdMS),
+                                    in: PadMacroStep.minHold...PadMacroStep.maxHold, step: 10)
+                        }
+                        Stepper("Wait: \(step.delayMS) ms", value: binding(step, \.delayMS),
+                                in: 0...PadMacroStep.maxDelay, step: 10)
+                    }
+                    Section("Controller") {
+                        PadMacroControllerPalette(
+                            selectedKeys: Set(step.keys),
+                            selectedSticks: step.sticks,
+                            onTap: { key in toggleTakeKey(key, step: step) },
+                            onJoystick: { joystick, direction in updateTakeJoystick(joystick, direction: direction, step: step) }
+                        )
+                        if let sticks = step.sticks {
+                            PadMacroStickFineAdjustments(sticks: sticks) { binding(step, \.sticks).wrappedValue = $0 }
+                        }
+                        Button("Delete Step", role: .destructive) { recorder.remove(step.id) }
+                    }
+                }
+            }
+            .navigationTitle("Edit Take")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { editing = false } }
+            }
+            .onAppear { if recorder.selected == nil { recorder.selected = recorder.steps.first?.id } }
+        }
+    }
+
+    private func toggleTakeKey(_ key: PadMacroKey, step: PadMacroStep) {
+        var updated = step
+        if updated.keys.contains(key) { updated.keys.removeAll { $0 == key } }
+        else { updated.keys.append(key) }
+        recorder.edit(updated)
+    }
+
+    private func updateTakeJoystick(_ joystick: PadMacroJoystick, direction: PadMacroJoystickDirection?, step: PadMacroStep) {
+        let axes = joystick.setting(direction?.axes ?? 0x7f7f, in: step.sticks ?? PadMacroStep.neutralSticks)
+        binding(step, \.sticks).wrappedValue = axes == PadMacroStep.neutralSticks ? nil : axes
+    }
+
+    private func binding<T>(_ step: PadMacroStep, _ key: WritableKeyPath<PadMacroStep, T>) -> Binding<T> {
+        Binding(get: { recorder.steps.first(where: { $0.id == step.id })?[keyPath: key] ?? step[keyPath: key] },
+                set: { value in
+                    guard var current = recorder.steps.first(where: { $0.id == step.id }) else { return }
+                    current[keyPath: key] = value
+                    recorder.edit(current)
+                })
+    }
+}
+
 private struct GameScreenSizePreferenceKey: PreferenceKey {
     static let defaultValue: CGSize = .zero
     static func reduce(value: inout CGSize, nextValue: () -> CGSize) {
@@ -39,7 +278,6 @@ struct GameScreenView: View {
     @State private var menuButtonHidden = false
     @State private var vmMenuAvailable = false
     @State private var gameMenuAvailable = false
-    @State private var noJITFallbackActive = false
     @State private var feedback: GameplayFeedback
     @State private var shortcuts: GameplayShortcutCoordinator
     @State private var overlay: GameplayOverlayModel
@@ -58,6 +296,35 @@ struct GameScreenView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        gameplayWithDeviceHooks
+            .onChange(of: overlay.macroRecorder?.recording) { _, _ in
+                overlay.updateRuntimeOverlayPause()
+            }
+            .onChange(of: session.emulationSessionID) { _, _ in
+                shortcuts.cancelPadMacro()
+                if overlay.macroTest != nil || overlay.macroTestBusy {
+                    overlay.abandonMacroTest()
+                    overlay.updateRuntimeOverlayPause()
+                }
+            }
+            .persistentSystemOverlays(.hidden)
+    }
+
+    private var gameplayDecorated: some View {
+        gameplayLayout
+        // Gameplay must not move when an overlay raises a keyboard.
+        .ignoresSafeArea(.keyboard)
+        .accessibilityHidden(overlay.overlayRoute != .hidden)
+        .overlay { gameplayFeedbackOverlay }
+        .overlay { gameplayMenuOverlay }
+        .overlay(alignment: .top) { saveStateUndoOverlay }
+        .overlay(alignment: .top) { macroTestOverlay }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: overlay.overlayRoute)
+        .onAppear(perform: startPresentation)
+        .onDisappear(perform: stopPresentation)
+    }
+
+    private var gameplayLayout: some View {
         GeometryReader { geo in
             // The window.
             let screen = CGSize(
@@ -93,18 +360,18 @@ struct GameScreenView: View {
                                 skinDescriptor: effectivePadSkinDescriptor,
                                 touchActionSession: touchActionSession,
                                 largeLayout: usesLargeLayout(windowSize: screen),
-                                fitScale: pad.scale
+                                fitScale: pad.scale,
+                                onFunction: performPadFunction,
+                                onMacro: performPadMacro,
+                                testMacroButton: testMacroButton
                             )
                             .padding(padInsets)
+                            .environment(\.macroPlaybackArtwork, shortcuts)
                             .id(padRebuildToken)
                             .gameplayLaunchChrome(visible: session.gameplayLaunchControlsVisible)
                         }
                         dynamicCrosshairOverlay
-                        menuButtonOverlay(noJITBelow: pad?.layout.reachesNoJITLabel(
-                            size: CGSize(width: screen.width - padInsets.leading - padInsets.trailing, height: screen.height),
-                            analogStickScale: CGFloat(settings.controller.analogStickScale)
-                        ) == true)
-                            // The pad leaves the top right free for this, in every language.
+                        menuButtonOverlay
                             .environment(\.layoutDirection, .leftToRight)
                             .padding(padInsets)
                             .gameplayLaunchChrome(visible: session.gameplayLaunchControlsVisible)
@@ -153,9 +420,13 @@ struct GameScreenView: View {
                                     skinDescriptor: effectivePadSkinDescriptor,
                                     touchActionSession: touchActionSession,
                                     largeLayout: usesLargeLayout(windowSize: screen),
-                                    fitScale: pad.scale
+                                    fitScale: pad.scale,
+                                    onFunction: performPadFunction,
+                                    onMacro: performPadMacro,
+                                    testMacroButton: testMacroButton
                                 )
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .environment(\.macroPlaybackArtwork, shortcuts)
                                 .gameplayLaunchChrome(visible: session.gameplayLaunchControlsVisible)
                             }
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -164,7 +435,7 @@ struct GameScreenView: View {
                     }
                     .overlay(alignment: .topTrailing) {
                         if !menuButtonHidden || menuButtonRevealed {
-                            menuButtonCluster()
+                            menuButton()
                                 .padding(.top, 8)
                                 .padding(.trailing, 4)
                                 .gameplayLaunchChrome(visible: session.gameplayLaunchControlsVisible)
@@ -179,10 +450,6 @@ struct GameScreenView: View {
             // Off the safe region, not the preference: the status bar moves one, not the other.
             .onChange(of: geo.size) { _, _ in syncFullscreenStateFromWindow() }
         }
-        // Gameplay must not move when an overlay raises a keyboard.
-        .ignoresSafeArea(.keyboard)
-        // An overlay owns focus; the pad and menu button under it stay out of reach.
-        .accessibilityHidden(overlay.overlayRoute != .hidden)
         .onPreferenceChange(GameScreenSizePreferenceKey.self) { size in
             // The window, so only a real rotation reaches this.
             let landscape = size.width > size.height
@@ -190,9 +457,10 @@ struct GameScreenView: View {
                 screenIsLandscape = landscape
             }
         }
-        .overlay {
-            GameplayToastOverlays(feedback: feedback, livePreviewToast: overlay.runtimePerGameLivePreviewToast)
-        }
+    }
+
+    private var gameplayFeedbackOverlay: some View {
+        GameplayToastOverlays(feedback: feedback, livePreviewToast: overlay.runtimePerGameLivePreviewToast)
         .overlay {
             if showsGameplayControllerShortcutHelp, overlay.overlayRoute == .hidden {
                 GameplayControllerShortcutHelpOverlay(
@@ -202,8 +470,10 @@ struct GameScreenView: View {
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
         }
-        .overlay {
-            GameplayOverlayHost(
+    }
+
+    private var gameplayMenuOverlay: some View {
+        GameplayOverlayHost(
                 overlay: overlay,
                 feedback: feedback,
                 userVirtualPadVisible: $session.userVirtualPadVisible,
@@ -218,11 +488,10 @@ struct GameScreenView: View {
                 screenIsLandscape: screenIsLandscape,
                 applyControllerSkin: applyControllerSkin,
                 finishRuntimePadLayoutEditing: finishRuntimePadLayoutEditing
-            )
-        }
-        .overlay(alignment: .top) { saveStateUndoOverlay }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: overlay.overlayRoute)
-        .onAppear {
+        )
+    }
+
+    private func startPresentation() {
             let nativeEmulationOnlyMode = ARMSX2Bridge.isEmulationOnlyModeActive()
             // Back on a stripped VM, do not recreate what Emulation-Only Mode released.
             if !session.isEmulationOnlyMode && nativeEmulationOnlyMode {
@@ -239,8 +508,11 @@ struct GameScreenView: View {
             refreshRuntimeMenuState()
             feedback.consumePendingRetroAchievementsToast()
             enterEmulationOnlyModeIfReady()
-        }
-        .onDisappear {
+    }
+
+    private func stopPresentation() {
+            shortcuts.cancelPadMacro()
+            overlay.abandonMacroTest()
             overlay.resumeGameplayTask?.cancel()
             overlay.resumeGameplayTask = nil
             overlay.releaseAllQuickMenuPresentationResources()
@@ -249,9 +521,13 @@ struct GameScreenView: View {
             feedback.achievementsBanner.cancelDismiss()
             cancelMenuButtonReveal()
             leaveGameplaySystemChromeMode()
-        }
-        // VM pause follows `overlayRoute` alone: any route but `.hidden` keeps it paused.
+    }
+
+    private var gameplayWithSessionHooks: some View {
+        gameplayDecorated
+        // Pause ownership also covers a stopped take and save-state I/O.
         .onChange(of: overlay.overlayRoute) { _, route in
+            if route != .hidden { shortcuts.cancelPadMacro() }
             if route == .hidden { (overlay.pauseMenuChild, overlay.pauseCardFoldMemory) = (nil, nil) }
             if route == .paused {
                 // Child dismissal and background re-entry reach the card without an open action.
@@ -261,7 +537,8 @@ struct GameScreenView: View {
             updateRuntimeControllerMenuOwnership()
             overlay.scheduleInactiveQuickMenuResourceRelease(for: route, reduceMotion: reduceMotion)
         }
-        .onChange(of: shortcuts.operationActive) { _, _ in
+        .onChange(of: shortcuts.operationActive) { _, active in
+            if active { shortcuts.cancelPadMacro() }
             overlay.updateRuntimeOverlayPause()
             updateRuntimeControllerMenuOwnership()
         }
@@ -269,6 +546,7 @@ struct GameScreenView: View {
             guard request != nil,
                   overlay.overlayRoute == .hidden,
                   !shortcuts.operationActive else { return }
+            if overlay.macroTest != nil { overlay.finishMacroTest(); return }
             if settings.controller.hapticFeedback { GameEventHaptics.shared.medium.impactOccurred() }
             controllerInput?.setMenuActive(true)
             controllerInput?.playFeedback(.tabTransition)
@@ -276,22 +554,28 @@ struct GameScreenView: View {
             overlay.overlayRoute = .paused
         }
         .onChange(of: controllerInput?.latestEmulationShortcutRequest) { _, request in
-            guard let request, overlay.overlayRoute == .hidden else { return }
+            guard let request, overlay.overlayRoute == .hidden, overlay.macroTest == nil else { return }
             shortcuts.handleEmulationControllerShortcut(request.shortcut)
         }
         // Not scenePhase: this view lives in SDL's UIKit scene, where it stays .background.
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+            shortcuts.cancelPadMacro()
+            if overlay.macroTest != nil { overlay.finishMacroTest() }
             wasBackgrounded = true
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             syncFullscreenStateFromWindow()
             // Back from the background, open the pause menu so resuming is deliberate.
-            if wasBackgrounded && overlay.overlayRoute == .hidden {
+            if wasBackgrounded && overlay.overlayRoute == .hidden && overlay.macroTest == nil {
                 refreshRuntimeMenuState()
                 overlay.overlayRoute = .paused
             }
             wasBackgrounded = false
         }
+    }
+
+    private var gameplayWithChromeHooks: some View {
+        gameplayWithSessionHooks
         .onChange(of: fullScreen) { _, isEnabled in
             applyFullscreenState(isEnabled)
         }
@@ -321,6 +605,10 @@ struct GameScreenView: View {
                 enterEmulationOnlyModeIfReady()
             }
         }
+    }
+
+    private var gameplayWithDeviceHooks: some View {
+        gameplayWithChromeHooks
         .onReceive(NotificationCenter.default.publisher(for: .ARMSX2iOSRuntimeMenuStateChanged)) { _ in
             refreshRuntimeMenuState()
         }
@@ -344,23 +632,15 @@ struct GameScreenView: View {
         .onReceive(NotificationCenter.default.publisher(for: .ARMSX2RetroAchievements)) { _ in
             feedback.consumePendingRetroAchievementsToast()
         }
-        .persistentSystemOverlays(.hidden)
     }
 
     @ViewBuilder
-    private func menuButtonOverlay(noJITBelow: Bool) -> some View {
+    private var menuButtonOverlay: some View {
         if !menuButtonHidden || menuButtonRevealed {
             VStack {
                 HStack {
                     Spacer()
-                    if noJITBelow {
-                        VStack(alignment: .trailing, spacing: 0) {
-                            menuButton()
-                            noJITLabel
-                        }
-                    } else {
-                        menuButtonCluster()
-                    }
+                    menuButton()
                 }
                 .padding([.top, .trailing], 8)
                 Spacer()
@@ -370,6 +650,7 @@ struct GameScreenView: View {
 
     private func menuButton() -> some View {
         Button {
+            if overlay.macroTest != nil { overlay.finishMacroTest(); return }
             controllerInput?.setMenuActive(true)
             MenuAudioPackManager.shared.playEvent(.tabTransition)
             if settings.controller.hapticFeedback { GameEventHaptics.shared.light.impactOccurred() }
@@ -382,28 +663,8 @@ struct GameScreenView: View {
         .accessibilityHint(settings.localized("Opens the pause menu"))
     }
 
-    private func menuButtonCluster() -> some View {
-        HStack(spacing: 6) {
-            noJITLabel
-            menuButton()
-        }
-    }
-
-    @ViewBuilder
-    private var noJITLabel: some View {
-        if noJITFallbackActive {
-            Text(settings.localized("No JIT"))
-                .font(.caption.weight(.semibold))
-                .uiCriticalForegroundStyle()
-                .padding(.horizontal, 9)
-                .padding(.vertical, 6)
-                .background(.black.opacity(0.40), in: Capsule())
-                .allowsHitTesting(false)
-                .accessibilityLabel(settings.localized("No JIT mode"))
-        }
-    }
-
     private func enterEmulationOnlyModeIfReady() {
+        guard overlay.macroTest == nil, !overlay.macroTestBusy else { return }
         session.enterEmulationOnlyModeIfReady(presentation: makeEmulationOnlyPresentation)
     }
 
@@ -578,15 +839,11 @@ struct GameScreenView: View {
         let identity = runtimePadLayoutIdentity(from: runtimeSettings)
         // Some titles report their settings serial before save states are ready.
         let gameReady = identity != nil || ARMSX2Bridge.hasValidSaveStateGame()
-        let noJITActive = ARMSX2Bridge.isNoJITFallbackActive() && !ARMSX2Bridge.isAppStoreBuild()
         if vmMenuAvailable != vmRunning {
             vmMenuAvailable = vmRunning
         }
         if gameMenuAvailable != gameReady {
             gameMenuAvailable = gameReady
-        }
-        if noJITFallbackActive != noJITActive {
-            noJITFallbackActive = noJITActive
         }
         if let identity {
             AutomaticCustomSkinManager.shared.materializeAcceptedAssignment(
@@ -643,7 +900,8 @@ struct GameScreenView: View {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(5))
                 // Only play counts: not the pause card, the live preview, or time in the library.
-                if overlay.overlayRoute == .hidden, !overlay.runtimeOverlayPauseActive, appState.currentScreen == .playing,
+                if overlay.overlayRoute == .hidden, !overlay.runtimeOverlayPauseActive, overlay.macroTest == nil,
+                   appState.currentScreen == .playing,
                    UIApplication.shared.applicationState == .active, ARMSX2Bridge.isVMRunning() {
                     SaveStateAutoSave.shared.tick(5)
                 }
@@ -651,13 +909,93 @@ struct GameScreenView: View {
         }
     }
 
+    @ViewBuilder
+    private var macroTestOverlay: some View {
+        if let test = overlay.macroTest, overlay.overlayRoute == .hidden {
+            if let recorder = overlay.macroRecorder {
+                GameplayMacroRecorderPanel(recorder: recorder, overlay: overlay)
+            } else {
+            VStack(spacing: 5) {
+                HStack(spacing: 10) {
+                    Label(test.button?.rapidFire == nil ? "Macro Test" : "Rapid Fire Test",
+                          systemImage: "gamecontroller.fill")
+                        .font(.caption.bold())
+                    if overlay.macroTestBusy {
+                        ProgressView().controlSize(.small).accessibilityLabel("Restoring game")
+                    } else {
+                        Button(overlay.macroTestRestoreFailed ? "Retry Restore" : "End Test") {
+                            overlay.finishMacroTest()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                    }
+                }
+                Text(macroTestStatus(test))
+                    .font(.caption2)
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(.secondary)
+                if overlay.macroTestRestoreFailed {
+                    Button("Continue Test") { overlay.resumeMacroTestAfterRestoreFailure() }
+                        .font(.caption)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .background(.regularMaterial, in: .rect(cornerRadius: 14))
+            .padding(.top, 6)
+            }
+        }
+    }
+
+    private func macroTestStatus(_ test: GameplayMacroTest) -> String {
+        if overlay.macroTestBusy { return "Restoring your previous game position…" }
+        if overlay.macroTestRestoreFailed { return "If the card is busy, continue the test briefly, then try ending it again." }
+        if let button = test.button, let pattern = button.rapidFire {
+            return "\(pattern.activation.title) · " + (shortcuts.activeMacroButton == button.id
+                ? "Pulsing…" : "Try the highlighted \(button.title) button.")
+        }
+        if let gesture = shortcuts.lastMacroGesture {
+            return shortcuts.activeMacroButton != nil ? "Playing: \(gesture.title)" : "Last input: \(gesture.title)"
+        }
+        return "Try the highlighted \(test.button?.title ?? "macro") button."
+    }
+
+    private func performPadMacro(_ button: PadMacroButton, _ edge: PadMacroButtonEdge) {
+        if edge == .cancel { shortcuts.handlePadMacro(button, edge: edge); return }
+        guard overlay.overlayRoute == .hidden, !overlay.runtimeOverlayPauseActive,
+              appState.currentScreen == .playing else { return }
+        if let test = overlay.macroTest, test.button?.id != button.id { return }
+        shortcuts.handlePadMacro(button, edge: edge)
+    }
+
+    private func performPadFunction(_ function: PadFunction) {
+        if function == .recordMacro, overlay.overlayRoute == .hidden, appState.currentScreen == .playing {
+            overlay.toggleDirectMacroRecording()
+            return
+        }
+        guard overlay.overlayRoute == .hidden, !overlay.runtimeOverlayPauseActive,
+              appState.currentScreen == .playing else { return }
+        if overlay.macroTest != nil {
+            feedback.presentStatusMessage("Function shortcuts are disabled during a macro test.")
+            return
+        }
+        shortcuts.handlePadFunction(function)
+    }
+
     private var effectiveVirtualPadVisible: Bool {
+        if overlay.macroTest != nil { return true }
         if session.isEmulationOnlyMode {
             return session.emulationOnlyPresentation.showsVirtualControls
         }
         return session.userVirtualPadVisible &&
             (!settings.controller.autoHideVirtualPadWhenControllerConnected || !externalControllerConnected) &&
             overlay.overlayRoute != .pausedPresenting(.padLayout)
+    }
+
+    private var testMacroButton: PadMacroButton? {
+        guard var button = overlay.macroTest?.button else { return nil }
+        button.enabled = true
+        return button
     }
 
     private var effectivePadLayoutSnapshot: PadLayoutSnapshot? {

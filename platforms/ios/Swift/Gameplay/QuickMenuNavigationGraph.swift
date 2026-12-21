@@ -25,6 +25,7 @@ struct QuickMenuNavigationGraph {
         static let perGame = "quick-menu.per-game"
         static let gameController = "quick-menu.game-controller"
         static let controllerSkin = "quick-menu.controller-skin"
+        static let functionButtons = "quick-menu.function-buttons"
         static let editPadLayout = "quick-menu.edit-pad-layout"
         static let saveStates = "quick-menu.save-states"
         static let shaders = "quick-menu.shaders"
@@ -53,6 +54,7 @@ struct QuickMenuNavigationGraph {
         if gameMenuAvailable { rows.append(ControllerTargetID.perGame) }
         rows.append(ControllerTargetID.controllerSkin)
         if !hidesPadLayoutEditorForController { rows.append(ControllerTargetID.editPadLayout) }
+        rows.append(ControllerTargetID.functionButtons)
         return rows
     }
 
@@ -198,6 +200,7 @@ struct QuickMenuNavigationGraph {
         if gameMenuAvailable { contentOrder.append(perGame) }
         contentOrder.append(controllerSkin)
         if !hidesPadLayoutEditorForController { contentOrder.append(editPad) }
+        contentOrder.append(ControllerTargetID.functionButtons)
         if gameMenuAvailable { contentOrder.append(gameController) }
         if gameMenuAvailable || vmMenuAvailable {
             contentOrder.append(saveStates)
@@ -240,6 +243,7 @@ struct QuickMenuNavigationGraph {
         if gameMenuAvailable { leftColumn.append(perGame) }
         leftColumn.append(controllerSkin)
         if !hidesPadLayoutEditorForController { leftColumn.append(editPad) }
+        leftColumn.append(ControllerTargetID.functionButtons)
 
         var rightColumn = [resume]
         if gameMenuAvailable { rightColumn.append(gameController) }
@@ -331,6 +335,7 @@ struct QuickMenuNavigationGraph {
         if !hidesPadLayoutEditorForController {
             contentOrder.append(ControllerTargetID.editPadLayout)
         }
+        contentOrder.append(ControllerTargetID.functionButtons)
         if gameMenuAvailable {
             contentOrder.append(ControllerTargetID.gameController)
         }

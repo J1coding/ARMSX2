@@ -405,6 +405,21 @@ namespace NoJITImprovements
 		EE_TAPE_COLD static EE_RET_TYPE Slow_Chain(EE_ARGS)
 		{
 			const u32 pc = Taken ? static_cast<u32>(br) : blk->fallthrough_pc;
+			if constexpr (Taken)
+			{
+				// JR/JALR never fall through. Reuse that link for a second caller
+				// without growing the cache line or touching the single-target hot path.
+				if (blk->taken_pc == 0 && (blk->flags & BLOCK_FLAG_HAS_CACHED_DELAY))
+				{
+					const u32 jump = g_ee_pool_code[blk->pool_offset + blk->instruction_count - 1u];
+					if ((jump & 0xFC00003Eu) == 0x08u)
+					{
+						if (IsChainable(blk->fallthrough_link, pc, ctx))
+							EE_CHAIN_TO(blk->fallthrough_link);
+						blk->fallthrough_link = blk->taken_link;
+					}
+				}
+			}
 			EEBlockHeader* const next = FindBlock(pc);
 			if (next && IsChainable(next, pc, ctx))
 			{
@@ -472,18 +487,26 @@ namespace NoJITImprovements
 			EE_STOP();
 		}
 
-		// The taken exit at another EE cycle rate: the interpreter scales the charge. The spin skip is not for these.
-		EE_TAPE_COLD static EE_RET_TYPE Slow_ScaledExit(EE_ARGS)
+		// The selector is stable until the tape returns to the CPU event loop.
+		// Keep the scaled charge local across links, without the 1x spin shortcut.
+		static EE_RET_TYPE ScaledExit(EE_ARGS)
 		{
 			const u32 tar = static_cast<u32>(br);
 			ctx->lastBranchTo = tar;
-			cpuRegs.branch = 0;
-			cpuRegs.cycle = cycle;
-			g_deferred.block = nullptr;
-			*ctx->cpuBlockCycles = rem + static_cast<u32>(blk->taken_total) * ctx->eighths;
-			intUpdateCPUCycles();
-			rem = *ctx->cpuBlockCycles;
-			cycle = cpuRegs.cycle;
+			rem += static_cast<u32>(blk->taken_total) * ctx->eighths;
+			if (ctx->scaledRate != 0) [[likely]]
+				cycle += ChargeBlockCycles(rem, ctx->scaledRate);
+			else
+			{
+				// Pending delay-slot exception or instrumented cycle accounting.
+				cpuRegs.branch = 0;
+				cpuRegs.cycle = cycle;
+				g_deferred.block = nullptr;
+				*ctx->cpuBlockCycles = rem;
+				intUpdateCPUCycles();
+				rem = *ctx->cpuBlockCycles;
+				cycle = cpuRegs.cycle;
+			}
 			if (static_cast<s64>(cycle - cpuRegs.nextEventCycle) >= 0) [[unlikely]]
 				EE_TAIL(Slow_TakenEventExit);
 			if (IsChainable(blk->taken_link, tar, ctx)) [[likely]]
@@ -840,13 +863,59 @@ namespace NoJITImprovements
 		}
 
 		template <bool IsMax>
-		static EE_RET_TYPE Op_MaxMinS(EE_ARGS)
+		static __fi u32 MaxMinWord(u32 fs, u32 ft)
 		{
-			const s32 a = static_cast<s32>(fpuRegs.fpr[op->rs].Word());
-			const s32 b = static_cast<s32>(fpuRegs.fpr[op->rt].Word());
+			const s32 a = static_cast<s32>(fs);
+			const s32 b = static_cast<s32>(ft);
 			// fp_max/fp_min: two negatives order backwards as integers.
 			const bool pick_max = IsMax != (a < 0 && b < 0);
-			fpuRegs.fpr[op->rd].SetWord(static_cast<u32>(pick_max ? std::max(a, b) : std::min(a, b)));
+			return static_cast<u32>(pick_max ? std::max(a, b) : std::min(a, b));
+		}
+
+		template <bool IsMax>
+		static EE_RET_TYPE Op_MaxMinS(EE_ARGS)
+		{
+			fpuRegs.fpr[op->rd].SetWord(MaxMinWord<IsMax>(fpuRegs.fpr[op->rs].Word(), fpuRegs.fpr[op->rt].Word()));
+			fpuRegs.fprc[31] &= ~kFcrOU;
+			EE_NEXT();
+		}
+
+		// Keep EE rounding and operand order. Commit neither result until both
+		// operations succeed, so the full interpreter can replay the pair on a miss.
+		template <u32 Func>
+		static __fi bool EvaluateCop1(u32 fs, u32 ft, u32& result)
+		{
+			if constexpr (Func == 2)
+				return EeFpuModel::Chop::Mul(fs, ft, result);
+			else if constexpr (Func <= 1)
+			{
+				if (!EeFpuModel::Chop::AddSubOperand(fs) || !EeFpuModel::Chop::AddSubOperand(ft))
+					return false;
+				result = EeFpuModel::Chop::AddSub(fs, ft, Func == 1);
+			}
+			else
+				result = MaxMinWord<Func == 0x28>(fs, ft);
+			return true;
+		}
+
+		template <u32 First, u32 Second, bool Forward>
+		static EE_RET_TYPE Op_Cop1Pair(EE_ARGS)
+		{
+			u32 a, b;
+			if (!EvaluateCop1<First>(fpuRegs.fpr[op->rs].Word(), fpuRegs.fpr[op->rt].Word(), a)) [[unlikely]]
+				EE_TAIL(Slow_PairFallback);
+			const auto operand = [&](u32 reg) {
+				if constexpr (Forward)
+				{
+					if (reg == op->rd)
+						return a;
+				}
+				return fpuRegs.fpr[reg].Word();
+			};
+			if (!EvaluateCop1<Second>(operand((op->imm >> 11) & 31), operand((op->imm >> 16) & 31), b)) [[unlikely]]
+				EE_TAIL(Slow_PairFallback);
+			fpuRegs.fpr[op->rd].SetWord(a);
+			fpuRegs.fpr[(op->imm >> 6) & 31].SetWord(b);
 			fpuRegs.fprc[31] &= ~kFcrOU;
 			EE_NEXT();
 		}
@@ -911,6 +980,24 @@ namespace NoJITImprovements
 		{
 			gpr[op->rd].SD[0] = static_cast<s32>(gpr[op->rs].UL[0] << op->rt);
 			EE_NEXT_OR_SUCC();
+		}
+
+		// A scaled index or packed field followed by its consumer. The shift
+		// destination stays visible, including when both source operands alias it.
+		template <bool Wide, bool Add>
+		static EE_RET_TYPE Op_ShiftCombine(EE_ARGS)
+		{
+			const u32 shift = op->imm & 63;
+			const u32 dst = op->imm >> 6;
+			if constexpr (Wide)
+				gpr[op->rd].UD[0] = gpr[op->rs].UD[0] << shift;
+			else
+				gpr[op->rd].SD[0] = static_cast<s32>(gpr[op->rs].UL[0] << shift);
+			if constexpr (Add)
+				gpr[dst].SD[0] = static_cast<s32>(gpr[op->rd].UL[0] + gpr[op->rt].UL[0]);
+			else
+				gpr[dst].UD[0] = gpr[op->rd].UD[0] | gpr[op->rt].UD[0];
+			EE_NEXT();
 		}
 
 		template <EeTapeFn kSucc = nullptr>
@@ -1207,12 +1294,24 @@ namespace NoJITImprovements
 		}
 
 		// A run of one load or store op on one base with consecutive offsets: one lookup
-		// and one code page check for the whole run, each register read from its code word.
-		template <u32 Size, bool Store>
+		// and one code page check for the whole run. imm always names the lowest
+		// address. Sequential quads use rt as the register at that address.
+		enum class TransferBank { Gpr, UnsignedHalf, Cop1, Cop2 };
+		static constexpr u8 kDescendingRun = 0x80;
+		template <u32 Size, bool Store, TransferBank Bank = TransferBank::Gpr, bool Sequential = false>
 		static EE_RET_TYPE Op_TransferRun(EE_ARGS)
 		{
+			constexpr bool Cop2 = Bank == TransferBank::Cop2;
 			u32 addr = gpr[op->rs].UL[0] + op->imm;
-			if constexpr (Size == 16)
+			if constexpr (Cop2)
+			{
+				// LQC2/SQC2 keep the low address bits. A running VU0 needs
+				// per-instruction synchronization before touching its registers.
+				static_assert(Size == 16);
+				if (VU0.VI[REG_VPU_STAT].UL & 1) [[unlikely]]
+					EE_TAIL(Slow_PairFallback<true>);
+			}
+			else if constexpr (Size == 16)
 				addr &= ~0xFu;
 			else if (addr & (Size - 1u)) [[unlikely]]
 				EE_TAIL(Slow_PairFallback<true>);
@@ -1231,13 +1330,53 @@ namespace NoJITImprovements
 						EE_TAIL(Slow_PairFallback<true>);
 				}
 			}
+			// Adjacent GPR/VF quadwords occupy the same byte layout as guest RAM.
+			// Copy fixed-size chunks without reading the cached instruction stream.
+			if constexpr (Size == 16 && Sequential)
+			{
+				static_assert(sizeof(GPR_reg) == 16 && sizeof(VECTOR) == 16);
+				u8* const regs = reinterpret_cast<u8*>(Cop2 ? static_cast<void*>(VU0.VF) : static_cast<void*>(gpr)) + op->rt * 16u;
+				u8* const data = reinterpret_cast<u8*>(p);
+				u8* const dst = Store ? data : regs;
+				const u8* const src = Store ? regs : data;
+				const u32 bytes = op->rd * 16u;
+				u32 i = 0;
+				for (; i + 64u <= bytes; i += 64u)
+					std::memcpy(dst + i, src + i, 64);
+				if (bytes & 32u)
+				{
+					std::memcpy(dst + i, src + i, 32);
+					i += 32;
+				}
+				if (bytes & 16u)
+					std::memcpy(dst + i, src + i, 16);
+				EE_NEXT();
+			}
 			const u32* const code = &g_ee_pool_code[blk->pool_offset + op->meta];
 			const u32 n = op->rd;
-			for (u32 i = 0; i < n; ++i)
+			// Keep guest order even if two loads write the same register.
+			const bool descending = (op->rt & kDescendingRun) != 0;
+			const sptr step = descending ? -static_cast<sptr>(Size) : Size;
+			uptr m = descending ? p + (n - 1u) * Size : p;
+			for (u32 i = 0; i < n; ++i, m += step)
 			{
-				GPR_reg& r = gpr[(code[i] >> 16) & 0x1Fu];
-				const uptr m = p + i * Size;
-				if constexpr (Size == 16 && Store)
+				const u32 rt = (code[i] >> 16) & 0x1Fu;
+				GPR_reg& r = gpr[rt];
+				if constexpr (Cop2 && Store)
+					r128_store_unaligned(reinterpret_cast<void*>(m), r128_load(&VU0.VF[rt].UQ));
+				else if constexpr (Cop2)
+					r128_store(&VU0.VF[rt].UQ, r128_load_unaligned(reinterpret_cast<const void*>(m)));
+				else if constexpr (Bank == TransferBank::Cop1 && Store)
+					*reinterpret_cast<u32*>(m) = fpuRegs.fpr[rt].Word();
+				else if constexpr (Bank == TransferBank::Cop1)
+					fpuRegs.fpr[rt].SetWord(*reinterpret_cast<const u32*>(m));
+				else if constexpr (Size == 2 && Store)
+					*reinterpret_cast<u16*>(m) = r.US[0];
+				else if constexpr (Bank == TransferBank::UnsignedHalf)
+					r.UD[0] = *reinterpret_cast<const u16*>(m);
+				else if constexpr (Size == 2)
+					r.SD[0] = *reinterpret_cast<const s16*>(m);
+				else if constexpr (Size == 16 && Store)
 					r128_store(reinterpret_cast<void*>(m), r128_load(&r.UQ));
 				else if constexpr (Size == 16)
 					r128_store(&r.UQ, r128_load(reinterpret_cast<const void*>(m)));
@@ -1255,6 +1394,28 @@ namespace NoJITImprovements
 
 		// Hot 128-bit packed MMI handlers (ARM64 NEON, frameless direct-threaded).
 #if defined(__aarch64__) || defined(_M_ARM64)
+		// Decode independent pairs in masks, color packing and comparisons as
+		// one dispatch. Both destinations are architectural, including aliases.
+		template <u32 Function>
+		static EE_RET_TYPE Op_PackedPair(EE_ARGS)
+		{
+			const auto apply = [](uint32x4_t a, uint32x4_t b) {
+				if constexpr (Function == 0x0A8)
+					return vceqq_u32(a, b);
+				else if constexpr (Function == 0x489)
+					return vandq_u32(a, b);
+				else if constexpr (Function == 0x4C9)
+					return veorq_u32(a, b);
+				else
+					return vorrq_u32(a, b);
+			};
+			const auto first = apply(vld1q_u32(gpr[op->rs].UL), vld1q_u32(gpr[op->rt].UL));
+			const auto second = apply(vld1q_u32(gpr[(op->imm >> 21) & 31].UL), vld1q_u32(gpr[(op->imm >> 16) & 31].UL));
+			vst1q_u32(gpr[op->rd].UL, first);
+			vst1q_u32(gpr[(op->imm >> 11) & 31].UL, second);
+			EE_NEXT();
+		}
+
 #define EE_MMI_BIN(Name, LoadFn, Field, StoreFn, Expr) \
 		static EE_RET_TYPE Op_##Name(EE_ARGS) \
 		{ \
@@ -1555,7 +1716,7 @@ namespace NoJITImprovements
 
 				const u32 eighths = ctx->exitEighths;
 				if (eighths == 0) [[unlikely]]
-					EE_TAIL(Slow_ScaledExit);
+					EE_TAIL(ScaledExit);
 
 				ctx->lastBranchTo = tar;
 				// Taking the branch costs at least a cycle, even when a sync in the block already charged its words.
@@ -1824,6 +1985,48 @@ namespace NoJITImprovements
 			EE_BRANCH_NEXT();
 		}
 
+		// Compiler-generated calls often pass the last argument in the delay
+		// slot; returns restore SP there. Resolve the target before writing the
+		// link, then run the slot with the new link visible. Keep the original
+		// issue costs and the regular event and wait-loop checks on exit.
+		template <bool Indirect, EeTapeFn Slot>
+		static EE_RET_TYPE Op_CallWithSlot(EE_ARGS)
+		{
+			br = kTaken | (Indirect ? gpr[op->rs].UL[0] : op->imm);
+			if (op->rd)
+				gpr[op->rd].UD[0] = blk->fallthrough_pc;
+			const EeTapeOp& slot = op[1];
+			if constexpr (Slot == Op_ADDIU<>)
+				gpr[slot.rd].SD[0] = static_cast<s32>(gpr[slot.rs].UL[0] + slot.imm);
+			else if constexpr (Slot == Op_ADDU<>)
+				gpr[slot.rd].SD[0] = static_cast<s32>(gpr[slot.rs].UL[0] + gpr[slot.rt].UL[0]);
+			else
+			{
+				static_assert(Slot == Op_DADDU<>);
+				gpr[slot.rd].UD[0] = gpr[slot.rs].UD[0] + gpr[slot.rt].UD[0];
+			}
+			EE_TAIL(BranchExit<Indirect ? Exit::WaitLoop : Exit::Plain>);
+		}
+
+		static bool FuseCallSlot(EeTapeOp& jump, const EeTapeOp& slot, bool wait)
+		{
+			const bool direct = jump.fn == Op_JAL<Exit::OnTape> && !wait;
+			if (!direct && !(wait && (jump.fn == Op_JR<Exit::OnTape> ||
+				jump.fn == Op_JALR<true, Exit::OnTape> || jump.fn == Op_JALR<false, Exit::OnTape>)))
+				return false;
+			if (slot.fn == Op_ADDIU<>)
+				jump.fn = direct ? Op_CallWithSlot<false, Op_ADDIU<>> : Op_CallWithSlot<true, Op_ADDIU<>>;
+			else if (slot.fn == Op_DADDU<>)
+				jump.fn = direct ? Op_CallWithSlot<false, Op_DADDU<>> : Op_CallWithSlot<true, Op_DADDU<>>;
+			else if (slot.fn == Op_ADDU<>)
+				jump.fn = direct ? Op_CallWithSlot<false, Op_ADDU<>> : Op_CallWithSlot<true, Op_ADDU<>>;
+			else
+				return false;
+			if (direct)
+				jump.rd = 31;
+			return true;
+		}
+
 		// Cold fallbacks and hot chaining block terminators.
 		EE_TAPE_COLD static EE_RET_TYPE Op_Generic(EE_ARGS)
 		{
@@ -1901,7 +2104,20 @@ namespace NoJITImprovements
 			Msub,
 		};
 
-		// rd, rs and rt are fd, fs and ft. Lane is the broadcast lane of ft, 4 for all of ft. Without WriteFlags a later
+		template <bool WriteFlags>
+		static __fi void CommitCop2Flags(const EeTapeOp* op, VuNeonInterp::FlagLanes mac, VuNeonInterp::FlagLanes sticky)
+		{
+			s_fmac_sticky = WriteFlags ? vdupq_n_u32(0) : sticky;
+			if constexpr (WriteFlags)
+			{
+				VuNeonInterp::detail::CommitMac(&VU0, {mac, sticky});
+				VU0.code = op->imm;
+				VU0.VI[REG_STATUS_FLAG].UL = (VU0.VI[REG_STATUS_FLAG].UL & 0xFF0) | (VU0.statusflag & 0xFCF);
+				VU0.VI[REG_MAC_FLAG].UL = VU0.macflag;
+			}
+		}
+
+		// rd/rs/rt are fd/fs/ft. Lanes 0–3 broadcast, 4 reads ft, 5 reads Q/I. Without WriteFlags a later
 		// FMAC writes the flags, and this one only leaves it its sticky lanes.
 		template <bool WriteFlags, Fmac Kind, bool ToAcc, u32 Lane>
 		static EE_RET_TYPE Op_Cop2Fmac(EE_ARGS)
@@ -1914,11 +2130,14 @@ namespace NoJITImprovements
 				EE_TAIL(Slow_Cop2Fmac);
 			const u32 xyzw = (op->imm >> 21) & 0xFu;
 			const uint32x4_t fs = vld1q_u32(VU0.VF[op->rs].UL);
-			const u32* const ft = VU0.VF[op->rt].UL;
+			// Both SPECIAL encodings use bit 1 to distinguish I from Q.
+			// Read the live register here, never its value at decode time.
+			const u32* const ft = Lane == 5 ? &VU0.VI[(op->imm & 2u) ? REG_I : REG_Q].UL : VU0.VF[op->rt].UL;
+			constexpr u32 index = Lane == 5 ? 0 : Lane;
 			uint32x4_t undecided, res, product;
 			if constexpr (Kind == Fmac::Add || Kind == Fmac::Sub)
 			{
-				res = AddSubLanes(fs, Lane == 4 ? vld1q_u32(ft) : vld1q_dup_u32(ft + Lane), Kind == Fmac::Sub, undecided);
+				res = AddSubLanes(fs, Lane == 4 ? vld1q_u32(ft) : vld1q_dup_u32(ft + index), Kind == Fmac::Sub, undecided);
 				product = res;
 			}
 			else
@@ -1926,7 +2145,7 @@ namespace NoJITImprovements
 				if constexpr (Lane == 4)
 					product = MulLanes(fs, vld1q_u32(ft), undecided);
 				else
-					product = MulLanes(fs, ft[Lane], undecided);
+					product = MulLanes(fs, ft[index], undecided);
 				res = Kind == Fmac::Mul ? product : AccumulateLanes(vld1q_u32(VU0.ACC.UL), product, Kind == Fmac::Msub, undecided);
 			}
 			if (AnyLane(undecided, xyzw)) [[unlikely]]
@@ -1937,31 +2156,191 @@ namespace NoJITImprovements
 			FlagLanes sticky = OrLanes(s_fmac_sticky, mac);
 			if constexpr (Kind == Fmac::Madd || Kind == Fmac::Msub)
 				sticky = OrLanes(sticky, FastLanes(product, xyzw));
-			s_fmac_sticky = WriteFlags ? vdupq_n_u32(0) : sticky;
-			if constexpr (WriteFlags)
-			{
-				CommitMac(&VU0, {mac, sticky});
-				VU0.code = op->imm;
-				VU0.VI[REG_STATUS_FLAG].UL = (VU0.VI[REG_STATUS_FLAG].UL & 0xFF0) | (VU0.statusflag & 0xFCF);
-				VU0.VI[REG_MAC_FLAG].UL = VU0.macflag;
-			}
+			CommitCop2Flags<WriteFlags>(op, mac, sticky);
 			EE_NEXT();
+		}
+
+		// A three-column transform leaves XY in ACC; a four-column one leaves XYZ.
+		// Don't commit either output until all participating lanes are decided:
+		// exceptional arithmetic must be able to replay the original tape unmodified.
+		template <bool WriteFlags, u32 Columns, u32 Mask, bool Translation = false>
+		static EE_RET_TYPE Op_Cop2Matrix(EE_ARGS)
+		{
+			using namespace VuNeonInterp;
+			using namespace VuNeonInterp::detail;
+			if ((VU0.VI[REG_VPU_STAT].UL & 1) || !IsFpcrChopZero()) [[unlikely]]
+				EE_TAIL(Op_Cop2Fmac<false, Fmac::Mul, true, 0>);
+
+			const auto parts = PrepareFt(vld1q_u32(VU0.VF[op->rt].UL));
+			const auto scale = vdupq_n_u32(0x4F000000u);
+			uint32x4_t ux, uy, uz;
+			const auto x = MulLanes<0>(vld1q_u32(VU0.VF[op[0].rs].UL), parts, ux, scale);
+			const auto y = MulLanes<1>(vld1q_u32(VU0.VF[op[1].rs].UL), parts, uy, scale);
+			const auto z = MulLanes<2>(vld1q_u32(VU0.VF[op[2].rs].UL), parts, uz, scale);
+			const auto xy = AccumulateLanes(x, y, false, uy);
+			const auto xyz = AccumulateLanes(xy, z, false, uz);
+			auto result = xyz;
+			auto undecided = vorrq_u32(vorrq_u32(ux, uy), uz);
+			auto products = vorrq_u32(vorrq_u32(FastLanes(x, Mask), FastLanes(y, Mask)), FastLanes(z, Mask));
+			if constexpr (Columns == 4)
+			{
+				uint32x4_t uw;
+				const auto column = vld1q_u32(VU0.VF[op[3].rs].UL);
+				const auto w = Translation ? MulLanes(column, 0x3F800000u, uw) : MulLanes<3>(column, parts, uw, scale);
+				result = AccumulateLanes(xyz, w, false, uw);
+				undecided = vorrq_u32(undecided, uw);
+				products = vorrq_u32(products, FastLanes(w, Mask));
+			}
+			if (AnyLane(undecided, Mask)) [[unlikely]]
+				EE_TAIL(Op_Cop2Fmac<false, Fmac::Mul, true, 0>);
+
+			op += Columns - 1;
+			StoreMasked(VU0.ACC.UL, Columns == 4 ? xyz : xy, Mask);
+			StoreMasked(VU0.VF[op->rd].UL, result, Mask);
+			const auto mac = FastLanes(result, Mask);
+			const auto sums = vorrq_u32(vorrq_u32(FastLanes(xy, Mask), FastLanes(xyz, Mask)), mac);
+			CommitCop2Flags<WriteFlags>(op, mac, vorrq_u32(s_fmac_sticky, vorrq_u32(products, sums)));
+			EE_NEXT();
+		}
+
+		template <u32 Columns>
+		static void TryCop2Matrix(EeTapeOp* ops)
+		{
+			static_assert(Columns == 3 || Columns == 4);
+			if (ops[0].fn != Op_Cop2Fmac<false, Fmac::Mul, true, 0> ||
+				ops[1].fn != Op_Cop2Fmac<false, Fmac::Madd, true, 1> ||
+				(Columns == 4 && ops[2].fn != Op_Cop2Fmac<false, Fmac::Madd, true, 2>))
+				return;
+			const u32 mask = (ops[0].imm >> 21) & 15u;
+			if (mask != 15 && mask != 14 && mask != 12)
+				return;
+			// The last MADDw may use VF00.w (1.0) instead of the prepared
+			// vector. Keep the same multiply kernel for tiny and signed-zero inputs.
+			const bool translation = Columns == 4 && ops[3].rt == 0;
+			for (u32 i = 1; i < Columns; ++i)
+			{
+				if ((ops[i].rt != ops[0].rt && !(i == 3 && translation)) || ((ops[i].imm >> 21) & 15u) != mask)
+					return;
+			}
+			const EeTapeFn last = ops[Columns - 1].fn;
+			const bool flags = last == Op_Cop2Fmac<true, Fmac::Madd, false, Columns - 1>;
+			if (!flags && last != Op_Cop2Fmac<false, Fmac::Madd, false, Columns - 1>)
+				return;
+			// UV transforms use XY only; leave the other ACC and VF lanes intact.
+			const auto select = [&]<u32 Mask>() -> EeTapeFn {
+				if constexpr (Columns == 4)
+				{
+					if (translation)
+						return flags ? Op_Cop2Matrix<true, 4, Mask, true> : Op_Cop2Matrix<false, 4, Mask, true>;
+				}
+				return flags ? Op_Cop2Matrix<true, Columns, Mask> : Op_Cop2Matrix<false, Columns, Mask>;
+			};
+			switch (mask)
+			{
+				case 12: ops[0].fn = select.template operator()<12>(); break;
+				case 14: ops[0].fn = select.template operator()<14>(); break;
+				case 15: ops[0].fn = select.template operator()<15>(); break;
+			}
 		}
 
 		template <bool WriteFlags, Fmac Kind>
 		static EeTapeFn Cop2FmacOf(bool to_acc, u32 lane)
 		{
-			static constexpr EeTapeFn fns[2][5] = {
+			static constexpr EeTapeFn fns[2][6] = {
 				{Op_Cop2Fmac<WriteFlags, Kind, false, 0>, Op_Cop2Fmac<WriteFlags, Kind, false, 1>, Op_Cop2Fmac<WriteFlags, Kind, false, 2>,
-					Op_Cop2Fmac<WriteFlags, Kind, false, 3>, Op_Cop2Fmac<WriteFlags, Kind, false, 4>},
+					Op_Cop2Fmac<WriteFlags, Kind, false, 3>, Op_Cop2Fmac<WriteFlags, Kind, false, 4>, Op_Cop2Fmac<WriteFlags, Kind, false, 5>},
 				{Op_Cop2Fmac<WriteFlags, Kind, true, 0>, Op_Cop2Fmac<WriteFlags, Kind, true, 1>, Op_Cop2Fmac<WriteFlags, Kind, true, 2>,
-					Op_Cop2Fmac<WriteFlags, Kind, true, 3>, Op_Cop2Fmac<WriteFlags, Kind, true, 4>}};
+					Op_Cop2Fmac<WriteFlags, Kind, true, 3>, Op_Cop2Fmac<WriteFlags, Kind, true, 4>, Op_Cop2Fmac<WriteFlags, Kind, true, 5>}};
 			return fns[to_acc][lane];
 		}
 
 		static __fi u32 Cop2Special2Slot(u32 code)
 		{
 			return (code & 3u) | ((code >> 4) & 0x7Cu);
+		}
+
+		// Decode the second COP2 dispatch once per cached EE block. These operations
+		// use the same masked kernels as the interpreter and never change MAC/STATUS.
+		template <auto Apply>
+		static EE_RET_TYPE Op_Cop2Unary(EE_ARGS)
+		{
+			if (VU0.VI[REG_VPU_STAT].UL & 1) [[unlikely]]
+				EE_TAIL(Op_Generic);
+			VU0.code = cpuRegs.code = op->imm;
+			if (op->rt)
+				Apply(&VU0.VF[op->rt], VU0.VF[op->rs], (op->imm >> 21) & 15u);
+			EE_NEXT();
+		}
+
+		template <bool Minimum, bool Broadcast>
+		static EE_RET_TYPE Op_Cop2MinMax(EE_ARGS)
+		{
+			if (VU0.VI[REG_VPU_STAT].UL & 1) [[unlikely]]
+				EE_TAIL(Op_Generic);
+			VU0.code = cpuRegs.code = op->imm;
+			if (op->rd)
+			{
+				VECTOR* dst = &VU0.VF[op->rd];
+				const VECTOR& fs = VU0.VF[op->rs];
+				const VECTOR& ft = VU0.VF[op->rt];
+				const u32 mask = (op->imm >> 21) & 15u;
+				if constexpr (Broadcast)
+				{
+					const u32 value = ft.UL[op->imm & 3u];
+					if constexpr (Minimum)
+						VuNeonInterp::MiniBroadcast(dst, fs, value, mask);
+					else
+						VuNeonInterp::MaxBroadcast(dst, fs, value, mask);
+				}
+				else if constexpr (Minimum)
+					VuNeonInterp::Mini(dst, fs, ft, mask);
+				else
+					VuNeonInterp::Max(dst, fs, ft, mask);
+			}
+			EE_NEXT();
+		}
+
+		static EE_RET_TYPE Op_Cop2Clip(EE_ARGS)
+		{
+			if (VU0.VI[REG_VPU_STAT].UL & 1) [[unlikely]]
+				EE_TAIL(Op_Generic);
+			VU0.code = cpuRegs.code = op->imm;
+			VuNeonInterp::Clip(&VU0, VU0.VF[op->rs], VU0.VF[op->rt].UL[3]);
+			VU0.VI[REG_CLIP_FLAG].UL = VU0.clipflag;
+			EE_NEXT();
+		}
+
+		static EeTapeFn Cop2VectorFor(u32 code)
+		{
+			using namespace VuNeonInterp;
+			const u32 funct = code & 0x3Fu;
+			if (funct < 0x3Cu)
+			{
+				switch (funct)
+				{
+					case 0x10: case 0x11: case 0x12: case 0x13: return Op_Cop2MinMax<false, true>;
+					case 0x14: case 0x15: case 0x16: case 0x17: return Op_Cop2MinMax<true, true>;
+					case 0x2B: return Op_Cop2MinMax<false, false>;
+					case 0x2F: return Op_Cop2MinMax<true, false>;
+					default: return nullptr;
+				}
+			}
+			switch (Cop2Special2Slot(code))
+			{
+				case 0x10: return Op_Cop2Unary<Itof<0>>;
+				case 0x11: return Op_Cop2Unary<Itof<4>>;
+				case 0x12: return Op_Cop2Unary<Itof<12>>;
+				case 0x13: return Op_Cop2Unary<Itof<15>>;
+				case 0x14: return Op_Cop2Unary<Ftoi<0>>;
+				case 0x15: return Op_Cop2Unary<Ftoi<4>>;
+				case 0x16: return Op_Cop2Unary<Ftoi<12>>;
+				case 0x17: return Op_Cop2Unary<Ftoi<15>>;
+				case 0x1D: return Op_Cop2Unary<Abs>;
+				case 0x1F: return Op_Cop2Clip;
+				case 0x30: return Op_Cop2Unary<Move>;
+				case 0x31: return Op_Cop2Unary<Mr32>;
+				default: return nullptr;
+			}
 		}
 
 		// Null for any other op, and for a write to vf0.
@@ -1974,6 +2353,11 @@ namespace NoJITImprovements
 			const u32 slot = to_acc ? Cop2Special2Slot(code) : (code & 0x3Fu);
 			switch (slot)
 			{
+				case 0x1C: case 0x1E: return Cop2FmacOf<WriteFlags, Fmac::Mul>(to_acc, 5);
+				case 0x20: case 0x22: return Cop2FmacOf<WriteFlags, Fmac::Add>(to_acc, 5);
+				case 0x21: case 0x23: return Cop2FmacOf<WriteFlags, Fmac::Madd>(to_acc, 5);
+				case 0x24: case 0x26: return Cop2FmacOf<WriteFlags, Fmac::Sub>(to_acc, 5);
+				case 0x25: case 0x27: return Cop2FmacOf<WriteFlags, Fmac::Msub>(to_acc, 5);
 				case 0x28: return Cop2FmacOf<WriteFlags, Fmac::Add>(to_acc, 4);
 				case 0x29: return Cop2FmacOf<WriteFlags, Fmac::Madd>(to_acc, 4);
 				case 0x2A: return Cop2FmacOf<WriteFlags, Fmac::Mul>(to_acc, 4);
@@ -1999,19 +2383,18 @@ namespace NoJITImprovements
 		{
 			if (!(VU0.VI[REG_VPU_STAT].UL & 1)) [[likely]]
 				return true;
-			const u32 eighths = ctx->exitEighths;
-			const u32 prefix = g_ee_pool_prefix[blk->pool_offset + op->meta] * eighths;
-			const u32 charge = rem + prefix;
-			const u64 nextCycle = cycle + std::max(charge >> 3, 1u);
-			if (eighths == 0)
+			if (!ctx->exitEighths && !ctx->scaledRate)
 				return false;
+			const u32 prefix = g_ee_pool_prefix[blk->pool_offset + op->meta] * ctx->eighths;
+			u32 charge = rem + prefix;
+			const u64 nextCycle = cycle + ChargeBlockCycles(charge, ctx->scaledRate);
 			// A VF register may still be in VU0's pipe, and then a read has to wait.
 			if (!ee_writes && reg < 32 && nextCycle - VU0.cycle < 4)
 				return false;
 			if (!vu0OweSync(nextCycle, 1ull << reg, ee_writes))
 				return false;
 			cycle = nextCycle;
-			rem = (charge & 7u) - prefix;
+			rem = charge - prefix;
 			return true;
 		}
 
@@ -2798,11 +3181,16 @@ namespace NoJITImprovements
 			EE_TAIL(Slow_Chain<true>);
 		}
 
-		// Pre-decode one non-branch body or cached delay-slot instruction.
-		static bool DecodeBodyOp(EeTapeOp& out, u32 code, u8 meta)
+#if VU_NEON_INTERP
+		static bool Cop2FmacFlagsDead(const u32* words, u32 i, u32 body_end);
+#endif
+
+		// The exclusive end also bounds flag lookahead for a cached delay slot.
+		static bool DecodeBodyOp(EeTapeOp& out, const u32* words, u32 index, u32 end)
 		{
+			const u32 code = words[index];
 			out = {};
-			out.meta = meta;
+			out.meta = static_cast<u8>(index);
 			const u32 opcode = code >> 26;
 			const u8 rs = static_cast<u8>((code >> 21) & 0x1Fu);
 			const u8 rt = static_cast<u8>((code >> 16) & 0x1Fu);
@@ -2993,9 +3381,14 @@ namespace NoJITImprovements
 					++s_tape_cop2_ops;
 #endif
 #if VU_NEON_INTERP
-					if (const EeTapeFn fmac = Cop2FmacFor<true>(code))
+					EeTapeFn handler = Cop2FmacFor<true>(code);
+					if (!handler)
+						handler = Cop2VectorFor(code);
+					else if (Cop2FmacFlagsDead(words, index, end))
+						handler = Cop2FmacFor<false>(code);
+					if (handler)
 					{
-						out.fn = fmac;
+						out.fn = handler;
 						out.rd = sa;
 						out.rs = rd;
 						out.rt = rt;
@@ -3174,8 +3567,8 @@ namespace NoJITImprovements
 			return false;
 		}
 
-		// LW/SW runs of two or more, LD/SD/LQ/SQ runs of three or more (pairs cover two).
-		// A load into the base ends the run; a load into $zero is left out of it.
+		// LW/SW and COP2 runs start at two; LD/SD/LQ/SQ have separate pair handlers.
+		// A load into the GPR base ends the run. VF registers cannot change that base.
 		static u32 TryTransferRun(EeTapeOp& out, const u32* code, u32 i, u32 end)
 		{
 			const u32 first = code[i];
@@ -3184,31 +3577,68 @@ namespace NoJITImprovements
 			bool load;
 			switch (first >> 26)
 			{
+				case 0x21u: fn = Op_TransferRun<2, false>; size = 2; load = true; break;
+				case 0x25u: fn = Op_TransferRun<2, false, TransferBank::UnsignedHalf>; size = 2; load = true; break;
+				case 0x29u: fn = Op_TransferRun<2, true>; size = 2; load = false; break;
+				case 0x31u: fn = Op_TransferRun<4, false, TransferBank::Cop1>; size = 4; load = true; break;
+				case 0x39u: fn = Op_TransferRun<4, true, TransferBank::Cop1>; size = 4; load = false; break;
 				case 0x23u: fn = Op_TransferRun<4, false>; size = 4; load = true; break;
 				case 0x2Bu: fn = Op_TransferRun<4, true>; size = 4; load = false; break;
 				case 0x37u: fn = Op_TransferRun<8, false>; size = 8; load = true; break;
 				case 0x3Fu: fn = Op_TransferRun<8, true>; size = 8; load = false; break;
 				case 0x1Eu: fn = Op_TransferRun<16, false>; size = 16; load = true; break;
 				case 0x1Fu: fn = Op_TransferRun<16, true>; size = 16; load = false; break;
+				case 0x36u: fn = Op_TransferRun<16, false, TransferBank::Cop2>; size = 16; load = true; break;
+				case 0x3Eu: fn = Op_TransferRun<16, true, TransferBank::Cop2>; size = 16; load = false; break;
 				default: return 0;
 			}
+			const bool cop1 = (first >> 26) == 0x31u || (first >> 26) == 0x39u;
+			const bool cop2 = (first >> 26) == 0x36u || (first >> 26) == 0x3Eu;
 			const u32 base = (first >> 21) & 0x1Fu;
 			const s32 imm = static_cast<s16>(first);
+			const u32 firstReg = (first >> 16) & 0x1Fu;
+			if (i + 1u >= end)
+				return 0;
+			const bool descending = static_cast<s16>(code[i + 1u]) == imm - static_cast<s32>(size);
+			const s32 stride = descending ? -static_cast<s32>(size) : static_cast<s32>(size);
+			bool sequential = size == 16;
 			u32 len = 0;
 			while (i + len < end && len < 0xFFu)
 			{
 				const u32 w = code[i + len];
 				const u32 rt = (w >> 16) & 0x1Fu;
-				if ((w >> 21) != (first >> 21) || static_cast<s16>(w) != imm + static_cast<s32>(len * size) || (load && rt == 0))
+				// F0 is writable; only GPR loads can change the addressing base.
+				if ((w >> 21) != (first >> 21) || static_cast<s16>(w) != imm + static_cast<s32>(len) * stride || (load && !cop1 && rt == 0))
 					break;
+				sequential &= descending ? rt + len == firstReg : rt == firstReg + len;
 				++len;
-				if (load && rt == base)
+				if (load && !cop1 && !cop2 && rt == base)
 					break;
 			}
-			if (len < (size == 4 ? 2u : 3u))
+			// Dedicated two-word COP1 and double/quad handlers assume ascending addresses.
+			if (len < (descending || (size <= 4 && !cop1) || cop2 ? 2u : 3u))
 				return 0;
-			out = EeTapeOp{fn, static_cast<u8>(len), static_cast<u8>(base), 0, static_cast<u8>(i), static_cast<u32>(imm)};
+#ifdef PCSX2_RECOMPILER_TESTS
+			if (cop2)
+				s_tape_cop2_transfer_ops += len;
+#endif
+			if (sequential)
+			{
+				if (cop2)
+					fn = load ? Op_TransferRun<16, false, TransferBank::Cop2, true> : Op_TransferRun<16, true, TransferBank::Cop2, true>;
+				else
+					fn = load ? Op_TransferRun<16, false, TransferBank::Gpr, true> : Op_TransferRun<16, true, TransferBank::Gpr, true>;
+			}
+			const u32 lowOffset = static_cast<u32>(imm) - (descending ? (len - 1u) * size : 0u);
+			const u32 reg = !descending ? firstReg : sequential ? firstReg - (len - 1u) : kDescendingRun;
+			out = EeTapeOp{fn, static_cast<u8>(len), static_cast<u8>(base), static_cast<u8>(reg), static_cast<u8>(i), lowOffset};
 			return len;
+		}
+
+		template <u32 First, u32 Second = First>
+		static EeTapeFn Cop1PairHandler(bool forward)
+		{
+			return forward ? Op_Cop1Pair<First, Second, true> : Op_Cop1Pair<First, Second, false>;
 		}
 
 		static bool TryFusePair(EeTapeOp& out, u32 code1, u32 code2, u8 meta)
@@ -3219,6 +3649,74 @@ namespace NoJITImprovements
 			const u8 rs2 = static_cast<u8>((code2 >> 21) & 0x1Fu);
 			const u8 rt1 = static_cast<u8>((code1 >> 16) & 0x1Fu);
 			const u8 rt2 = static_cast<u8>((code2 >> 16) & 0x1Fu);
+
+#if defined(__aarch64__) || defined(_M_ARM64)
+			if (op1 == 0x1C && op2 == op1 && ((code1 ^ code2) & 0x7FFu) == 0)
+			{
+				const u8 rd1 = (code1 >> 11) & 31u;
+				const u8 rd2 = (code2 >> 11) & 31u;
+				if (rd1 && rd2 && rd1 != rs2 && rd1 != rt2)
+				{
+					EeTapeFn fn;
+					switch (code1 & 0x7FFu)
+					{
+						case 0x0A8: fn = Op_PackedPair<0x0A8>; break; // PCEQW
+						case 0x489: fn = Op_PackedPair<0x489>; break; // PAND
+						case 0x4C9: fn = Op_PackedPair<0x4C9>; break; // PXOR
+						case 0x4A9: fn = Op_PackedPair<0x4A9>; break; // POR
+						default: return false;
+					}
+					out = EeTapeOp{fn, rd1, rs1, rt1, meta, code2};
+					return true;
+				}
+			}
+#endif
+
+			if (op1 == 0 && op2 == 0 && rs1 == 0 && (code2 & 0x7C0u) == 0)
+			{
+				const u32 shiftFn = code1 & 63;
+				const u32 combineFn = code2 & 63;
+				const u8 rd1 = (code1 >> 11) & 31;
+				const u32 rd2 = (code2 >> 11) & 31;
+				if ((shiftFn == 0 || shiftFn == 0x38 || shiftFn == 0x3C) && (combineFn == 0x21 || combineFn == 0x25) &&
+					rd1 && rd2 && (rs2 == rd1 || rt2 == rd1))
+				{
+					const u32 shift = ((code1 >> 6) & 31) + (shiftFn == 0x3C ? 32 : 0);
+					const bool add = combineFn == 0x21;
+					const EeTapeFn fn = shiftFn ? (add ? Op_ShiftCombine<true, true> : Op_ShiftCombine<true, false>) :
+						(add ? Op_ShiftCombine<false, true> : Op_ShiftCombine<false, false>);
+					out = EeTapeOp{fn, rd1, rt1, rs2 == rd1 ? rt2 : rs2, meta, (rd2 << 6) | shift};
+					return true;
+				}
+			}
+
+			if (op1 == 0x11 && rs1 == 0x10 && op2 == op1 && rs2 == rs1)
+			{
+				const u8 fd = (code1 >> 6) & 31;
+				const u8 fs = (code1 >> 11) & 31;
+				const bool forward = fd == ((code2 >> 11) & 31) || fd == rt2;
+				EeTapeFn fn;
+				// One dispatch, two operations: even a dependent MUL.S + ADD.S still
+				// rounds twice, and MAX.S/MIN.S keep their operand order.
+				switch (((code1 & 63) << 8) | (code2 & 63))
+				{
+					case 0x0000: fn = Cop1PairHandler<0>(forward); break;
+					case 0x0101: fn = Cop1PairHandler<1>(forward); break;
+					case 0x0202: fn = Cop1PairHandler<2>(forward); break;
+					case 0x0200: fn = Cop1PairHandler<2, 0>(forward); break;
+					case 0x0201: fn = Cop1PairHandler<2, 1>(forward); break;
+					case 0x2828: fn = Cop1PairHandler<0x28>(forward); break;
+					case 0x2929: fn = Cop1PairHandler<0x29>(forward); break;
+					case 0x2829: fn = Cop1PairHandler<0x28, 0x29>(forward); break;
+					case 0x2928: fn = Cop1PairHandler<0x29, 0x28>(forward); break;
+					default: return false;
+				}
+				out = EeTapeOp{fn, fd, fs, rt1, meta, code2};
+#ifdef PCSX2_RECOMPILER_TESTS
+				s_tape_fpu_ops += 2;
+#endif
+				return true;
+			}
 
 			// LUI rt, hi + ORI/ADDIU rt, rt, lo -> single Op_LUI with combined imm32.
 			if (op1 == 0x0Fu && rt1 != 0 && rs2 == rt1 && rt2 == rt1)
@@ -3577,11 +4075,7 @@ namespace NoJITImprovements
 					i += 2u;
 					continue;
 				}
-				const bool specialized = DecodeBodyOp(op, dst_code[i], static_cast<u8>(i));
-#if VU_NEON_INTERP
-				if (Cop2FmacFor<true>(dst_code[i]) && Cop2FmacFlagsDead(dst_code, i, body_end))
-					op.fn = Cop2FmacFor<false>(dst_code[i]);
-#endif
+				const bool specialized = DecodeBodyOp(op, dst_code, i, body_end);
 				if (op.fn == Op_NOP)
 				{
 #ifdef PCSX2_RECOMPILER_TESTS
@@ -3592,6 +4086,15 @@ namespace NoJITImprovements
 				else
 				{
 					dst_tape[tape_len++] = op;
+#if VU_NEON_INTERP
+					if ((dst_code[i] & 0xFE00003Eu) == 0x4A00000Au) // VMADDz or VMADDw
+					{
+						if (tape_len >= 4 && (dst_code[i] & 1u))
+							TryCop2Matrix<4>(dst_tape + tape_len - 4);
+						else if (tape_len >= 3 && !(dst_code[i] & 1u))
+							TryCop2Matrix<3>(dst_tape + tape_len - 3);
+					}
+#endif
 #ifdef PCSX2_RECOMPILER_TESTS
 					if (specialized)
 						++s_tape_specialized_ops;
@@ -3640,7 +4143,7 @@ namespace NoJITImprovements
 							dst_tape[tape_len++], dst_code[count - 1u], branch_pc,
 							static_cast<u8>(count - 1u), taken_pc);
 						EeTapeOp delay_op{};
-						const bool ds_spec = DecodeBodyOp(delay_op, delay_code, static_cast<u8>(count));
+						const bool ds_spec = DecodeBodyOp(delay_op, dst_code, count, count + 1u);
 						if (delay_op.fn == Op_NOP)
 						{
 #ifdef PCSX2_RECOMPILER_TESTS
@@ -3728,6 +4231,13 @@ namespace NoJITImprovements
 				{
 					(wait ? DecodeBranchOp<Exit::WaitLoop> : DecodeBranchOp<Exit::Plain>)(
 						last, dst_code[count - 1u], fallthrough_pc - 8u, last.meta, taken_pc);
+				}
+				else if (!spin && last.meta == count && tape_len >= 3u)
+				{
+					[[maybe_unused]] const bool fused = FuseCallSlot(dst_tape[tape_len - 3u], last, wait);
+#ifdef PCSX2_RECOMPILER_TESTS
+					s_tape_fused_ops += fused;
+#endif
 				}
 			}
 			// An op whose next op makes a pair in kSuccPairs jumps to it. The next op is not paired again: the jump goes
@@ -3971,12 +4481,15 @@ namespace NoJITImprovements
 		ctx.eighths = eighths;
 		ctx.lastBranchTo = *last_branch_to;
 		// An address error in a taken branch's delay slot leaves cpuRegs.branch set. Only the slow exit clears it.
-		ctx.exitEighths =
-			(EECycleRate::GetEffective() == 0 && cpuRegs.branch == 0
+		if (cpuRegs.branch == 0
 #ifdef PCSX2_RECOMPILER_TESTS
-			 && R5900::Issue::g_testExtraPer1024 == 0
+			&& R5900::Issue::g_testExtraPer1024 == 0
 #endif
-			 ) ? eighths : 0u;
+		)
+		{
+			ctx.scaledRate = EECycleRate::GetEffective();
+			ctx.exitEighths = ctx.scaledRate == 0 ? eighths : 0u;
+		}
 		ctx.waitLoopEnabled = (Cpu == &intCpu && EmuConfig.Speedhacks.WaitLoop) ? 1u : 0u;
 #ifdef PCSX2_RECOMPILER_TESTS
 		ctx.parkPc = park_pc;

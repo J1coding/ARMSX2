@@ -288,7 +288,7 @@ AutoTuneBottleneck AutoTuneController::Classify(const AutoTuneWindow& m) const
 	if (ee_blocked_on_gs)
 		return AutoTuneBottleneck::Gpu;
 
-	if (m.mtvu_pct >= sat)
+	if (m.mtvu_pct >= sat || m.ee_wait_vu1_ratio.value_or(0.0) > m_policy.ee_blocked_on_vu1_ratio)
 		return AutoTuneBottleneck::Vu1;
 	// The IOP thread is the cause when the EE is stuck waiting for it; the EE spins there, so it reads saturated
 	// too. The IOP's own CPU share counts only where the wait could not be measured: it spins while it waits.

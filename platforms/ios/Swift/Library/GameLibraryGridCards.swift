@@ -22,7 +22,7 @@ struct GameLibraryTouchGridCard: View {
         let horizontalPadding = 12 * style.resolvedGameCardContentPaddingScale
         let verticalPadding = 12 * style.resolvedGameCardVerticalPaddingScale
         return Button {
-            actions.open(game)
+            actions.activateLibraryCard(game)
         } label: {
             ZStack(alignment: .topTrailing) {
                 VStack(
@@ -40,6 +40,11 @@ struct GameLibraryTouchGridCard: View {
                         stopping: stopping,
                         glowAllowed: glowAllowed
                     )
+                    .overlay(alignment: .bottom) {
+                        if actions.arrangingGames {
+                            GameDownloadBadge(game: game, addOns: actions.editor.catalog.addOns).padding(4)
+                        }
+                    }
                     .overlay(alignment: .topTrailing) {
                         if !style.hideFavoriteButton {
                             GameLibraryFavoriteButton(
@@ -125,6 +130,8 @@ struct GameLibraryTouchGridCard: View {
                                     )
                                 )
                                 .foregroundStyle(secondaryTextColour)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.75)
                                 .frame(maxWidth: .infinity, alignment: .center)
                             }
                         }
@@ -133,11 +140,8 @@ struct GameLibraryTouchGridCard: View {
                 }
                 .padding(.horizontal, horizontalPadding)
                 .padding(.vertical, verticalPadding)
-                .frame(
-                    maxWidth: .infinity,
-                    minHeight: style.gameGridCardHeight(controllerOptimized: false),
-                    alignment: .top
-                )
+                .frame(maxWidth: .infinity)
+                .frame(height: style.gameGridCardHeight(controllerOptimized: false), alignment: .top)
             }
             .glassSurface(
                 clear: true,
@@ -188,7 +192,7 @@ struct GameLibraryControllerGridCard: View {
         let verticalPadding = 12 * style.resolvedGameCardVerticalPaddingScale
         let cardHeight = style.gameGridCardHeight(controllerOptimized: true)
         return Button {
-            actions.open(game)
+            actions.activateLibraryCard(game)
         } label: {
             ZStack(alignment: .top) {
                 GeometryReader { proxy in
@@ -212,6 +216,11 @@ struct GameLibraryControllerGridCard: View {
                                 glowAllowed: glowAllowed,
                                 visualEffectsEnabled: visualEffectsEnabled
                             )
+                            .overlay(alignment: .bottom) {
+                                if actions.arrangingGames {
+                                    GameDownloadBadge(game: game, addOns: actions.editor.catalog.addOns).padding(4)
+                                }
+                            }
                             .overlay(alignment: .topTrailing) {
                                 if !style.hideFavoriteButton {
                                     GameLibraryFavoriteButton(
@@ -350,7 +359,7 @@ struct GameLibraryControllerGridCard: View {
         .observeGameLibraryCardLongPress(
             onTouchBegan: actions.suppressThemeShortcutForGameCardTouch
         ) {
-            actions.handleGameContextMenuLongPress(for: game)
+            actions.handleGameCardHold(game)
         }
         .accessibilityLabel(game.displayName)
         .accessibilityValue(game.hasOwnSettings ? style.ownSettingsLabel : "")
@@ -375,7 +384,7 @@ extension GameLibraryCardStyle {
         let infoHeight = hideGameInfo
             ? 0
             : 13 * resolvedGameInfoTextScale
-        let coverToNameSpacing = hideGameName
+        let coverToNameSpacing = hideGameName && hideGameInfo
             ? 0
             : 10 * resolvedGameCardTextSpacingScale
         let contentSpacing = hideGameName || hideGameInfo

@@ -29,6 +29,7 @@ struct TextureCatalogPack: Identifiable, Equatable, Sendable {
     var completeness: String?
     var fileCount: Int?
     var description = ""
+    var preview: URL?
 
     var fileName: String { id + (isTarZstd ? ".tar.zst" : ".zip") }
     var lead: TextureCreator? { creators.first }
@@ -256,7 +257,8 @@ enum TextureCatalog {
             unpackedBytes: schema == 1 ? 0 : unpacked, sha256: digest, isTarZstd: schema != 1,
             revision: e.archiveRevision ?? 0, creators: creators, type: optional(e.type),
             completeness: optional(e.completeness), fileCount: e.fileCount.flatMap { $0 > 0 ? $0 : nil },
-            description: trimmed(e.description))
+            description: trimmed(e.description),
+            preview: e.previewUrls?.compactMap { https($0.value) }.first)
     }
 
     private struct Root: Decodable {
@@ -271,6 +273,7 @@ enum TextureCatalog {
         let sizeBytes, decompressedSizeBytes: Int64?
         let archiveRevision, fileCount: Int?
         let creators: [Lenient<CreatorEntry>]?
+        let previewUrls: [Lenient<String>]?
         let parts: [Ignored]?
     }
 

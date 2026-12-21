@@ -218,6 +218,8 @@ namespace PerformanceMetrics
 		float gpu_ms = 0.0f;
 		// Times the GS thread blocked on the GPU out of turn (GSPerfMon::GpuBlockingWaits), per vsync of the window.
 		float gpu_waits_per_frame = 0.0f;
+		float present_ms = 0.0f; // wall time per frame actually presented
+		float present_budget_ms = 0.0f; // nominal cadence after the active presentation cap
 	};
 
 	/// False when no window has been closed yet or the GS thread is in the middle of closing one (try again

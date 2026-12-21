@@ -8,6 +8,9 @@
 #include "GS/Renderers/Metal/GSTextureMTL.h"
 #include "GS/GSPerfMon.h"
 #include "GS/GSShaderCompileIndicator.h"
+#include "GS/GSCacheFile.h"
+#include "GS/GSCompileQueue.h"
+#include "Config.h"
 
 #include "common/Console.h"
 #include "common/HostSys.h"
@@ -102,6 +105,77 @@ void GSDeviceMTL::UsageTracker::Reset(size_t new_size)
 	m_pos = 0;
 }
 
+// Only the GS thread touches the lookup maps. Workers own their result
+// until Finish() synchronizes with them. Stop before resetting the device.
+struct GSDeviceMTL::PipelineWarmup
+{
+	struct Job
+	{
+		GSCompileQueue::Ticket ticket;
+		MRCOwned<id<MTLRenderPipelineState>> result;
+	};
+
+	GSCompileQueue queue;
+	GSCacheFile::PackWriter writer;
+	std::shared_ptr<GSCacheFile::Pack> keys;
+	std::unordered_map<PipelineSelectorMTL, Job> jobs;
+
+	~PipelineWarmup()
+	{
+		queue.Stop();
+		writer.Stop(GSCacheFile::Clock::now() + GSCacheFile::PackWriter::CLOSE_DEADLINE);
+	}
+};
+
+void GSDeviceMTL::PrepareShaderCacheClear()
+{
+	m_warmup.reset();
+}
+
+void GSDeviceMTL::SetGameIdentity(const std::string& serial, u32 crc)
+{
+	m_warmup.reset();
+	if (serial.empty() || !GSConfig.PrecompilePipelines || GSConfig.DisableShaderCache || !m_dev.dev)
+		return;
+
+	GSCacheFile::Stamp stamp;
+	stamp.Add("build", GSCacheFile::GetBuildId()).Add("key_size", sizeof(PipelineSelectorMTL));
+	stamp.Add("fetch", m_features.framebuffer_fetch).Add("depth", m_features.depth_feedback);
+	stamp.Add("device", [[m_dev.dev name] UTF8String]);
+	auto state = std::make_unique<PipelineWarmup>();
+	const std::string dir = GSCacheFile::GetPackDirectory(EmuFolders::Cache, serial, crc);
+	state->keys = GSCacheFile::OpenPack(dir, "mtl_keys_", "mtl_keys_" + GSCacheFile::ShortName(stamp.GetDigest()),
+		GSCacheFile::KIND_MTL_PIPELINE_KEYS, stamp, 64 * 1024);
+	if (!state->keys)
+		return;
+	state->writer.Start(EmuFolders::Cache);
+	state->writer.Add(state->keys);
+
+	// Limit speculative work and retained Metal objects. The first-use order
+	// of the previous session gives the earliest draws priority.
+	auto base = MRCTransfer([m_fn_constants.Get() copy]);
+	state->keys->ForEach(1, [&](const u8* data, u32 size, const std::vector<u8>& value, u32) {
+		if (size != sizeof(PipelineSelectorMTL) || value.size() != 1 || value.front() != 1 || state->jobs.size() >= 64)
+			return;
+		PipelineSelectorMTL key;
+		std::memcpy(static_cast<void*>(&key), data, size);
+		if (key.vs.expand > GSShader::VSExpand::TriangleAA1 || (key.vs.point_size && key.vs.expand != GSShader::VSExpand::None) ||
+			key.ps.af_in_src1 || key.extras.rt > GSTexture::Format::PrimID || key.extras.blend_op > GSDevice::OP_REV_SUBTRACT ||
+			m_hw_pipeline.contains(key))
+			return;
+		if (!state->queue.IsRunning())
+			state->queue.Start(1, "Metal prewarm");
+		auto* job = &state->jobs[key];
+		job->ticket = state->queue.Submit(GSCompileQueue::Priority::Ahead, [this, key, base, job]() {
+			@autoreleasepool {
+				auto constants = MRCTransfer([base.Get() copy]);
+				job->result = BuildHWPipeline(key, constants, true);
+			}
+		});
+	});
+	m_warmup = std::move(state);
+}
+
 GSDeviceMTL::GSDeviceMTL()
 	: m_backref(std::make_shared<std::pair<std::mutex, GSDeviceMTL*>>())
 	, m_dev(nil)
@@ -117,6 +191,7 @@ GSDeviceMTL::GSDeviceMTL()
 
 GSDeviceMTL::~GSDeviceMTL()
 {
+	m_warmup.reset();
 	// m_ds_as_rt_texture is owned if the device has memoryless textures
 	if (m_dev.features.memoryless_textures)
 		[m_ds_as_rt_texture release];
@@ -1708,6 +1783,7 @@ bool GSDeviceMTL::Create(GSVSyncMode vsync_mode, bool allow_present_throttle)
 
 void GSDeviceMTL::Destroy()
 { @autoreleasepool {
+	m_warmup.reset();
 	FlushEncoders();
 	DestroyShaderChain();
 	std::lock_guard<std::mutex> guard(m_backref->first);
@@ -2392,6 +2468,36 @@ void GSDeviceMTL::MRESetHWPipelineState(GSHWDrawConfig::VSSelector vssel, GSHWDr
 		return;
 	}
 
+	MRCOwned<id<MTLRenderPipelineState>> pipeline;
+	if (m_warmup)
+	{
+		auto it = m_warmup->jobs.find(fullsel);
+		if (it != m_warmup->jobs.end())
+		{
+			m_warmup->queue.Finish(it->second.ticket);
+			pipeline = std::move(it->second.result);
+			m_warmup->jobs.erase(it);
+		}
+	}
+	if (!pipeline)
+	{
+		pipeline = BuildHWPipeline(fullsel, m_fn_constants, false);
+		if (pipeline && m_warmup && m_warmup->keys->GetEntryCount() < 512)
+		{
+			constexpr u8 version = 1;
+			m_warmup->keys->Put(1, &fullsel, sizeof(fullsel), &version, sizeof(version));
+		}
+	}
+	[m_current_render.encoder setRenderPipelineState:pipeline];
+	m_hw_pipeline.emplace(fullsel, std::move(pipeline));
+}
+
+MRCOwned<id<MTLRenderPipelineState>> GSDeviceMTL::BuildHWPipeline(
+	const PipelineSelectorMTL& key, MTLFunctionConstantValues* constants, bool warm)
+{
+	const auto& vssel = key.vs;
+	const auto& pssel = key.ps;
+	const auto& extras = key.extras;
 	bool primid_tracking_init = pssel.date == 1 || pssel.date == 2;
 
 	VSSelector vssel_mtl;
@@ -2402,10 +2508,11 @@ void GSDeviceMTL::MRESetHWPipelineState(GSHWDrawConfig::VSSelector vssel, GSHWDr
 	id<MTLFunction> vs = m_hw_vs[vssel_mtl.key];
 
 	id<MTLFunction> ps;
-	auto idx2 = m_hw_ps.find(pssel);
-	if (idx2 != m_hw_ps.end())
+	MRCOwned<id<MTLFunction>> warmPS;
+	// Background compilation uses a private constants copy, never the live shader map.
+	if (!warm && m_hw_ps.contains(pssel))
 	{
-		ps = idx2->second;
+		ps = m_hw_ps.at(pssel);
 	}
 	else
 	{
@@ -2418,77 +2525,88 @@ void GSDeviceMTL::MRESetHWPipelineState(GSHWDrawConfig::VSSelector vssel, GSHWDr
 			Console.Error("PS_AF_IN_SRC1 is not implemented in this backend's shader.");
 		pxAssert(!pssel.af_in_src1);
 
-		setFnConstantB(m_fn_constants, pssel.fst,                   GSMTLConstantIndex_FST);
-		setFnConstantB(m_fn_constants, pssel.iip,                   GSMTLConstantIndex_IIP);
-		setFnConstantI(m_fn_constants, pssel.aem_fmt,               GSMTLConstantIndex_PS_AEM_FMT);
-		setFnConstantI(m_fn_constants, pssel.pal_fmt,               GSMTLConstantIndex_PS_PAL_FMT);
-		setFnConstantI(m_fn_constants, pssel.dst_fmt,               GSMTLConstantIndex_PS_DST_FMT);
-		setFnConstantI(m_fn_constants, pssel.depth_fmt,             GSMTLConstantIndex_PS_DEPTH_FMT);
-		setFnConstantB(m_fn_constants, pssel.depth_at_pixel,        GSMTLConstantIndex_PS_DEPTH_AT_PIXEL);
-		setFnConstantB(m_fn_constants, pssel.aem,                   GSMTLConstantIndex_PS_AEM);
-		setFnConstantB(m_fn_constants, pssel.fba,                   GSMTLConstantIndex_PS_FBA);
-		setFnConstantB(m_fn_constants, pssel.fog,                   GSMTLConstantIndex_PS_FOG);
-		setFnConstantI(m_fn_constants, pssel.date,                  GSMTLConstantIndex_PS_DATE);
-		setFnConstantI(m_fn_constants, pssel.atst,                  GSMTLConstantIndex_PS_ATST);
-		setFnConstantI(m_fn_constants, pssel.afail,                 GSMTLConstantIndex_PS_AFAIL);
-		setFnConstantI(m_fn_constants, pssel.ztst,                  GSMTLConstantIndex_PS_ZTST);
-		setFnConstantI(m_fn_constants, pssel.tfx,                   GSMTLConstantIndex_PS_TFX);
-		setFnConstantB(m_fn_constants, pssel.tcc,                   GSMTLConstantIndex_PS_TCC);
-		setFnConstantI(m_fn_constants, pssel.wms,                   GSMTLConstantIndex_PS_WMS);
-		setFnConstantI(m_fn_constants, pssel.wmt,                   GSMTLConstantIndex_PS_WMT);
-		setFnConstantB(m_fn_constants, pssel.adjs,                  GSMTLConstantIndex_PS_ADJS);
-		setFnConstantB(m_fn_constants, pssel.adjt,                  GSMTLConstantIndex_PS_ADJT);
-		setFnConstantB(m_fn_constants, pssel.ltf,                   GSMTLConstantIndex_PS_LTF);
-		setFnConstantB(m_fn_constants, pssel.shuffle,               GSMTLConstantIndex_PS_SHUFFLE);
-		setFnConstantB(m_fn_constants, pssel.shuffle_same,          GSMTLConstantIndex_PS_SHUFFLE_SAME);
-		setFnConstantI(m_fn_constants, pssel.process_ba,            GSMTLConstantIndex_PS_PROCESS_BA);
-		setFnConstantI(m_fn_constants, pssel.process_rg,            GSMTLConstantIndex_PS_PROCESS_RG);
-		setFnConstantB(m_fn_constants, pssel.shuffle_across,        GSMTLConstantIndex_PS_SHUFFLE_ACROSS);
-		setFnConstantB(m_fn_constants, pssel.real16src,             GSMTLConstantIndex_PS_READ16_SRC);
-		setFnConstantB(m_fn_constants, pssel.write_rg,              GSMTLConstantIndex_PS_WRITE_RG);
-		setFnConstantB(m_fn_constants, pssel.fbmask,                GSMTLConstantIndex_PS_FBMASK);
-		setFnConstantB(m_fn_constants, pssel.quantize_color,        GSMTLConstantIndex_PS_QUANTIZE_COLOR);
-		setFnConstantB(m_fn_constants, pssel.substitute_alpha,      GSMTLConstantIndex_PS_SUBSTITUTE_ALPHA);
-		setFnConstantI(m_fn_constants, pssel.blend_a,               GSMTLConstantIndex_PS_BLEND_A);
-		setFnConstantI(m_fn_constants, pssel.blend_b,               GSMTLConstantIndex_PS_BLEND_B);
-		setFnConstantI(m_fn_constants, pssel.blend_c,               GSMTLConstantIndex_PS_BLEND_C);
-		setFnConstantI(m_fn_constants, pssel.blend_d,               GSMTLConstantIndex_PS_BLEND_D);
-		setFnConstantI(m_fn_constants, pssel.blend_hw,              GSMTLConstantIndex_PS_BLEND_HW);
-		setFnConstantB(m_fn_constants, pssel.a_masked,              GSMTLConstantIndex_PS_A_MASKED);
-		setFnConstantB(m_fn_constants, pssel.colclip_hw,            GSMTLConstantIndex_PS_COLCLIP_HW);
-		setFnConstantB(m_fn_constants, pssel.rta_correction,        GSMTLConstantIndex_PS_RTA_CORRECTION);
-		setFnConstantB(m_fn_constants, pssel.rta_source_correction, GSMTLConstantIndex_PS_RTA_SRC_CORRECTION);
-		setFnConstantB(m_fn_constants, pssel.replacement_alpha_snap, GSMTLConstantIndex_PS_REPLACEMENT_ALPHA_SNAP);
-		setFnConstantB(m_fn_constants, pssel.colclip,               GSMTLConstantIndex_PS_COLCLIP);
-		setFnConstantI(m_fn_constants, pssel.blend_mix,             GSMTLConstantIndex_PS_BLEND_MIX);
-		setFnConstantB(m_fn_constants, pssel.round_inv,             GSMTLConstantIndex_PS_ROUND_INV);
-		setFnConstantB(m_fn_constants, pssel.fixed_one_a,           GSMTLConstantIndex_PS_FIXED_ONE_A);
-		setFnConstantB(m_fn_constants, pssel.pabe,                  GSMTLConstantIndex_PS_PABE);
-		setFnConstantB(m_fn_constants, pssel.no_color,              GSMTLConstantIndex_PS_NO_COLOR);
-		setFnConstantB(m_fn_constants, pssel.no_color1,             GSMTLConstantIndex_PS_NO_COLOR1);
-		setFnConstantI(m_fn_constants, pssel.channel,               GSMTLConstantIndex_PS_CHANNEL);
-		setFnConstantI(m_fn_constants, pssel.dither,                GSMTLConstantIndex_PS_DITHER);
-		setFnConstantI(m_fn_constants, pssel.dither_adjust,         GSMTLConstantIndex_PS_DITHER_ADJUST);
-		setFnConstantB(m_fn_constants, pssel.zclamp,                GSMTLConstantIndex_PS_ZCLAMP);
-		setFnConstantB(m_fn_constants, pssel.zfloor,                GSMTLConstantIndex_PS_ZFLOOR);
-		setFnConstantB(m_fn_constants, pssel.tcoffsethack,          GSMTLConstantIndex_PS_TCOFFSETHACK);
-		setFnConstantB(m_fn_constants, pssel.urban_chaos_hle,       GSMTLConstantIndex_PS_URBAN_CHAOS_HLE);
-		setFnConstantB(m_fn_constants, pssel.tales_of_abyss_hle,    GSMTLConstantIndex_PS_TALES_OF_ABYSS_HLE);
-		setFnConstantB(m_fn_constants, pssel.tex_is_fb,             GSMTLConstantIndex_PS_TEX_IS_FB);
-		setFnConstantB(m_fn_constants, pssel.automatic_lod,         GSMTLConstantIndex_PS_AUTOMATIC_LOD);
-		setFnConstantB(m_fn_constants, pssel.manual_lod,            GSMTLConstantIndex_PS_MANUAL_LOD);
-		setFnConstantB(m_fn_constants, pssel.region_rect,           GSMTLConstantIndex_PS_REGION_RECT);
-		setFnConstantB(m_fn_constants, pssel.native_texel_grid,     GSMTLConstantIndex_PS_NATIVE_TEXEL_GRID);
-		setFnConstantI(m_fn_constants, pssel.scanmsk,               GSMTLConstantIndex_PS_SCANMSK);
-		setFnConstantI(m_fn_constants, pssel.aa1,                   GSMTLConstantIndex_PS_AA1);
-		setFnConstantB(m_fn_constants, pssel.abe,                   GSMTLConstantIndex_PS_ABE);
-		setFnConstantI(m_fn_constants, pssel.sw_aniso,              GSMTLConstantIndex_PS_SW_ANISO);
-		setFnConstantB(m_fn_constants, pssel.rov_color,             GSMTLConstantIndex_PS_ROV_COLOR);
-		setFnConstantI(m_fn_constants, pssel.rov_depth,             GSMTLConstantIndex_PS_ROV_DEPTH);
+		setFnConstantB(constants, pssel.fst,                   GSMTLConstantIndex_FST);
+		setFnConstantB(constants, pssel.iip,                   GSMTLConstantIndex_IIP);
+		setFnConstantI(constants, pssel.aem_fmt,               GSMTLConstantIndex_PS_AEM_FMT);
+		setFnConstantI(constants, pssel.pal_fmt,               GSMTLConstantIndex_PS_PAL_FMT);
+		setFnConstantI(constants, pssel.dst_fmt,               GSMTLConstantIndex_PS_DST_FMT);
+		setFnConstantI(constants, pssel.depth_fmt,             GSMTLConstantIndex_PS_DEPTH_FMT);
+		setFnConstantB(constants, pssel.depth_at_pixel,        GSMTLConstantIndex_PS_DEPTH_AT_PIXEL);
+		setFnConstantB(constants, pssel.aem,                   GSMTLConstantIndex_PS_AEM);
+		setFnConstantB(constants, pssel.fba,                   GSMTLConstantIndex_PS_FBA);
+		setFnConstantB(constants, pssel.fog,                   GSMTLConstantIndex_PS_FOG);
+		setFnConstantI(constants, pssel.date,                  GSMTLConstantIndex_PS_DATE);
+		setFnConstantI(constants, pssel.atst,                  GSMTLConstantIndex_PS_ATST);
+		setFnConstantI(constants, pssel.afail,                 GSMTLConstantIndex_PS_AFAIL);
+		setFnConstantI(constants, pssel.ztst,                  GSMTLConstantIndex_PS_ZTST);
+		setFnConstantI(constants, pssel.tfx,                   GSMTLConstantIndex_PS_TFX);
+		setFnConstantB(constants, pssel.tcc,                   GSMTLConstantIndex_PS_TCC);
+		setFnConstantI(constants, pssel.wms,                   GSMTLConstantIndex_PS_WMS);
+		setFnConstantI(constants, pssel.wmt,                   GSMTLConstantIndex_PS_WMT);
+		setFnConstantB(constants, pssel.adjs,                  GSMTLConstantIndex_PS_ADJS);
+		setFnConstantB(constants, pssel.adjt,                  GSMTLConstantIndex_PS_ADJT);
+		setFnConstantB(constants, pssel.ltf,                   GSMTLConstantIndex_PS_LTF);
+		setFnConstantB(constants, pssel.shuffle,               GSMTLConstantIndex_PS_SHUFFLE);
+		setFnConstantB(constants, pssel.shuffle_same,          GSMTLConstantIndex_PS_SHUFFLE_SAME);
+		setFnConstantI(constants, pssel.process_ba,            GSMTLConstantIndex_PS_PROCESS_BA);
+		setFnConstantI(constants, pssel.process_rg,            GSMTLConstantIndex_PS_PROCESS_RG);
+		setFnConstantB(constants, pssel.shuffle_across,        GSMTLConstantIndex_PS_SHUFFLE_ACROSS);
+		setFnConstantB(constants, pssel.real16src,             GSMTLConstantIndex_PS_READ16_SRC);
+		setFnConstantB(constants, pssel.write_rg,              GSMTLConstantIndex_PS_WRITE_RG);
+		setFnConstantB(constants, pssel.fbmask,                GSMTLConstantIndex_PS_FBMASK);
+		setFnConstantB(constants, pssel.quantize_color,        GSMTLConstantIndex_PS_QUANTIZE_COLOR);
+		setFnConstantB(constants, pssel.substitute_alpha,      GSMTLConstantIndex_PS_SUBSTITUTE_ALPHA);
+		setFnConstantI(constants, pssel.blend_a,               GSMTLConstantIndex_PS_BLEND_A);
+		setFnConstantI(constants, pssel.blend_b,               GSMTLConstantIndex_PS_BLEND_B);
+		setFnConstantI(constants, pssel.blend_c,               GSMTLConstantIndex_PS_BLEND_C);
+		setFnConstantI(constants, pssel.blend_d,               GSMTLConstantIndex_PS_BLEND_D);
+		setFnConstantI(constants, pssel.blend_hw,              GSMTLConstantIndex_PS_BLEND_HW);
+		setFnConstantB(constants, pssel.a_masked,              GSMTLConstantIndex_PS_A_MASKED);
+		setFnConstantB(constants, pssel.colclip_hw,            GSMTLConstantIndex_PS_COLCLIP_HW);
+		setFnConstantB(constants, pssel.rta_correction,        GSMTLConstantIndex_PS_RTA_CORRECTION);
+		setFnConstantB(constants, pssel.rta_source_correction, GSMTLConstantIndex_PS_RTA_SRC_CORRECTION);
+		setFnConstantB(constants, pssel.replacement_alpha_snap, GSMTLConstantIndex_PS_REPLACEMENT_ALPHA_SNAP);
+		setFnConstantB(constants, pssel.colclip,               GSMTLConstantIndex_PS_COLCLIP);
+		setFnConstantI(constants, pssel.blend_mix,             GSMTLConstantIndex_PS_BLEND_MIX);
+		setFnConstantB(constants, pssel.round_inv,             GSMTLConstantIndex_PS_ROUND_INV);
+		setFnConstantB(constants, pssel.fixed_one_a,           GSMTLConstantIndex_PS_FIXED_ONE_A);
+		setFnConstantB(constants, pssel.pabe,                  GSMTLConstantIndex_PS_PABE);
+		setFnConstantB(constants, pssel.no_color,              GSMTLConstantIndex_PS_NO_COLOR);
+		setFnConstantB(constants, pssel.no_color1,             GSMTLConstantIndex_PS_NO_COLOR1);
+		setFnConstantI(constants, pssel.channel,               GSMTLConstantIndex_PS_CHANNEL);
+		setFnConstantI(constants, pssel.dither,                GSMTLConstantIndex_PS_DITHER);
+		setFnConstantI(constants, pssel.dither_adjust,         GSMTLConstantIndex_PS_DITHER_ADJUST);
+		setFnConstantB(constants, pssel.zclamp,                GSMTLConstantIndex_PS_ZCLAMP);
+		setFnConstantB(constants, pssel.zfloor,                GSMTLConstantIndex_PS_ZFLOOR);
+		setFnConstantB(constants, pssel.tcoffsethack,          GSMTLConstantIndex_PS_TCOFFSETHACK);
+		setFnConstantB(constants, pssel.urban_chaos_hle,       GSMTLConstantIndex_PS_URBAN_CHAOS_HLE);
+		setFnConstantB(constants, pssel.tales_of_abyss_hle,    GSMTLConstantIndex_PS_TALES_OF_ABYSS_HLE);
+		setFnConstantB(constants, pssel.tex_is_fb,             GSMTLConstantIndex_PS_TEX_IS_FB);
+		setFnConstantB(constants, pssel.automatic_lod,         GSMTLConstantIndex_PS_AUTOMATIC_LOD);
+		setFnConstantB(constants, pssel.manual_lod,            GSMTLConstantIndex_PS_MANUAL_LOD);
+		setFnConstantB(constants, pssel.region_rect,           GSMTLConstantIndex_PS_REGION_RECT);
+		setFnConstantB(constants, pssel.native_texel_grid,     GSMTLConstantIndex_PS_NATIVE_TEXEL_GRID);
+		setFnConstantI(constants, pssel.scanmsk,               GSMTLConstantIndex_PS_SCANMSK);
+		setFnConstantI(constants, pssel.aa1,                   GSMTLConstantIndex_PS_AA1);
+		setFnConstantB(constants, pssel.abe,                   GSMTLConstantIndex_PS_ABE);
+		setFnConstantI(constants, pssel.sw_aniso,              GSMTLConstantIndex_PS_SW_ANISO);
+		setFnConstantB(constants, pssel.rov_color,             GSMTLConstantIndex_PS_ROV_COLOR);
+		setFnConstantI(constants, pssel.rov_depth,             GSMTLConstantIndex_PS_ROV_DEPTH);
 		bool eft = pssel.HasColorROV() && !pssel.HasDepthROV() && !pssel.HasDepthOutput();
-		auto newps = LoadShader(eft ? @"ps_main_rov_eft" : @"ps_main");
-		ps = newps;
-		m_hw_ps.insert(std::make_pair(pssel, std::move(newps)));
+		NSString* name = eft ? @"ps_main_rov_eft" : @"ps_main";
+		if (warm)
+		{
+			warmPS = MRCTransfer([m_dev.shaders newFunctionWithName:name constantValues:constants error:nullptr]);
+			if (!warmPS)
+				return {};
+			ps = warmPS;
+		}
+		else
+		{
+			auto newps = LoadShader(name);
+			ps = newps;
+			m_hw_ps.emplace(pssel, std::move(newps));
+		}
 	}
 
 	MRCOwned<MTLRenderPipelineDescriptor*> pdesc = MRCTransfer([MTLRenderPipelineDescriptor new]);
@@ -2511,7 +2629,7 @@ void GSDeviceMTL::MRESetHWPipelineState(GSHWDrawConfig::VSSelector vssel, GSHWDr
 		color.destinationRGBBlendFactor = MTLBlendFactorOne;
 		color.writeMask = MTLColorWriteMaskRed;
 	}
-	else if (blend.IsEffective(cms))
+	else if (extras.blend_enable)
 	{
 		color.blendingEnabled = YES;
 		color.rgbBlendOperation = ConvertBlendOp(extras.blend_op);
@@ -2532,10 +2650,12 @@ void GSDeviceMTL::MRESetHWPipelineState(GSHWDrawConfig::VSSelector vssel, GSHWDr
 		[color setWriteMask:MTLColorWriteMaskNone];
 	}
 	NSString* pname = [NSString stringWithFormat:@"HW Render %x.%llx.%llx.%x", vssel_mtl.key, pssel.key_hi, pssel.key_lo, extras.fullkey];
-	auto pipeline = MakePipeline(pdesc, vs, ps, pname);
-
-	[m_current_render.encoder setRenderPipelineState:pipeline];
-	m_hw_pipeline.insert(std::make_pair(fullsel, std::move(pipeline)));
+	if (!warm)
+		return MakePipeline(pdesc, vs, ps, pname);
+	[pdesc setLabel:pname];
+	[pdesc setVertexFunction:vs];
+	[pdesc setFragmentFunction:ps];
+	return MRCTransfer([m_dev.dev newRenderPipelineStateWithDescriptor:pdesc error:nullptr]);
 }
 
 void GSDeviceMTL::MRESetDSS(DepthStencilSelector sel)

@@ -16,7 +16,7 @@ extension GameLibraryControllerCoordinator {
         case .root:
             return ""
         case .covers:
-            return settings.localized("Covers")
+            return settings.localized("Image Cover")
         case .gameData:
             return settings.localized("Game Data")
         }
@@ -28,7 +28,28 @@ extension GameLibraryControllerCoordinator {
     ) -> [GameLibraryControllerMenuItem] {
         switch section ?? controllerContextMenuState.section {
         case .root:
-            var items = [
+            let showsInlineAddOns = settings.appearance.showGameAddOnsInContextMenu
+            var items: [GameLibraryControllerMenuItem] = []
+            if !showsInlineAddOns {
+                items += [
+                    GameLibraryControllerMenuItem(
+                        action: .cheatsAndPatches,
+                        title: settings.localized("Cheats & Patches · Download"),
+                        systemImage: "arrow.down.circle"
+                    ),
+                    GameLibraryControllerMenuItem(
+                        action: .ps2Saves,
+                        title: settings.localized("PS2 Saves · Download"),
+                        systemImage: "memorychip"
+                    ),
+                    GameLibraryControllerMenuItem(
+                        action: .downloadHDTextures,
+                        title: settings.localized("HD Textures · Download"),
+                        systemImage: "square.grid.3x3.fill"
+                    ),
+                ]
+            }
+            items += [
                 GameLibraryControllerMenuItem(
                     action: .gameInfo,
                     title: settings.localized("Game Info"),
@@ -41,13 +62,18 @@ extension GameLibraryControllerCoordinator {
                 ),
                 GameLibraryControllerMenuItem(
                     action: .perGameCustomSkin,
-                    title: settings.localized("Per-Game Custom Skin"),
+                    title: settings.localized("Virtual Pad Skin"),
                     systemImage: "gamecontroller.fill"
                 ),
                 GameLibraryControllerMenuItem(
                     action: .editTouchLayout,
                     title: settings.localized("Edit Virtual Pad Layout"),
                     systemImage: "square.resize"
+                ),
+                GameLibraryControllerMenuItem(
+                    action: .macroStudio,
+                    title: settings.localized("Macro Studio"),
+                    systemImage: "timeline.selection"
                 ),
             ]
             if game.isELF {
@@ -62,13 +88,8 @@ extension GameLibraryControllerCoordinator {
             items.append(
                 contentsOf: [
                     GameLibraryControllerMenuItem(
-                        action: .cheatsAndPatches,
-                        title: settings.localized("Cheats & Patches"),
-                        systemImage: "rectangle.stack.badge.plus"
-                    ),
-                    GameLibraryControllerMenuItem(
                         action: .covers,
-                        title: settings.localized("Covers"),
+                        title: settings.localized("Image Cover"),
                         systemImage: "photo.stack",
                         showsDisclosure: true
                     ),
@@ -77,11 +98,6 @@ extension GameLibraryControllerCoordinator {
                         title: settings.localized("Game Data"),
                         systemImage: "externaldrive",
                         showsDisclosure: true
-                    ),
-                    GameLibraryControllerMenuItem(
-                        action: .copyLaunchLink,
-                        title: settings.localized("Copy Launch Link"),
-                        systemImage: "doc.on.doc"
                     ),
                 ]
             )
@@ -92,6 +108,13 @@ extension GameLibraryControllerCoordinator {
                     systemImage: "pencil"
                 )
             )
+            if !showsInlineAddOns {
+                items.append(GameLibraryControllerMenuItem(
+                    action: .gameAddOns,
+                    title: settings.localized("Game Add-ons"),
+                    systemImage: "shippingbox"
+                ))
+            }
             return items
 
         case .covers:
@@ -116,6 +139,11 @@ extension GameLibraryControllerCoordinator {
                         action: .chooseCoverFile,
                         title: settings.localized("Choose from Files"),
                         systemImage: "folder"
+                    ),
+                    GameLibraryControllerMenuItem(
+                        action: .chooseCoverOnline,
+                        title: settings.localized("Choose from Online Image Search"),
+                        systemImage: "magnifyingglass"
                     ),
                 ]
             )
@@ -168,7 +196,10 @@ extension GameLibraryControllerCoordinator {
         }
     }
 
-    func handleGameContextMenuLongPress(for game: ISOEntry) {
+    func handleGameCardHold(_ game: ISOEntry) {
+        guard !arrangingGames, editor.folderDraft == nil, menuTabIsActive,
+              controllerContextMenuState.gameID == nil,
+              !nonContextControllerNavigationPresentationActive else { return }
         // Claim the stationary hold before RootView's empty-space recognizer
         // can interpret it as an L2/R2 theme shortcut.
         sharedMenuControllerInput?.suppressTouchThemePresetShortcut()
@@ -419,16 +450,16 @@ extension GameLibraryControllerCoordinator {
         case .perGameCustomSkin:
             deferControllerContextMenuSelection(action, for: game)
 
-        case .editTouchLayout:
+        case .editTouchLayout, .macroStudio:
             deferControllerContextMenuSelection(action, for: game)
 
         case .discPath:
             deferControllerContextMenuSelection(action, for: game)
 
-        case .cheatsAndPatches:
+        case .cheatsAndPatches, .ps2Saves:
             deferControllerContextMenuSelection(action, for: game)
 
-        case .copyLaunchLink:
+        case .downloadHDTextures, .chooseCoverOnline:
             deferControllerContextMenuSelection(action, for: game)
 
         case .downloadCover:
@@ -455,7 +486,7 @@ extension GameLibraryControllerCoordinator {
         case .deleteGame:
             deferControllerContextMenuSelection(action, for: game)
 
-        case .rename:
+        case .rename, .gameAddOns:
             deferControllerContextMenuSelection(action, for: game)
         }
     }
@@ -509,12 +540,14 @@ extension GameLibraryControllerCoordinator {
             controllerInput?.playFeedback(.destination)
         case .perGameSettings:
             prepareGameSettings(for: game)
+            gameSettingsStartsInGraphics = false
             gameSettingsStartsInShaders = false
             gameSettingsTarget = game
             MenuAudioPackManager.shared.playEvent(.uiToast)
             controllerInput?.playFeedback(.destination)
         case .perGameShaders:
             prepareGameSettings(for: game)
+            gameSettingsStartsInGraphics = false
             gameSettingsStartsInShaders = true
             gameSettingsTarget = game
             MenuAudioPackManager.shared.playEvent(.uiToast)
@@ -529,13 +562,23 @@ extension GameLibraryControllerCoordinator {
         case .discPath:
             discLinkTarget = game
             controllerInput?.playFeedback(.destination)
+        case .macroStudio:
+            editor.showMacroStudio = true
+            controllerInput?.playFeedback(.destination)
+        case .ps2Saves:
+            savesManagerTarget = game
+            MenuAudioPackManager.shared.playEvent(.uiToast)
+            controllerInput?.playFeedback(.destination)
         case .cheatsAndPatches:
             cheatsManagerTarget = game
             MenuAudioPackManager.shared.playEvent(.uiToast)
             controllerInput?.playFeedback(.destination)
-        case .copyLaunchLink:
-            copyLaunchLink(game)
-            controllerInput?.playFeedback(.activate)
+        case .downloadHDTextures:
+            hdTexturesTarget = game
+            controllerInput?.playFeedback(.destination)
+        case .chooseCoverOnline:
+            coverStore.review = CoverReviewBatch(games: [game.coverInfo], replacesCover: true)
+            controllerInput?.playFeedback(.destination)
         case .downloadCover:
             library.downloadCover(for: game)
             controllerInput?.playFeedback(.activate)
@@ -564,6 +607,9 @@ extension GameLibraryControllerCoordinator {
             controllerInput?.playFeedback(.destination)
         case .rename:
             beginRenaming(game)
+            controllerInput?.playFeedback(.destination)
+        case .gameAddOns:
+            editor.selected = game
             controllerInput?.playFeedback(.destination)
         case .covers, .gameData:
             break

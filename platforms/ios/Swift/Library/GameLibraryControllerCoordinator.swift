@@ -9,6 +9,34 @@ import Observation
 @MainActor
 @Observable
 final class GameLibraryControllerCoordinator {
+    let editor = LibraryEditSession()
+    let layoutHistory = LibraryLayoutHistory()
+    var arrangingGames: Bool { editor.active }
+
+    func activateLibraryCard(_ game: ISOEntry) {
+        guard !editor.presenting, !editor.isDragging, !gameLibraryViewOptionsPresented else { return }
+        if let draft = editor.folderDraft {
+            draft.toggle(game.importKey)
+        } else if arrangingGames {
+            editor.selected = game
+        } else {
+            open(game, allowsAutomaticSkinPrompt: false)
+        }
+    }
+
+    func setArranging(_ active: Bool, cancel: Bool = false) {
+        guard active != arrangingGames else { return }
+        if active {
+            library.arrangement.beginEditing(layoutHistory)
+        } else {
+            library.arrangement.endEditing(cancel: cancel)
+            layoutHistory.finish()
+        }
+        // Keep the cards at their final dimensions while the overlay changes.
+        editor.setActive(active)
+        if active { sharedMenuControllerInput?.playTouchHaptics(.activate) }
+    }
+
     var showGameImporter = false
     var showCoverImporter = false
     var showCoverPhotoPicker = false
@@ -29,15 +57,19 @@ final class GameLibraryControllerCoordinator {
     var pendingCoverPhotoGameName: String?
     var selectedCoverPhotoItem: PhotosPickerItem?
     var gameInfoTarget: ISOEntry?
+    var hdTexturesTarget: ISOEntry?
+    var contextAddOnDetailOpen = false
     var gameSettingsTarget: ISOEntry?
     var padLayoutEditorTarget: ISOEntry?
     var gameSettingsStartsInShaders = false
+    var gameSettingsStartsInGraphics = false
     var preparedGameSettingsID: String?
     var preparedGameSettings: [ARMSX2PerGameKey: Any]?
     var renameTarget: ISOEntry?
     var discLinkTarget: ISOEntry?
     var compressGamesTarget: ISOEntry?
     var cheatsManagerTarget: ISOEntry?
+    var savesManagerTarget: ISOEntry?
     var pendingDeleteGame: ISOEntry?
     var pendingDeleteDataGame: ISOEntry?
     var gameActionTitle = ""
@@ -68,11 +100,9 @@ final class GameLibraryControllerCoordinator {
     let controllerToolbarFocusState = GameLibraryControllerToolbarFocusState()
     let controllerNowRunningFocusState = GameLibraryNowRunningControllerFocusState()
     var controllerAlertSelectedIndex = 0
-    var controllerLayoutMenuPresented = false
-    var controllerLayoutMenuSelectedIndex = 0
     var gameLibraryViewOptionsPresented = false
     var gameLibraryViewOptionsPreview: GameLibraryViewOptionsPreview?
-    var gameLibraryViewOptionsBaseline: GameLibraryViewOptionsValues?
+    var gameLibraryViewOptionsBaseline: LibraryLayoutState?
     var controllerMoreMenuPresented = false
     var controllerMoreMenuSelectedIndex = 0
     var controllerFocusReleased = false
@@ -175,55 +205,54 @@ final class GameLibraryControllerCoordinator {
         appearance.activeHideRunningIndicatorBinding(isLandscape: usesLandscapeGameCardScale).wrappedValue
     }
 
+    // Observe the actual values during layout. The slider and the card handle
+    // write these same properties; no preview scale is committed on dismissal.
     var resolvedGameCardScale: CGFloat {
-        CGFloat(min(max(appearance.activeGameCardScaleBinding(isLandscape: usesLandscapeGameCardScale).wrappedValue, 0.72), 1.32))
+        let value = usesLandscapeGameCardScale
+            ? appearance.landscapeGameCardScale : appearance.portraitGameCardScale
+        return CGFloat(min(max(value, 0.72), 1.32))
     }
 
     var resolvedGameCardWidthScale: CGFloat {
-        return CGFloat(
-            min(max(appearance.activeGameCardWidthScaleBinding(isLandscape: usesLandscapeGameCardScale).wrappedValue, 0.70), 1.40)
-        )
+        let value = usesLandscapeGameCardScale
+            ? appearance.landscapeGameCardWidthScale : appearance.portraitGameCardWidthScale
+        return CGFloat(min(max(value, 0.70), 1.40))
     }
 
     var resolvedGameCardHeightScale: CGFloat {
-        CGFloat(
-            min(max(appearance.activeGameCardHeightScaleBinding(isLandscape: usesLandscapeGameCardScale).wrappedValue, 0.70), 1.40)
-        )
+        let value = usesLandscapeGameCardScale
+            ? appearance.landscapeGameCardHeightScale : appearance.portraitGameCardHeightScale
+        return CGFloat(min(max(value, 0.70), 1.40))
     }
 
     var resolvedGameCardGapScale: CGFloat {
-        CGFloat(min(max(appearance.activeGameCardGapScaleBinding(isLandscape: usesLandscapeGameCardScale).wrappedValue, 0.65), 2))
+        let value = usesLandscapeGameCardScale
+            ? appearance.landscapeGameCardGapScale : appearance.portraitGameCardGapScale
+        return CGFloat(min(max(value, 0.65), 2))
     }
 
     var resolvedGameCardContentPaddingScale: CGFloat {
-        CGFloat(
-            min(
-                max(appearance.activeGameCardContentPaddingScaleBinding(isLandscape: usesLandscapeGameCardScale).wrappedValue, 0),
-                2
-            )
-        )
+        let value = usesLandscapeGameCardScale
+            ? appearance.landscapeGameCardContentPaddingScale : appearance.portraitGameCardContentPaddingScale
+        return CGFloat(min(max(value, 0), 2))
     }
 
     var resolvedGameCardVerticalPaddingScale: CGFloat {
-        CGFloat(
-            min(
-                max(appearance.activeGameCardVerticalPaddingScaleBinding(isLandscape: usesLandscapeGameCardScale).wrappedValue, 0),
-                2
-            )
-        )
+        let value = usesLandscapeGameCardScale
+            ? appearance.landscapeGameCardVerticalPaddingScale : appearance.portraitGameCardVerticalPaddingScale
+        return CGFloat(min(max(value, 0), 2))
     }
 
     var resolvedGameCardTextSpacingScale: CGFloat {
-        CGFloat(
-            min(
-                max(appearance.activeGameCardTextSpacingScaleBinding(isLandscape: usesLandscapeGameCardScale).wrappedValue, 0),
-                2
-            )
-        )
+        let value = usesLandscapeGameCardScale
+            ? appearance.landscapeGameCardTextSpacingScale : appearance.portraitGameCardTextSpacingScale
+        return CGFloat(min(max(value, 0), 2))
     }
 
     var resolvedGameCardCornerRadius: CGFloat {
-        CGFloat(min(max(appearance.activeGameCardCornerRadiusBinding(isLandscape: usesLandscapeGameCardScale).wrappedValue, 6), 34))
+        let value = usesLandscapeGameCardScale
+            ? appearance.landscapeGameCardCornerRadius : appearance.portraitGameCardCornerRadius
+        return CGFloat(min(max(value, 6), 34))
     }
 
     var controllerSelectedGameID: String? {
@@ -337,10 +366,11 @@ final class GameLibraryControllerCoordinator {
     }
 
     var nonContextControllerNavigationPresentationActive: Bool {
-        controllerLayoutMenuPresented
-            || controllerMoreMenuPresented
+        controllerMoreMenuPresented
+            || editor.presenting
             || showGameImporter
             || showCoverImporter
+            || coverStore.review != nil
             || showCoverPhotoPicker
             || showRestartAlert
             || showStopAlert
@@ -349,12 +379,14 @@ final class GameLibraryControllerCoordinator {
             || pendingAutomaticCustomSkinLaunch != nil
             || showBackgroundAssetError
             || gameInfoTarget != nil
+            || hdTexturesTarget != nil
             || gameSettingsTarget != nil
             || padLayoutEditorTarget != nil
             || renameTarget != nil
             || discLinkTarget != nil
             || compressGamesTarget != nil
             || cheatsManagerTarget != nil
+            || savesManagerTarget != nil
             || pendingDeleteGame != nil
             || pendingDeleteDataGame != nil
             || gameActionMessage != nil
@@ -422,7 +454,7 @@ final class GameLibraryControllerCoordinator {
               let gameID = focusScrollCoordinator.centeredVisibleGameID(
                   axis: usesLandscapeCoverFlow ? .horizontal : .vertical
               ),
-              library.games.contains(where: { $0.id == gameID }) else { return }
+              library.arrangement.items.contains(where: { $0.id == gameID }) else { return }
         controllerFocusReleased = false
         controllerNavigationActive = true
         controllerNowRunningFocusState.selectedAction = nil
@@ -440,6 +472,8 @@ final class GameLibraryControllerCoordinator {
         let command = event.command
         controllerFocusReleased = false
         if let game = controllerContextMenuGame {
+            guard !contextAddOnDetailOpen,
+                  !(controllerContextMenuState.section == .root && settings.appearance.showGameAddOnsInContextMenu) else { return }
             handleControllerContextMenuCommand(command, for: game)
             return
         }
@@ -451,15 +485,12 @@ final class GameLibraryControllerCoordinator {
             return
         }
 
-        if controllerLayoutMenuPresented {
-            handleControllerLayoutMenuCommand(command)
-            return
-        }
-
         if controllerMoreMenuPresented {
             handleControllerMoreMenuCommand(command)
             return
         }
+
+        if hdTexturesTarget != nil || pendingAutomaticCustomSkinLaunch?.purpose == .library { return }
 
         if let alertKind = activeControllerAlertKind {
             handleControllerAlertCommand(command, kind: alertKind)
@@ -470,8 +501,10 @@ final class GameLibraryControllerCoordinator {
         // Leave the retained library completely passive underneath their
         // presentation so one button press cannot trigger two actions.
         if gameSettingsTarget != nil
+            || editor.presenting
             || padLayoutEditorTarget != nil
-            || cheatsManagerTarget != nil {
+            || cheatsManagerTarget != nil
+            || savesManagerTarget != nil {
             return
         }
 
@@ -496,6 +529,22 @@ final class GameLibraryControllerCoordinator {
         }
 
         guard controllerLibraryNavigationAllowed else { return }
+
+        if let draft = editor.folderDraft {
+            switch command {
+            case .back:
+                editor.folderDraft = nil
+                return
+            case .showContextMenu:
+                editor.finishFolder(in: library.arrangement)
+                return
+            case .activate:
+                if let game = controllerSelectedGame { draft.toggle(game.importKey) }
+                return
+            case .toggleFavorite: return
+            default: break
+            }
+        }
 
         if controllerInput?.navigationZone == .tabBar {
             return
@@ -546,16 +595,31 @@ final class GameLibraryControllerCoordinator {
                 }
                 return
             }
+            if case .folder(let folder, _) = controllerSelectedItem {
+                withAnimation(reduceMotion ? nil : .snappy) { library.arrangement.open(folder.id) }
+                controllerInput?.playFeedback(.destination)
+                return
+            }
             guard let game = controllerSelectedGame else {
                 if selectInitialControllerGame(preferLast: false) {
                     controllerInput?.playFeedback(.move(.down))
                 }
                 return
             }
-            // Controller activation launches immediately; the automatic skin
+            // Controller activation shares first-tap setup; the automatic skin
             // recommendation remains a touch/library-management surface.
-            open(game, allowsAutomaticSkinPrompt: false)
+            activateLibraryCard(game)
         case .back:
+            if let id = library.arrangement.current {
+                withAnimation(reduceMotion ? nil : .snappy) { library.arrangement.open(nil) }
+                controllerSelectedGameID = id
+                controllerInput?.playFeedback(.back)
+                return
+            }
+            if arrangingGames {
+                setArranging(false, cancel: true)
+                return
+            }
             guard controllerNavigationActive else { return }
             controllerSelectedGameID = nil
             controllerNowRunningFocusState.selectedAction = nil
@@ -636,13 +700,12 @@ final class GameLibraryControllerCoordinator {
         }
     }
 
-    func handleGamesChange(_ updatedGames: [ISOEntry]) {
+    func handleGamesChange(_ updatedGames: [LibraryItem]) {
         controllerFocusState.updateGameIDs(updatedGames.map(\.id))
         updateGameCoverThemePreview(for: controllerSelectedGameID)
         if let controllerSelectedGameID,
            !updatedGames.contains(where: { $0.id == controllerSelectedGameID }) {
             self.controllerSelectedGameID = nil
-            controllerNavigationActive = false
             closeControllerContextMenu(playsFeedback: false)
         }
         if controllerNavigationActive,
@@ -731,8 +794,12 @@ final class GameLibraryControllerCoordinator {
     }
 
     func handleLibraryDisappear() {
-        controllerLayoutMenuPresented = false
-        gameLibraryViewOptionsPresented = false
+        // The transparent options cover may itself cause the library to disappear.
+        // Keep its edit session alive until Apply or Cancel.
+        if appState.currentScreen != .menu {
+            gameLibraryViewOptionsPresented = false
+            gameLibraryViewOptionsBaseline = nil
+        }
         controllerMoreMenuPresented = false
         landscapeControllerAutofocusTask?.cancel()
         landscapeControllerAutofocusTask = nil

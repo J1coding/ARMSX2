@@ -20,7 +20,7 @@ struct LaunchReportOffer: ViewModifier {
     // The sources RootView.activeControllerAlertKind reads: ControllerPrompt has one slot and shows over gameplay too.
     private var gateOpen: Bool {
         menuScreenActive && !showBootSplash && !session.automaticGameStartupPending
-            && session.pendingJITGameBoot == nil && session.pendingRestartGame == nil
+            && session.pendingRestartGame == nil
             && !fileImporter.showImportAlert && session.bootDisclaimerMessage == nil
             && appState.pendingLibraryExport == nil
             && menuControllerInput.pendingNavigationModeSwitchRequest == nil

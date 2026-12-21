@@ -4,6 +4,8 @@
 import SwiftUI
 
 @MainActor func padPieceName(_ id: String) -> String {
+    if let function = PadFunction.forLayout(id) { return SettingsStore.shared.localized(function.label) }
+    if let button = PadMacroLibrary.shared.buttons.first(where: { $0.layoutID == id }) { return button.title }
     let names = [
         "up": "D-Pad Up", "down": "D-Pad Down", "left": "D-Pad Left", "right": "D-Pad Right",
         "triangle": "Triangle", "circle": "Circle", "square": "Square", "cross": "Cross",

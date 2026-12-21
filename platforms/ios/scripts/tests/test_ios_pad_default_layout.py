@@ -17,6 +17,26 @@ enum ARMSX2Bridge {
     static func getINIFloat(_ section: String, key: String, defaultValue: Float) -> Float { ini[section + "/" + key] ?? defaultValue }
 }
 @MainActor enum AppState { static let shared = (hingePresent: false, 0) }
+// No optional shortcuts are configured in the factory layout.
+struct PadFunction {
+    let layoutID: String
+    static let allCases: [Self] = []
+    static func selected(_ mask: Int) -> [Self] { [] }
+    static func forLayout(_ id: String) -> Self? { nil }
+}
+struct PadMacroButton {
+    let layoutID: String
+    static func isLayoutID(_ id: String) -> Bool { false }
+}
+struct PadMacroLibrary {
+    static let shared = Self()
+    let buttons: [PadMacroButton] = []
+    let enabledButtons: [PadMacroButton] = []
+}
+struct SettingsStore {
+    static let shared = Self()
+    let controller = (functionButtonMask: 0, functionButtonsBelow: false)
+}
 enum Idiom { case pad, phone }
 @MainActor enum UIDevice { static let current = (userInterfaceIdiom: Idiom.phone, 0) }
 struct PadLayoutPreset {
@@ -37,7 +57,7 @@ func snapshot(_ portrait: [String: PadGroupPosition], _ landscape: [String: PadG
 }
 
 /// Measured from the top right of a landscape window.
-let corner = (pause: CGRect(x: -52, y: 8, width: 44, height: 44), noJIT: CGRect(x: -64, y: 52, width: 56, height: 28))
+let pause = CGRect(x: -52, y: 8, width: 44, height: 44)
 
 /// How far two touch areas reach into each other. Sticks are round.
 func overlap(_ a: PadEditorControlGeometry, _ b: PadEditorControlGeometry) -> CGFloat {
@@ -60,8 +80,8 @@ func check(_ name: String, _ size: CGSize, side: CGFloat, landscape: Bool, scale
         var drawn = a.visibleFrame
         if isStick(a.id) { drawn.size.height += 18 * scale }
         report(screen.contains(drawn), "\\(name): \\(a.id) is off screen")
-        for taken in landscape ? [corner.pause, corner.noJIT] : [] {
-            report(!a.hitFrame.intersects(taken.offsetBy(dx: size.width, dy: 0)), "\\(name): \\(a.id) is under the pause button or No JIT")
+        if landscape {
+            report(!a.hitFrame.intersects(pause.offsetBy(dx: size.width, dy: 0)), "\\(name): \\(a.id) is under the pause button")
         }
         for b in pieces[(i + 1)...] where PadLayoutStore.groupID(for: a.id) != PadLayoutStore.groupID(for: b.id) {
             report(overlap(a, b) < 0.01, "\\(name): \\(a.id) and \\(b.id) share touches")
@@ -86,11 +106,6 @@ for line in CommandLine.arguments[1].split(separator: "\\n") {
 }
 
 let old = snapshot(PadLayoutStore.oldPortrait, PadLayoutStore.oldLandscape)
-let phone = CGSize(width: 844, height: 390)
-var moved = snapshot([:], PadDefaultLayout(size: phone, side: 47, landscape: true, stickScale: 1).positions)
-moved.landscape["l1"]!.x += 0.01
-report(moved.reachesNoJITLabel(size: phone, analogStickScale: 1), "the No JIT label covers R2 after an edit")
-report(!old.reachesNoJITLabel(size: phone, analogStickScale: 1), "the No JIT label moved in an old layout")
 var wideR1 = old
 wideR1.portrait["r1"]!.hitScaleY = 7
 report(!wideR1.r1StandsClear(size: CGSize(width: 390, height: 500), analogStickScale: 1), "a tall R1 takes touches from the face buttons")

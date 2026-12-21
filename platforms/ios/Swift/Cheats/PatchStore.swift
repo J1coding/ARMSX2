@@ -463,7 +463,7 @@ final class PatchStore {
 
     // MARK: - Install (shared by import and download; pure, takes an explicit ISO)
 
-    func writePatch(text: String, forISO iso: String, asCheat: Bool, autoEnable: Bool, source: PatchSource, sourceDetail: String? = nil) -> InstallOutcome {
+    func writePatch(text: String, forISO iso: String, asCheat: Bool, autoEnable: Bool, source: PatchSource, sourceDetail: String? = nil, stagingOnly: Bool = false) -> InstallOutcome {
         guard hasUsableManagedPath(forISO: iso) else { return .noIdentity }
 
         let parsed: [ParsedPatchEntry]
@@ -483,7 +483,34 @@ final class PatchStore {
         var combinedText = text
         var existingEnabled: [String] = []
         var didMerge = false
-        if fileManager.fileExists(atPath: path),
+        if stagingOnly {
+            let existing: String
+            do {
+                existing = fileManager.fileExists(atPath: path) ? try String(contentsOfFile: path, encoding: .utf8) : ""
+            } catch { return .writeFailed(error.localizedDescription) }
+            var reserved = Set(enableList(forISO: iso, isCheat: asCheat).map { $0.lowercased() })
+            if !existing.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                guard case .valid = PnachParser.parse(existing) else {
+                    return .writeFailed("Check the existing file in Manage Cheats & Patches first.")
+                }
+                reserved.formUnion(PnachParser.blocks(existing).map { $0.name.lowercased() })
+                didMerge = true
+            }
+            // Append only new named sections. Existing local edits and
+            // previously enabled names always win over a catalog copy.
+            let normalized = text.replacingOccurrences(of: "\r\n", with: "\n")
+                .replacingOccurrences(of: "\r", with: "\n")
+            let lines = normalized.components(separatedBy: "\n")
+            let additions = PnachParser.blocks(normalized).compactMap { block -> String? in
+                guard block.hasPatch, !block.isLegacy, reserved.insert(block.name.lowercased()).inserted else { return nil }
+                return lines[block.startLine..<block.endLine].joined(separator: "\n")
+            }
+            guard parsed.count == 1, additions.count == 1 else {
+                return .invalid("This entry already exists or is enabled locally. No changes were made.")
+            }
+            let separator = existing.isEmpty || existing.hasSuffix("\n") ? "" : "\n"
+            combinedText = existing + separator + additions[0] + "\n"
+        } else if fileManager.fileExists(atPath: path),
            let existing = try? String(contentsOfFile: path, encoding: .utf8),
            !existing.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
            case .valid = PnachParser.parse(existing) {
@@ -493,7 +520,7 @@ final class PatchStore {
         }
 
         do {
-            try writeManaged(text: combinedText, to: path)
+            try writeManaged(text: combinedText, to: path, preserveLineEndings: stagingOnly)
         } catch {
             return .writeFailed(error.localizedDescription)
         }
@@ -502,13 +529,16 @@ final class PatchStore {
         if didMerge {
             // Preserve the file's original origin; only record a source if none exists yet, so
             // appending to a known file does not silently relabel where it came from.
-            if sidecarSource(forISO: iso, fileName: fileName) == nil {
+            if !stagingOnly, sidecarSource(forISO: iso, fileName: fileName) == nil {
                 recordSidecar(forISO: iso, fileName: fileName, source: source, detail: sourceDetail)
             }
         } else {
             recordSidecar(forISO: iso, fileName: fileName, source: source, detail: sourceDetail)
         }
 
+        // Game Add-ons stages entries for explicit selection in
+        // the manager. Leave both the global switch and enable lists alone.
+        if stagingOnly { return .success }
         let newNames = parsed.filter { !$0.name.isEmpty }.map(\.name)
         // Under RetroAchievements Hardcore Mode only exempt presentation patches auto-enable;
         // everything else is written but left disabled, to be enabled later. Cheats never
@@ -595,19 +625,21 @@ final class PatchStore {
 
     // MARK: - Managed write (backup + atomic)
 
-    private func writeManaged(text: String, to path: String) throws {
+    private func writeManaged(text: String, to path: String, preserveLineEndings: Bool = false) throws {
         let url = URL(fileURLWithPath: path)
         let directory = url.deletingLastPathComponent()
         try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
 
         var normalized = text
-            .replacingOccurrences(of: "\r\n", with: "\n")
-            .replacingOccurrences(of: "\r", with: "\n")
+        if !preserveLineEndings {
+            normalized = text.replacingOccurrences(of: "\r\n", with: "\n")
+                .replacingOccurrences(of: "\r", with: "\n")
+        }
         if !normalized.hasSuffix("\n") { normalized.append("\n") }
 
         // Stage to a temp file so the original is touched only on success.
-        let temp = directory.appendingPathComponent("\(url.lastPathComponent).download")
-        if fileManager.fileExists(atPath: temp.path) { try fileManager.removeItem(at: temp) }
+        let temp = directory.appendingPathComponent("\(UUID().uuidString).download")
+        defer { try? fileManager.removeItem(at: temp) }
         try normalized.write(to: temp, atomically: true, encoding: .utf8)
 
         // Back up the existing file with a fresh copy each write, before replacing it. A
@@ -616,7 +648,8 @@ final class PatchStore {
             let backup = backupURL(for: url)
             if fileManager.fileExists(atPath: backup.path) { try fileManager.removeItem(at: backup) }
             try fileManager.copyItem(at: url, to: backup)
-            try fileManager.removeItem(at: url)
+            _ = try fileManager.replaceItemAt(url, withItemAt: temp)
+            return
         }
 
         try fileManager.moveItem(at: temp, to: url)

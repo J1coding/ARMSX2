@@ -40,6 +40,9 @@ struct ActionButtonsView: View {
 }
 
 struct PSBtn: View {
+    @Environment(\.macroPlaybackArtwork) private var macroArtwork
+    @Environment(\.padBridge) private var padBridge
+    private var bridge: EmulatorBridge { padBridge ?? .shared }
     let sym: String; let clr: Color; let sz: CGFloat; let btn: ARMSX2PadButton
     var visibleScaleX: CGFloat = 1.0
     var visibleScaleY: CGFloat = 1.0
@@ -50,6 +53,8 @@ struct PSBtn: View {
     @Environment(\.padSkin) private var padSkin
     @Environment(\.padSkinDescriptor) private var padSkinDescriptor
     @Environment(\.padUsesFullSkin) private var padUsesFullSkin
+
+    private var visuallyPressed: Bool { on || macroArtwork?.displaysPress(btn) == true }
 
     private var accessibilityName: String {
         switch btn {
@@ -88,13 +93,13 @@ struct PSBtn: View {
                 }
                 .frame(width: touchW, height: touchH)
                 .opacity(padUsesFullSkin ? 1.0 : padOpacity)
-                .animation(.easeOut(duration: 0.06), value: on)
+                .animation(.easeOut(duration: 0.06), value: visuallyPressed)
             } else {
                 centeredButtonFace
                 .frame(width: touchW, height: touchH)
                 .contentShape(Rectangle())
                 .opacity(padUsesFullSkin ? 1.0 : padOpacity)
-                .animation(.easeOut(duration: 0.06), value: on)
+                .animation(.easeOut(duration: 0.06), value: visuallyPressed)
                 .simultaneousGesture(DragGesture(minimumDistance: 0)
                     .onChanged { _ in updatePressed(true) }
                     .onEnded { _ in updatePressed(false) })
@@ -127,23 +132,23 @@ struct PSBtn: View {
             Ellipse()
                 .fill(.clear)
 
-            if !padUsesFullSkin || on {
-                ARMSX2SkinMaskPressEffect(button: btn, skin: padSkin, descriptor: padSkinDescriptor, color: clr, isPressed: on, opacity: padUsesFullSkin ? padOpacity * 0.75 : padOpacity)
+            if !padUsesFullSkin || visuallyPressed {
+                ARMSX2SkinMaskPressEffect(button: btn, skin: padSkin, descriptor: padSkinDescriptor, color: clr, isPressed: visuallyPressed, opacity: padUsesFullSkin ? padOpacity * 0.75 : padOpacity)
             }
 
             if !padUsesFullSkin {
                 ControllerAssetImage(
                     fileName: ControllerAsset.fileName(for: btn),
                     fallback: sym,
-                    fallbackColor: on ? .white : clr,
+                    fallbackColor: visuallyPressed ? .white : clr,
                     fallbackFontSize: min(visibleW, visibleH) * 0.42,
                     skin: padSkin,
                     descriptor: padSkinDescriptor
                 )
                     .padding(padSkin == .crispVector ? 0 : max(1, min(visibleW, visibleH) * 0.03))
-                    .brightness(on ? 0.18 : 0)
-                    .saturation(on ? 1.16 : 1.0)
-                    .scaleEffect(on ? 0.90 : 1.0)
+                    .brightness(visuallyPressed ? 0.18 : 0)
+                    .saturation(visuallyPressed ? 1.16 : 1.0)
+                    .scaleEffect(visuallyPressed ? 0.90 : 1.0)
             }
         }
     }
@@ -154,7 +159,7 @@ struct PSBtn: View {
         }
 
         on = pressed
-        EmulatorBridge.shared.setPadButton(btn, pressed: pressed)
+        bridge.setPadButton(btn, pressed: pressed)
         if pressed && SettingsStore.shared.controller.hapticFeedback {
             GameEventHaptics.shared.medium.impactOccurred()
         }
@@ -164,6 +169,7 @@ struct PSBtn: View {
 // Reusable render-only visual for a pad button. PadBtn drives its own press
 // state; the composite D-pad drives this view directly for diagonal highlighting.
 struct PadButtonFace: View {
+    @Environment(\.macroPlaybackArtwork) private var macroArtwork
     let button: ARMSX2PadButton
     let label: String
     let baseW: CGFloat
@@ -212,6 +218,7 @@ struct PadButtonFace: View {
 
     private var buttonFace: some View {
         let shape = RoundedRectangle(cornerRadius: min(visibleW, visibleH) * 0.28, style: .continuous)
+        let isPressed = isPressed || macroArtwork?.displaysPress(button) == true
         return ZStack {
             shape
                 .fill(.clear)
@@ -239,6 +246,8 @@ struct PadButtonFace: View {
 }
 
 struct PadBtn: View {
+    @Environment(\.padBridge) private var padBridge
+    private var bridge: EmulatorBridge { padBridge ?? .shared }
     let label: String; let w: CGFloat; let h: CGFloat; let btn: ARMSX2PadButton
     var visibleScaleX: CGFloat = 1.0
     var visibleScaleY: CGFloat = 1.0
@@ -320,7 +329,7 @@ struct PadBtn: View {
         }
 
         on = pressed
-        EmulatorBridge.shared.setPadButton(btn, pressed: pressed)
+        bridge.setPadButton(btn, pressed: pressed)
         if pressed && SettingsStore.shared.controller.hapticFeedback {
             GameEventHaptics.shared.medium.impactOccurred()
         }
@@ -329,6 +338,9 @@ struct PadBtn: View {
 
 // MARK: - Analog Stick with L3/R3 tap
 struct StickView: View {
+    @Environment(\.macroPlaybackArtwork) private var macroArtwork
+    @Environment(\.padBridge) private var padBridge
+    private var bridge: EmulatorBridge { padBridge ?? .shared }
     let isLeft: Bool
     let sizeScale: CGFloat
     var layoutScale: CGFloat = 1.0
@@ -364,12 +376,21 @@ struct StickView: View {
     @Environment(\.padUsesFullSkin) private var padUsesFullSkin
 
     var body: some View {
-        ZStack {
+        let joystick = isLeft ? PadMacroJoystick.left : .right
+        let axes = macroArtwork?.displayedMacroSticks.map { joystick.axes(in: $0) }
+        let macroClick = macroArtwork?.displaysPress(isLeft ? .L3 : .R3) == true
+        let travel = (sz - knob) / 2
+        let drawnOffset = axes.map {
+            CGSize(width: CGFloat(Int($0 & 0xff) - 127) / 128 * travel,
+                   height: CGFloat(Int($0 >> 8) - 127) / 128 * travel)
+        } ?? off
+        let engaged = isDragging || macroClick || (axes != nil && axes != 0x7f7f)
+        return ZStack {
             Circle()
                 .fill(.clear)
                 .frame(width: sz, height: sz)
 
-            if isDragging {
+            if engaged {
                 Circle()
                     .fill(.black.opacity((isDragging ? 0.26 : 0.18) * padOpacity))
                     .stroke(.white.opacity((isDragging ? 0.34 : 0.18) * padOpacity), lineWidth: isDragging ? 1.8 : 1)
@@ -399,8 +420,8 @@ struct StickView: View {
                     .frame(width: knob, height: knob)
                     .opacity(padOpacity)
                     .brightness(isDragging ? 0.18 : 0)
-                    .scaleEffect(isDragging ? 1.08 : 1.0)
-                    .offset(off)
+                    .scaleEffect(macroClick ? 0.9 : engaged ? 1.08 : 1.0)
+                    .offset(drawnOffset)
                 ControllerAssetImage(
                     fileName: isLeft ? "ic_controller_l3_button.png" : "ic_controller_r3_button.png",
                     fallback: isLeft ? "L3" : "R3",
@@ -421,14 +442,14 @@ struct StickView: View {
                     .frame(width: knobSize?.width ?? knob, height: knobSize?.height ?? knob)
                     .opacity(padOpacity)
                     .brightness(isDragging ? 0.12 : 0)
-                    .scaleEffect(isDragging ? 1.06 : 1.0)
-                    .offset(off)
-            } else if isDragging {
+                    .scaleEffect(macroClick ? 0.9 : engaged ? 1.06 : 1.0)
+                    .offset(drawnOffset)
+            } else if engaged {
                 Circle()
                     .fill(.white.opacity(0.22 * padOpacity))
                     .stroke(.white.opacity(0.34 * padOpacity), lineWidth: 1.4)
                     .frame(width: knob, height: knob)
-                    .offset(off)
+                    .offset(drawnOffset)
             }
         }
         .frame(width: effectiveCapture, height: effectiveCapture)
@@ -446,26 +467,26 @@ struct StickView: View {
                     let a = atan2(v.translation.height, v.translation.width)
                     off = CGSize(width: cos(a) * d, height: sin(a) * d)
                     let nx = Float(cos(a) * d / maxR); let ny = Float(sin(a) * d / maxR)
-                    isLeft ? EmulatorBridge.shared.setLeftStick(x: nx, y: ny)
-                           : EmulatorBridge.shared.setRightStick(x: nx, y: ny)
+                    isLeft ? bridge.setLeftStick(x: nx, y: ny)
+                           : bridge.setRightStick(x: nx, y: ny)
                 }
             }
             .onEnded { _ in
                 if !isDragging {
                     // Tap (no significant drag) → L3/R3 press
                     let btn: ARMSX2PadButton = isLeft ? .L3 : .R3
-                    EmulatorBridge.shared.setPadButton(btn, pressed: true)
+                    bridge.setPadButton(btn, pressed: true)
                     if SettingsStore.shared.controller.hapticFeedback {
                         GameEventHaptics.shared.light.impactOccurred()
                     }
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                        EmulatorBridge.shared.setPadButton(btn, pressed: false)
+                        bridge.setPadButton(btn, pressed: false)
                     }
                 } else {
                     // Drag ended → reset stick
                     withAnimation(.spring(duration: 0.12)) { off = .zero }
-                    isLeft ? EmulatorBridge.shared.setLeftStick(x: 0, y: 0)
-                           : EmulatorBridge.shared.setRightStick(x: 0, y: 0)
+                    isLeft ? bridge.setLeftStick(x: 0, y: 0)
+                           : bridge.setRightStick(x: 0, y: 0)
                 }
                 isDragging = false
             })

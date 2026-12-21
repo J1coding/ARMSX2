@@ -139,41 +139,10 @@ void intUpdateCPUCycles()
 		cpuBlockCycles += prefix_debt;
 	}
 
-	const bool lowcycles = (cpuBlockCycles <= 40);
-	const s8 cyclerate = EECycleRate::GetEffective();
-	u32 scale_cycles = 0;
-
-	if (cyclerate == 0 || lowcycles || cyclerate < -99 || cyclerate > 3)
-		scale_cycles = cpuBlockCycles >> 3;
-
-	else if (cyclerate > 1)
-		scale_cycles = cpuBlockCycles >> (2 + cyclerate);
-
-	else if (cyclerate == 1)
-		scale_cycles = (cpuBlockCycles >> 3) / 1.3f; // Adds a mild 30% increase in clockspeed for value 1.
-
-	else if (cyclerate == -1) // the mildest value.
-		// These values were manually tuned to yield mild speedup with high compatibility
-		scale_cycles = (cpuBlockCycles <= 80 || cpuBlockCycles > 168 ? 5 : 7) * cpuBlockCycles / 32;
-
-	else
-		scale_cycles = ((5 + (-2 * (cyclerate + 1))) * cpuBlockCycles) >> 5;
-
-	// Ensure block cycle count is never less than 1.
-	cpuRegs.cycle += (scale_cycles < 1) ? 1 : scale_cycles;
-
 #ifdef PCSX2_RECOMPILER_TESTS
 	const u32 raw_before = cpuBlockCycles;
 #endif
-
-	if (cyclerate > 1)
-	{
-		cpuBlockCycles &= (0x1 << (cyclerate + 2)) - 1;
-	}
-	else
-	{
-		cpuBlockCycles &= 0x7;
-	}
+	cpuRegs.cycle += NoJITImprovements::ChargeBlockCycles(cpuBlockCycles, EECycleRate::GetEffective());
 
 #ifdef PCSX2_RECOMPILER_TESTS
 	// Test hook: every charge scaled by (1024 + extra) / 1024, the fraction

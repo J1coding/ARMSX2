@@ -38,6 +38,7 @@ final class TextureCatalogModel: Identifiable {
     private(set) var active: String?
     // Nil while the active pack unpacks, which can't be cancelled.
     private(set) var progress: Progress?
+    private(set) var installError: String?
     private(set) var finished: String?
     private(set) var removing = false
     private(set) var finishedLive = false
@@ -99,9 +100,11 @@ final class TextureCatalogModel: Identifiable {
         self.marks = marks
     }
 
-    func start(_ pack: TextureCatalogPack) {
+    func start(_ pack: TextureCatalogPack, reportsInline: Bool = false) {
         guard active == nil else { return }
-        job = Task { await install(pack) }
+        active = pack.id
+        installError = nil
+        job = Task { await install(pack, reportsInline: reportsInline) }
     }
 
     func cancel() {
@@ -143,7 +146,11 @@ final class TextureCatalogModel: Identifiable {
         ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
     }
 
-    private func install(_ pack: TextureCatalogPack) async {
+    private func install(_ pack: TextureCatalogPack, reportsInline: Bool) async {
+        func reportFailure(_ message: String) {
+            if reportsInline { installError = message }
+            else { fail(message) }
+        }
         let root = TexturePackLibrary.root
         let staging = root.appendingPathComponent(".import-\(UUID().uuidString)", isDirectory: true)
         let tracker = Progress(totalUnitCount: 1)
@@ -158,6 +165,7 @@ final class TextureCatalogModel: Identifiable {
             try? FileManager.default.removeItem(at: staging)
             active = nil
             progress = nil
+            job = nil
         }
 
         do {
@@ -167,7 +175,7 @@ final class TextureCatalogModel: Identifiable {
             let available = (try? staging.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?
                 .volumeAvailableCapacityForImportantUsage ?? .max
             guard available >= needed else {
-                fail(String(format: settings.localized("%@ needs %@ of free space and %@ is available."),
+                reportFailure(String(format: settings.localized("%@ needs %@ of free space and %@ is available."),
                             pack.name, size(needed), size(available)))
                 return
             }
@@ -195,7 +203,7 @@ final class TextureCatalogModel: Identifiable {
             }
         } catch is CancellationError {
         } catch {
-            fail(settings.localized(error.localizedDescription))
+            reportFailure(settings.localized(error.localizedDescription))
         }
     }
 

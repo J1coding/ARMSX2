@@ -6,7 +6,7 @@ struct ThemeGalleryView: View {
     private enum Page: String, CaseIterable, Identifiable {
         case themes = "Themes"
         case saved = "Saved"
-        case shared = "Shared Themes"
+        case shared = "Dynamic Palettes"
         case ribbons = "Ribbons"
         case effects = "Dynamic Settings"
         case design = "UI Design"
@@ -405,7 +405,7 @@ struct ThemeGalleryView: View {
         // custom variant, so Cancel never overwrites the persisted draft.
         if preset == .custom, let customPreviewSnapshot {
             gallery.clearActiveSavedTheme()
-            customPreviewSnapshot.restore(to: settings.appearance)
+            customPreviewSnapshot.restore(to: settings.appearance, preservingStill: true)
         } else {
             gallery.apply(
                 .preset(preset),
