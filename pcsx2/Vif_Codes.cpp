@@ -312,66 +312,27 @@ vifOp(vifCode_Mark)
 
 static __fi void _vifCode_MPG(int idx, u32 addr, const u32* data, int size)
 {
-	VURegs& VUx = idx ? VU1 : VU0;
 	vifStruct& vifX = GetVifX;
-	const u16 vuMemSize = idx ? 0x4000 : 0x1000;
-	pxAssert(VUx.Micro);
+	const u32 vuMemSize = idx ? VU1_PROGSIZE : VU0_PROGSIZE;
+	pxAssert(vuRegs[idx].Micro);
 
 	vifExecQueue(idx);
 
-	if (idx && THREAD_VU1)
-	{
-		if ((addr + size * 4) > vuMemSize)
-		{
-			vu1Thread.WriteMicroMem(addr, (u8*)data, vuMemSize - addr);
-			size -= (vuMemSize - addr) / 4;
-			data += (vuMemSize - addr) / 4;
-			vu1Thread.WriteMicroMem(0, (u8*)data, size * 4);
-			vifX.tag.addr = size * 4;
-		}
+	const auto upload = [idx](u32 offset, const u32* src, u32 bytes) {
+		if (idx && THREAD_VU1)
+			vu1Thread.WriteMicroMem(offset, src, bytes);
 		else
-		{
-			vu1Thread.WriteMicroMem(addr, (u8*)data, size * 4);
-			vifX.tag.addr += size * 4;
-		}
-		return;
-	}
-
-	// Don't forget the Unsigned designator for these checks
-	if ((addr + size * 4) > vuMemSize)
-	{
-		//DevCon.Warning("Handling split MPG");
-		if (!idx)
-			CpuVU0->Clear(addr, vuMemSize - addr);
-		else
-			CpuVU1->Clear(addr, vuMemSize - addr);
-
-		memcpy(VUx.Micro + addr, data, vuMemSize - addr);
-		size -= (vuMemSize - addr) / 4;
-		data += (vuMemSize - addr) / 4;
-		// The rest wraps to address 0 and replaces code there too.
-		if (!idx)
-			CpuVU0->Clear(0, size * 4);
-		else
-			CpuVU1->Clear(0, size * 4);
-		memcpy(VUx.Micro, data, size * 4);
-
-		vifX.tag.addr = size * 4;
-	}
-	else
-	{
-		//The compare is pretty much a waste of time, likelyhood is that the program isnt there, thats why its copying it.
-		//Faster without.
-		//if (memcmp(VUx.Micro + addr, data, size*4)) {
-		// Clear VU memory before writing!
-		if (!idx)
-			CpuVU0->Clear(addr, size * 4);
-		else
-			CpuVU1->Clear(addr, size * 4);
-		memcpy(VUx.Micro + addr, data, size * 4); //from tests, memcpy is 1fps faster on Grandia 3 than memcpy
-
-		vifX.tag.addr += size * 4;
-	}
+			(idx ? CpuVU1 : CpuVU0)->WriteMicro(offset, src, bytes);
+	};
+	// A partial MPG may resume exactly at the end. Compare wrapped spans
+	// independently: the first can be identical while the second changes.
+	addr &= vuMemSize - 1;
+	const u32 bytes = size * 4;
+	const u32 first = std::min(bytes, vuMemSize - addr);
+	upload(addr, data, first);
+	if (first < bytes)
+		upload(0, data + first / 4, bytes - first);
+	vifX.tag.addr = first < bytes ? bytes - first : addr + bytes;
 }
 
 vifOp(vifCode_MPG)

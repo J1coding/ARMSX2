@@ -80,7 +80,7 @@ struct GameplayOverlayHost: View {
 
     @ViewBuilder
     private var pauseMenuOverlay: some View {
-        if case .paused = overlay.overlayRoute {
+        if case .paused = overlay.overlayRoute, overlay.macroTest == nil {
             // Only in `.paused`: a child covers the screen, and the card returns when it closes.
             GameOverlayContainer(
                 onTapOutside: { overlay.resumeGameplayAfterControllerRelease(controllerInput: nil) },
@@ -109,7 +109,7 @@ struct GameplayOverlayHost: View {
                         effectivePadSkinDescriptor.displayName,
                     capture: overlay.pauseCapture,
                     captureFinishing: overlay.pauseCaptureResumeRefused,
-                    onCycleOSD: { cycleOsdPreset() },
+                    onCycleOSD: { GameplayShortcutCoordinator.cycleOsdPreset(feedback: feedback) },
                     onOpen: { destination in
                         overlay.openPauseMenuChild(destination, gameMenuAvailable: gameMenuAvailable)
                     },
@@ -159,6 +159,34 @@ struct GameplayOverlayHost: View {
             pauseMenuOverlay.id(screenIsLandscape)
         case .pausedPresenting(let destination):
             switch destination {
+            case .functionButtons:
+                GameOverlayContainer(frameMode: .landscapePanel) { _ in
+                    NavigationStack {
+                        VirtualPadFunctionsPage(onDone: { overlay.overlayRoute = .paused },
+                                                onTestMacro: overlay.beginMacroTest,
+                                                onTestRapidFire: overlay.beginRapidFireTest,
+                                                onRecordMacro: overlay.beginMacroRecording,
+                                                recordedMacro: overlay.macroDraftAfterRecording,
+                                                onOpenRecording: { overlay.macroDraftAfterRecording = nil },
+                                                restoredMacroDraft: overlay.macroButtonDraftAfterTest,
+                                                onReceiveRestoredMacroDraft: { overlay.macroButtonDraftAfterTest = nil },
+                                                restoredRapidFireDraft: overlay.rapidFireDraftAfterTest,
+                                                onReceiveRestoredRapidFireDraft: { overlay.rapidFireDraftAfterTest = nil })
+                            .disabled(overlay.macroTestBusy)
+                            .overlay {
+                                if overlay.macroTestBusy {
+                                    ProgressView("Preparing macro test…").padding(16)
+                                        .background(.regularMaterial, in: .rect(cornerRadius: 14))
+                                }
+                            }
+                    }
+                    .clearNavigationContainerBackground()
+                    .glassSurface(clear: false, cornerRadius: 26)
+                    .environment(\.usesPerGamePanelRows, true)
+                    .environment(\.clearLiquidGlassUIEnabled, false)
+                    .environment(\.colorScheme, .dark)
+                    .contextMenuPanelTextAppearance()
+                }
             case .padLayout:
                 PadEditorView(
                     context: runtimePadLayoutEditorContext,
@@ -423,22 +451,5 @@ struct GameplayOverlayHost: View {
                 }
             }
         }
-    }
-
-    private func cycleOsdPreset() {
-        let allPresets: [OsdPreset] = OsdPreset.allCases
-        guard let currentIndex = allPresets.firstIndex(of: settings.osdPreset) else {
-            return
-        }
-        let nextIndex = (currentIndex + 1) % allPresets.count
-        let nextPreset = allPresets[nextIndex]
-
-        settings.osdPreset = nextPreset
-        ARMSX2Bridge.setPerformanceOverlayVisible(nextPreset != .off)
-
-        let label = nextPreset != .off
-            ? settings.localized(nextPreset.label)
-            : settings.localized("OFF")
-        feedback.presentStatusMessage("OSD: \(label)")
     }
 }

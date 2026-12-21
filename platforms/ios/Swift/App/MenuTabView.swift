@@ -3,6 +3,7 @@
 
 import SwiftUI
 import UIKit
+import CoreMotion
 import Observation
 
 private struct MenuTabControllerCommandListener: View {
@@ -58,6 +59,7 @@ struct MenuTabView: View {
     let backgroundHost: PersistentMenuBackgroundHost
     let controllerInput: MenuControllerInputRouter
     @Namespace private var largeTitleNamespace
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.verticalSizeClass) private var verticalSizeClass
 
@@ -271,6 +273,17 @@ struct MenuTabView: View {
     }
 
     private func navigateFromHorizontalSwipe(_ translation: CGFloat) {
+        let arrangement = GameLibraryModel.shared.arrangement
+        guard selectedTab != 0 || !arrangement.cardDragActive else { return }
+        if selectedTab == 0, arrangement.current != nil, translation > 0 {
+            withAnimation(reduceMotion ? .easeOut(duration: 0.14) : .spring(duration: 0.44, bounce: 0.10)) {
+                arrangement.open(nil)
+            }
+            MenuAudioPackManager.shared.playEvent(.return)
+            controllerInput.playTouchHaptics(.back)
+            return
+        }
+        guard selectedTab != 0 || !arrangement.dragEditing else { return }
         let physicalStep = translation < 0 ? 1 : -1
         let logicalStep = layoutDirection == .rightToLeft ? -physicalStep : physicalStep
         selectTab(selectedTab + logicalStep)
@@ -456,8 +469,12 @@ struct MenuTabView: View {
                     }
 
                     NativeMenuTabSwipeRecognizer(
-                        isEnabled: selectedTab != 2 || !settingsNavigationHasDestination,
-                        onSwipe: navigateFromHorizontalSwipe
+                        isEnabled: (selectedTab != 2 || !settingsNavigationHasDestination)
+                            && (selectedTab != 0 || !GameLibraryModel.shared.arrangement.dragEditing
+                                || (GameLibraryModel.shared.arrangement.current != nil
+                                    && !GameLibraryModel.shared.arrangement.cardDragActive)),
+                        onSwipe: navigateFromHorizontalSwipe,
+                        folderBackEnabled: selectedTab == 0 && GameLibraryModel.shared.arrangement.current != nil
                     )
                     .frame(width: 0, height: 0)
                 }
@@ -504,6 +521,7 @@ struct MenuTabView: View {
 #endif
             }
         }
+        .modifier(MotionSession(games: selectedTab == 0, feedback: controllerInput, host: backgroundHost))
         .environment(\.menuBackgroundHost, backgroundHost)
         .overlay {
             if activeControllerInput != nil {
@@ -714,5 +732,181 @@ struct MenuTabView: View {
         controllerTabFocusState.focusedIndex = selectedTab
         controllerInput.setNavigationZone(.tabBar)
         return true
+    }
+}
+
+/// One sensor stream drives the wallpaper's separate hosting controller and
+/// the library. Only the transform modifiers observe the filtered samples.
+@MainActor @Observable
+private final class LibraryMotion {
+    static let shared = LibraryMotion()
+    private(set) var wave = Array(repeating: SIMD2<Double>.zero, count: 6)
+    private(set) var backdrop = SIMD2<Double>.zero
+
+    func run(cards: Bool, parallax: Bool, feedback: MenuControllerInputRouter) async {
+        guard cards || parallax else { return }
+        let manager = CMMotionManager()
+        guard manager.isDeviceMotionAvailable else { return }
+        manager.deviceMotionUpdateInterval = 1.0 / 30
+        manager.startDeviceMotionUpdates()
+        defer {
+            manager.stopDeviceMotionUpdates()
+            wave = Array(repeating: .zero, count: 6)
+            backdrop = .zero
+        }
+
+        var cardFilter = LibraryMotionFilter()
+        var wallpaperFilter = LibraryMotionFilter()
+        let settings = SettingsStore.shared.appearance
+        var lastImpact = -Double.infinity
+        var orientation = UIInterfaceOrientation.unknown
+        while !Task.isCancelled {
+            do { try await Task.sleep(for: .milliseconds(33)) } catch { break }
+            guard let sample = manager.deviceMotion else { continue }
+            let screen = UIApplication.shared.appWindowScene?.interfaceOrientation ?? .portrait
+            if screen != orientation {
+                orientation = screen
+                cardFilter = LibraryMotionFilter()
+                wallpaperFilter = LibraryMotionFilter()
+            }
+            let g = sample.gravity
+            let a = sample.userAcceleration
+            let r = sample.rotationRate
+            func screenVector(_ x: Double, _ y: Double) -> SIMD2<Double> {
+                switch screen {
+                case .landscapeLeft: return SIMD2(-y, -x)
+                case .landscapeRight: return SIMD2(y, x)
+                case .portraitUpsideDown: return SIMD2(-x, y)
+                default: return SIMD2(x, -y)
+                }
+            }
+            func advance(_ filter: inout LibraryMotionFilter, _ tuning: MenuMotionTuning) -> Double {
+                let impact = filter.advance(gravity: screenVector(g.x, g.y),
+                                            acceleration: screenVector(a.x, a.y),
+                                            rotation: screenVector(-r.y, r.x), yaw: r.z,
+                                            sensitivity: tuning.sensitivity, speed: tuning.speed)
+                return impact && tuning.intensity > 0 ? tuning.haptics : 0
+            }
+            var strength = 0.0
+            if parallax {
+                strength = advance(&wallpaperFilter, settings.parallaxTuning)
+                if wallpaperFilter.background != backdrop { backdrop = wallpaperFilter.background }
+            }
+            if cards {
+                strength = max(strength, advance(&cardFilter, settings.cardTuning))
+                if cardFilter.samples != wave { wave = cardFilter.samples }
+            }
+            if strength > 0, feedback.isMenuActive, sample.timestamp - lastImpact > 0.20 {
+                lastImpact = sample.timestamp
+                feedback.feedbackPlayer.playWobble(strength)
+            }
+        }
+    }
+}
+
+/// Fixed-step damped spring. Gravity is relative to the initial grip; lateral
+/// acceleration and yaw also excite the spring when the phone lies flat.
+struct LibraryMotionFilter {
+    typealias Vector = SIMD2<Double>
+    private var neutral: Vector?
+    private var velocity = Vector.zero
+    private var position = Vector.zero
+    private var drift = Vector.zero
+    private var armed = true
+    private(set) var samples = Array(repeating: Vector.zero, count: 6)
+    private(set) var background = Vector.zero
+
+    mutating func advance(gravity: Vector, acceleration: Vector, rotation: Vector, yaw: Double,
+                          sensitivity: Double = 1, speed: Double = 1) -> Bool {
+        let baseline = neutral ?? gravity
+        neutral = baseline
+        let impulse = (rotation * 0.38 - acceleration * 3.4 + Vector(yaw * 0.52, 0)) * sensitivity
+        let target = bounded((gravity - baseline) * (2.8 * sensitivity) + impulse)
+        let response = min(2, max(0.5, speed))
+        velocity = velocity * (0.98 - 0.22 * response) + (target - position) * (0.22 * response * response)
+        position = bounded(position + velocity)
+        drift += (target - drift) * (0.24 * response)
+        background = quantized(drift)
+        let next = quantized(position)
+        if samples.contains(where: { $0 != next }) {
+            samples.removeLast()
+            samples.insert(next, at: 0)
+        }
+        let energy = max(abs(impulse.x), abs(impulse.y))
+        if energy < 0.13 { armed = true }
+        guard armed, energy > 0.34 else { return false }
+        armed = false
+        return true
+    }
+
+    private func bounded(_ v: Vector) -> Vector {
+        Vector(min(1, max(-1, v.x)), min(1, max(-1, v.y)))
+    }
+
+    private func quantized(_ v: Vector) -> Vector {
+        Vector((v.x * 64).rounded(), (v.y * 64).rounded()) / 64
+    }
+}
+
+private struct MotionSession: ViewModifier {
+    let games: Bool
+    let feedback: MenuControllerInputRouter
+    @ObservedObject var host: PersistentMenuBackgroundHost
+    @State private var foreground = UIApplication.shared.applicationState == .active
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        let settings = SettingsStore.shared.appearance
+        let active = foreground && !reduceMotion && GameSession.shared.gameplayLaunchTransition == nil
+        let cards = active && games && settings.gyroGameCards
+        let parallax = active && settings.gyroParallax && host.shouldShowRenderer
+        content
+            .environment(\.libraryMotionEnabled, cards)
+            .onAppear { foreground = UIApplication.shared.applicationState == .active }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in foreground = true }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in foreground = false }
+            .task(id: [cards, parallax]) {
+                await LibraryMotion.shared.run(cards: cards, parallax: parallax, feedback: feedback)
+            }
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var libraryMotionEnabled = false
+}
+
+struct LibraryCardMotion: ViewModifier {
+    let index: Int
+    let paused: Bool
+    @Environment(\.libraryMotionEnabled) private var enabled
+
+    func body(content: Content) -> some View {
+        let gain = SettingsStore.shared.appearance.cardTuning.intensity
+        let position = enabled && !paused ? LibraryMotion.shared.wave[index % 6] * gain : .zero
+        content
+            .rotation3DEffect(.degrees(position.y * -11), axis: (x: 1, y: 0, z: 0), anchor: .bottom)
+            .rotation3DEffect(.degrees(position.x * 12), axis: (x: 0, y: 1, z: 0))
+            .rotationEffect(.degrees(position.x * 5.5), anchor: .bottom)
+            .offset(x: position.x * 6, y: position.y * 10)
+            .animation(.linear(duration: 0.04), value: position)
+            .animation(.easeOut(duration: 0.30), value: paused)
+    }
+}
+
+struct WallpaperParallax: ViewModifier {
+    let size: CGSize
+    let active: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        let enabled = active && !reduceMotion && SettingsStore.shared.appearance.gyroParallax
+        let position = enabled ? LibraryMotion.shared.backdrop : .zero
+        // The extra border covers the full travel in either orientation.
+        let intensity = SettingsStore.shared.appearance.parallaxTuning.intensity
+        let travel = min(28, min(size.width, size.height) * 0.06) * intensity
+        content
+            .scaleEffect(enabled ? 1 + 0.13 * intensity : 1)
+            .offset(x: -position.x * travel, y: -position.y * travel)
+            .animation(.linear(duration: 0.05), value: position)
     }
 }

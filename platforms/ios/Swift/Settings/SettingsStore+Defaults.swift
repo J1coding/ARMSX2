@@ -202,46 +202,51 @@ extension SettingsStore {
         // Texture pack and dump toggles are intentionally preserved.
     }
 
-    /// Restores the stock Appearance presentation without deleting imported
-    /// backgrounds or user-saved themes. The active selection remains the
-    /// canonical Default preset so its semantic white-text readability rules
-    /// are not replaced by Custom's palette fallbacks.
+    /// Use fresh-install values, not the similarly named gallery preset, which
+    /// turns on additional particles, the logo and a custom focus palette.
     func resetAppearanceDefaults() {
         UIFrameRateSettings.shared.resetToDefaults()
-        let gallery = ThemeGalleryStore.shared
-        gallery.clearActiveSavedTheme()
+        GameCoverThemePreviewStore.shared.clear()
+        ThemeGalleryStore.shared.clearActiveSavedTheme()
+        appearance.markAppearanceUserModified()
 
-        appearance.backgroundPrimaryAsset = nil
-        appearance.backgroundLandscapeAsset = nil
-        appearance.backgroundFitMode = .fill
-        appearance.backgroundLandscapeFitMode = .fill
-        appearance.backgroundVideoMuted = true
-        appearance.backgroundDim = 0
-        appearance.backgroundEnabledInBIOS = true
-        appearance.backgroundEnabledInHelp = true
-        appearance.backgroundEnabledInSettings = true
+        let defaults = Appearance(loadPreferences: false)
+        var theme = AppearanceThemeSnapshot(settings: defaults)
+        // Library geometry belongs to the layout editor, not Appearance.
+        theme.gameLibraryViewOptions = nil
+        // Persist the effective value so the legacy Default-logo migration
+        // doesn't turn it back on the next time the app starts.
+        theme.dynamicAppearancePreferences.particleSettings.armsx2LogoEnabled =
+            defaults.dynamicAppearancePreferences.particleSettings.isARMSX2LogoEnabled
+        theme.restore(to: appearance)
 
-        appearance.clearLiquidGlassUI = true
-        appearance.darkSettingsRows = false
-        appearance.gameCardZoomAnimationEnabled = true
-        appearance.favoriteGlowingEffectEnabled = false
-        appearance.gameMenuCoverColoursEnabled = true
-        appearance.hideGameplayStatusBar = true
-        appearance.hideIntroStatusBar = true
-        appearance.hideMenuStatusBar = false
-        appearance.controllerNavigationDepthEffectEnabled = true
-        appearance.focusOrbsEnabled = false
+        appearance.backgroundEnabledInHelp = defaults.backgroundEnabledInHelp
+        appearance.darkSettingsRows = defaults.darkSettingsRows
+        appearance.showGameAddOnsInContextMenu = defaults.showGameAddOnsInContextMenu
+        appearance.gameCardZoomAnimationEnabled = defaults.gameCardZoomAnimationEnabled
+        appearance.folderAnimation = defaults.folderAnimation
+        appearance.gyroParallax = defaults.gyroParallax
+        appearance.gyroGameCards = defaults.gyroGameCards
+        appearance.cardTuning = defaults.cardTuning
+        appearance.parallaxTuning = defaults.parallaxTuning
+        appearance.gameOnlineInfo = defaults.gameOnlineInfo
+        appearance.gameInfoOptions = defaults.gameInfoOptions
+        appearance.favoriteGlowingEffectEnabled = defaults.favoriteGlowingEffectEnabled
+        appearance.gameMenuCoverColoursEnabled = defaults.gameMenuCoverColoursEnabled
+        appearance.hideGameplayStatusBar = defaults.hideGameplayStatusBar
+        appearance.hideIntroStatusBar = defaults.hideIntroStatusBar
+        appearance.hideMenuStatusBar = defaults.hideMenuStatusBar
+        appearance.controllerNavigationDepthEffectEnabled = defaults.controllerNavigationDepthEffectEnabled
+        appearance.backgroundResetGeneration &+= 1
+    }
 
-        // Apply the canonical preset rather than duplicating its palette and
-        // dynamic-background defaults here. This keeps Reset synchronized as
-        // the stock theme evolves.
-        appearance.applyControllerUIThemePreset(
-            .defaultTheme,
-            preservingCustomTheme: false
-        )
-        appearance.controllerNavigationFocusAnimation = .easeInOut
-        appearance.controllerCustomThemeBase = .defaultTheme
-        appearance.controllerUIThemePreset = .defaultTheme
+    func resetSpecialButtonSettings() {
+        controller.functionButtonMask = 0
+        controller.functionButtonsBelow = false
+        controller.functionIconTransparency = 0
+        controller.functionTextTransparency = 0
+        controller.functionShadow = 1
+        controller.macroRecordJoysticks = true
     }
 
     /// Restores application configuration without deleting imported content,
@@ -280,6 +285,8 @@ extension SettingsStore {
         snapshotCustomOsd()
 
         controller.padOpacity = 0.6
+        resetSpecialButtonSettings()
+        PadMacroLibrary.shared.reset()
         controller.phoneRumbleStrength = 0.25
         controller.increaseRumbleDurationAndInterpolation = true
         controller.hapticFeedback = true

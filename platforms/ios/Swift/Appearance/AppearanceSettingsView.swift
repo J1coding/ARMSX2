@@ -29,8 +29,6 @@ struct AppearanceSettingsView: View {
     @State private var settings = SettingsStore.shared
     @State private var frameRates = UIFrameRateSettings.shared
     @State private var themeGallery = ThemeGalleryStore.shared
-    @State private var dynamicPreferences = SettingsStore.shared.appearance.dynamicAppearancePreferences
-    @State private var showsGallery = false
     @State private var presentedControllerColour: PresentedControllerColour?
     @Environment(\.controllerAccessibilityNavigationActive)
     private var controllerNavigationActive
@@ -41,11 +39,6 @@ struct AppearanceSettingsView: View {
         SettingsForm(order: Self.mainOrder) {
             SettingsGroup("Theme") {
                 themePresetRow
-                SettingsButton("Theme Gallery", id: "settings.appearance.theme-gallery",
-                               icon: "square.grid.2x2", line: "Try themes with a live preview",
-                               info: "Browse the built-in themes with a live preview before you apply one.") {
-                    showsGallery = true
-                }
                 AppearanceColourSections(part: .accent, presentedControllerColour: $presentedControllerColour)
                 SettingsToggle("Dark Settings", id: "settings.appearance.dark-settings-rows",
                                isOn: Bindable(settings.appearance).darkSettingsRows,
@@ -56,12 +49,10 @@ struct AppearanceSettingsView: View {
 
             SettingsGroup("Background") {
                 AppearanceOwnPictureRow()
-                DynamicBackgroundAppearanceSections(preferences: $dynamicPreferences)
+                DynamicBackgroundAppearanceSections()
             }
 
             SettingsGroup("More") {
-                SettingsLink(.appearanceBackground, id: "settings.appearance.background-options",
-                             line: "Pictures, fit, quality, particles")
                 SettingsLink(.appearanceThemes, id: "settings.appearance.my-themes",
                              line: "Save, share, import")
                 SettingsLink(.appearanceColours, id: "settings.appearance.colours")
@@ -104,17 +95,7 @@ struct AppearanceSettingsView: View {
         }
         .navigationTitle(settings.localized("Appearance"))
         .navigationBarTitleDisplayMode(.inline)
-        .sheet(isPresented: $showsGallery) {
-            ThemeGalleryView(controllerInput: controllerInput)
-                .presentationDetents([.large])
-        }
         .appearanceCustomColourSheet($presentedControllerColour)
-        .onAppear {
-            dynamicPreferences = settings.appearance.dynamicAppearancePreferences
-        }
-        .onChange(of: settings.appearance.dynamicAppearancePreferences) { _, preferences in
-            dynamicPreferences = preferences
-        }
         .onDisappear {
             ThemeGalleryStore.shared.preserveCustomTheme(settings.appearance)
         }
@@ -168,7 +149,6 @@ struct AppearanceSettingsView: View {
                 withTransaction(transaction) {
                     // Publish a preset's colours and renderer settings in one nonanimated transaction.
                     themeGallery.apply(selection, to: settings.appearance)
-                    dynamicPreferences = settings.appearance.dynamicAppearancePreferences
                 }
             }
         )
@@ -205,8 +185,6 @@ struct AppearanceSettingsView: View {
 
     private func resetAppearance() {
         settings.resetAppearanceDefaults()
-        settings.appearance.markAppearanceUserModified()
-        dynamicPreferences = settings.appearance.dynamicAppearancePreferences
     }
 }
 
@@ -214,15 +192,16 @@ struct AppearanceSettingsView: View {
 extension AppearanceSettingsView {
     static let mainOrder = [
         "settings.appearance.ui-theme-preset",
-        "settings.appearance.theme-gallery",
         "settings.appearance.accent-colour",
         "settings.appearance.accent-colour.custom",
         "settings.appearance.dark-settings-rows",
         "settings.appearance.primary-background",
         "settings.appearance.dynamic-background",
         "settings.appearance.background-style",
-        "settings.appearance.background-dim",
+        "settings.appearance.colours-effects",
         "settings.appearance.background-options",
+        "settings.appearance.background-dim",
+        "settings.appearance.capture-background",
         "settings.appearance.my-themes",
         "settings.appearance.colours",
         "settings.appearance.glass",
@@ -244,7 +223,6 @@ extension AppearanceSettingsView {
         "settings.appearance.dynamic-face-button-resolution",
         "settings.appearance.dynamic-face-button-amount",
         "settings.appearance.dynamic-particle-amount",
-        "settings.appearance.colours-effects",
     ]
 
     static let themesOrder = [
@@ -265,7 +243,21 @@ extension AppearanceSettingsView {
 
     static let glassOrder = [
         "settings.appearance.clear-liquid-glass",
+        "settings.appearance.inline-add-ons",
+        "settings.appearance.gyro-parallax",
+        "settings.appearance.gyro-parallax.sensitivity", "settings.appearance.gyro-parallax.intensity",
+        "settings.appearance.gyro-parallax.speed", "settings.appearance.gyro-parallax.haptics",
+        "settings.appearance.gyro-game-cards",
+        "settings.appearance.gyro-game-cards.sensitivity", "settings.appearance.gyro-game-cards.intensity",
+        "settings.appearance.gyro-game-cards.speed", "settings.appearance.gyro-game-cards.haptics",
         "settings.appearance.game-card-zoom",
+        "settings.appearance.folder-animation",
+        "settings.appearance.online-info",
+        "settings.appearance.online-info.duration",
+        "settings.appearance.online-info.description",
+        "settings.appearance.online-info.disc",
+        "settings.appearance.online-info.downloads",
+        "settings.appearance.online-info.tint",
         "settings.appearance.favorite-glowing-effect",
         "settings.appearance.game-menu-cover-colours",
         "settings.appearance.hide-intro-status-bar",

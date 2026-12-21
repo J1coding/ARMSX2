@@ -91,7 +91,6 @@ final class EmulatorBridge {
     /// Set while the pad editor's try mode lights the pad up, so none of it reaches the game.
     @ObservationIgnored var muted = false
 
-    private init() {}
 
     func setPadButton(_ button: ARMSX2PadButton, pressed: Bool) {
         guard !muted else { return }
@@ -109,7 +108,8 @@ final class EmulatorBridge {
             configuredDeadzone: dynamicSettings.leftNegativeDeadzone
         )
         let inv = SettingsStore.shared.controller.stickInversion(for: .left)
-        ARMSX2Bridge.setLeftStickX(inv.x ? -output.x : output.x, y: inv.y ? -output.y : output.y)
+        let axis = SIMD2(inv.x ? -output.x : output.x, inv.y ? -output.y : output.y)
+        ARMSX2Bridge.setLeftStickX(axis.x, y: axis.y)
     }
 
     func setRightStick(x: Float, y: Float) {
@@ -148,7 +148,8 @@ final class EmulatorBridge {
             configuredDeadzone: dynamicSettings.rightNegativeDeadzone
         )
         let inv = SettingsStore.shared.controller.stickInversion(for: .right)
-        ARMSX2Bridge.setRightStickX(inv.x ? -output.x : output.x, y: inv.y ? -output.y : output.y)
+        let axis = SIMD2(inv.x ? -output.x : output.x, inv.y ? -output.y : output.y)
+        ARMSX2Bridge.setRightStickX(axis.x, y: axis.y)
     }
 
     private static func radiallyClamped(x: Float, y: Float) -> (x: Float, y: Float) {

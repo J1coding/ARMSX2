@@ -107,6 +107,14 @@ for every app configuration. With `ARMSX2_PGO_PROFILE` set to a `.profdata` file
 from `tools/train-pgo.sh`, the core is optimised with that profile. Set it for
 every build of that core: a changed or missing profile rebuilds the whole core.
 Xcode opened from Finder or the Dock does not see the variable.
+
+For device builds without a full profile, an optional local Apple LLVM IR
+profile in `build/vu-matrix.profdata` applies only to `VuCachedInterp.cpp`.
+Use a matching Apple Clang build with `-mllvm -static-func-full-module-prefix=false`
+when training the static matrix handlers. Leave the file absent for normal
+unprofiled builds. After adding or removing it, run
+`./scripts/build-ios-core.sh device --configure` from `platforms/ios`.
+
 Product > Clean Build Folder cleans the app only.
 To rebuild the core from scratch, remove its directory:
 

@@ -3,6 +3,17 @@
 
 import SwiftUI
 
+// Occupy the metadata line without adding a third row to the card.
+private extension GameLibraryControllerCoordinator {
+    @ViewBuilder func rowBadge(for game: ISOEntry) -> some View {
+        if arrangingGames {
+            GameDownloadBadge(game: game, addOns: editor.catalog.addOns)
+                .fixedSize()
+                .allowsHitTesting(false)
+        }
+    }
+}
+
 /// Touch-first row retained from Master. Controller-only glass and padding
 /// never enter this subtree when no gamepad is connected.
 struct GameLibraryTouchRow: View {
@@ -21,7 +32,7 @@ struct GameLibraryTouchRow: View {
 
     var body: some View {
         return Button {
-            actions.open(game)
+            actions.activateLibraryCard(game)
         } label: {
             HStack(spacing: 12 * style.resolvedGameCardTextSpacingScale) {
                 GameLibraryCoverThumbnail(
@@ -36,7 +47,7 @@ struct GameLibraryTouchRow: View {
                     glowAllowed: glowAllowed
                 )
 
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 4 * style.resolvedGameCardTextSpacingScale) {
                     if !style.hideGameName {
                         HStack(spacing: 6) {
                             Text(game.displayName)
@@ -84,9 +95,14 @@ struct GameLibraryTouchRow: View {
                         )
                         .foregroundStyle(secondaryTextColour)
                         .lineLimit(1)
+                        .opacity(actions.arrangingGames ? 0 : 1)
+                        .overlay(alignment: .leading) { actions.rowBadge(for: game) }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .overlay(alignment: .bottomLeading) {
+                    if style.hideGameInfo { actions.rowBadge(for: game).offset(y: style.hideGameName ? 0 : 20) }
+                }
                 .layoutPriority(1)
                 Spacer()
 
@@ -112,6 +128,7 @@ struct GameLibraryTouchRow: View {
                     )
                     .font(.caption)
                     .accessibilityHidden(true)
+                    .opacity(actions.arrangingGames ? 0 : 1)
             }
         }
         .buttonStyle(.plain)
@@ -143,7 +160,7 @@ struct GameLibraryControllerRow: View {
 
     var body: some View {
         return Button {
-            actions.open(game)
+            actions.activateLibraryCard(game)
         } label: {
             HStack(spacing: 12 * style.resolvedGameCardTextSpacingScale) {
                 GameLibraryCoverThumbnail(
@@ -169,7 +186,7 @@ struct GameLibraryControllerRow: View {
                     priority: 30
                 )
 
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 4 * style.resolvedGameCardTextSpacingScale) {
                     if !style.hideGameName {
                         HStack(spacing: 6) {
                             Text(game.displayName)
@@ -218,9 +235,14 @@ struct GameLibraryControllerRow: View {
                         )
                         .foregroundStyle(secondaryTextColour)
                         .lineLimit(1)
+                        .opacity(actions.arrangingGames ? 0 : 1)
+                        .overlay(alignment: .leading) { actions.rowBadge(for: game) }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .overlay(alignment: .bottomLeading) {
+                    if style.hideGameInfo { actions.rowBadge(for: game).offset(y: style.hideGameName ? 0 : 20) }
+                }
                 .layoutPriority(1)
                 Spacer()
 
@@ -248,6 +270,7 @@ struct GameLibraryControllerRow: View {
                     )
                     .font(.caption)
                     .accessibilityHidden(true)
+                    .opacity(actions.arrangingGames ? 0 : 1)
             }
             .padding(
                 .horizontal,
@@ -258,11 +281,6 @@ struct GameLibraryControllerRow: View {
         .foregroundStyle(.primary)
         .accessibilityLabel(game.displayName)
         .accessibilityValue(game.hasOwnSettings ? style.ownSettingsLabel : "")
-        .observeGameLibraryCardLongPress(
-            onTouchBegan: actions.suppressThemeShortcutForGameCardTouch
-        ) {
-            actions.handleGameContextMenuLongPress(for: game)
-        }
         .registerGameplayLaunchCard(
             for: game.id,
             in: registry,

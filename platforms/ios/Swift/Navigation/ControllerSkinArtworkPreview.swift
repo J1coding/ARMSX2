@@ -36,21 +36,21 @@ struct ControllerSkinArtworkPreview: View {
 
             ZStack {
                 shoulder(.L2, label: "L2", unit: unit)
-                    .position(x: width * 0.16, y: height * 0.19)
+                    .position(x: width * 0.10, y: height * 0.15)
                 shoulder(.L1, label: "L1", unit: unit)
-                    .position(x: width * 0.29, y: height * 0.19)
+                    .position(x: width * 0.29, y: height * 0.15)
                 shoulder(.R1, label: "R1", unit: unit)
-                    .position(x: width * 0.71, y: height * 0.19)
+                    .position(x: width * 0.71, y: height * 0.15)
                 shoulder(.R2, label: "R2", unit: unit)
-                    .position(x: width * 0.84, y: height * 0.19)
+                    .position(x: width * 0.90, y: height * 0.15)
 
                 dpad(unit: unit)
-                    .position(x: width * 0.20, y: height * 0.57)
+                    .position(x: width * 0.15, y: height * 0.60)
 
                 padButton(.select, label: "SELECT", size: unit * 0.80)
-                    .position(x: width * 0.45, y: height * 0.43)
+                    .position(x: width * 0.42, y: height * 0.43)
                 padButton(.start, label: "START", size: unit * 0.80)
-                    .position(x: width * 0.55, y: height * 0.43)
+                    .position(x: width * 0.58, y: height * 0.43)
 
                 analogStick(isLeft: true, unit: unit)
                     .position(x: width * 0.40, y: height * 0.73)
@@ -58,11 +58,11 @@ struct ControllerSkinArtworkPreview: View {
                     .position(x: width * 0.60, y: height * 0.73)
 
                 faceButtons(unit: unit)
-                    .position(x: width * 0.80, y: height * 0.57)
+                    .position(x: width * 0.85, y: height * 0.60)
             }
             .frame(width: width, height: height)
         }
-        .padding(8)
+        .padding(2)
     }
 
     private func shoulder(

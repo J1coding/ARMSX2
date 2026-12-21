@@ -155,11 +155,6 @@ static void ARMSX2StartJITKeepalive()
 
     DarwinMisc::iPSX2_FORCE_EE_INTERP = 1;
 
-    Host::AddIconOSDMessage("JITExpired", ICON_FA_TRIANGLE_EXCLAMATION,
-        "JIT session expired — booting in interpreter mode (much slower). "
-        "Relaunch the app to re-enable JIT.",
-        15.0f);
-
     [self startVMThread];
 #else
     [self startVMThread];
@@ -229,12 +224,6 @@ static void ARMSX2StartJITKeepalive()
                 std::fflush(stderr);
                 DarwinMisc::iPSX2_FORCE_EE_INTERP = 1;
                 requestedJIT = false;
-
-                Host::AddIconOSDMessage("JITExpired", ICON_FA_TRIANGLE_EXCLAMATION,
-                    "JIT session expired — booting in interpreter mode (much slower). "
-                    "Relaunch the app to re-enable JIT.",
-                    15.0f);
-
             }
 #endif
 
@@ -515,6 +504,7 @@ static void ARMSX2StartJITKeepalive()
             ARMSX2ApplyJITScriptProtocol("pre-vm-initialize");
 #endif
 
+            ARMSX2SetTimedMacroMask(0);
             Error bootError;
             const VMBootResult bootResult = VMManager::Initialize(boot_params, &bootError);
             const std::string bootErrorText = bootError.GetDescription();
@@ -556,6 +546,7 @@ static void ARMSX2StartJITKeepalive()
                     }
                 }
 
+                ARMSX2SetTimedMacroMask(0);
                 VMManager::Shutdown(false);
             } else {
                 Console.Error("VM Thread: VMManager::Initialize failed!");

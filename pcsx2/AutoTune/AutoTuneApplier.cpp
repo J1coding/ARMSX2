@@ -13,6 +13,7 @@
 #include "INISettingsInterface.h"
 #include "IopThread/IopThreadVm.h"
 #include "PerformanceMetrics.h"
+#include "MTVU.h"
 #include "Placement/PlacementRuntime.h"
 #include "Placement/PlacementStore.h"
 #include "VMManager.h"
@@ -176,9 +177,9 @@ void AutoTuneApplier::Execute(const AutoTuneAction& action)
 		case Kind::ReportBottleneck:
 		{
 			const bool vu1 = action.bottleneck == AutoTuneBottleneck::Vu1;
-			m_env.Log(fmt::format("{} is the bottleneck; none of the settings auto-tune changes can help", AutoTuneBottleneckName(action.bottleneck)));
+			m_env.Log(fmt::format("{} is the bottleneck; skipping persistent settings changes", AutoTuneBottleneckName(action.bottleneck)));
 			if (vu1)
-				m_env.ShowMessage(std::string(TRANSLATE_SV("AutoTune", "Auto-tune: VU1 is the bottleneck. None of the settings it can change would help.")));
+				m_env.ShowMessage(std::string(TRANSLATE_SV("AutoTune", "Auto-tune: VU1 is the bottleneck.")));
 			else
 				m_env.ShowMessage(std::string(TRANSLATE_SV("AutoTune", "Auto-tune: the IOP thread is the bottleneck. None of the settings it can change would help.")));
 			break;
@@ -515,6 +516,12 @@ namespace
 		bool m_pending_settings = false;
 		bool m_pending_structure = false;
 		bool m_pending_resume = false;
+		unsigned m_vu_overlaps = 0;
+		void SetOverlap(unsigned windows)
+		{
+			m_vu_overlaps = windows;
+			vu1Thread.SetEagerUnpack(windows != 0);
+		}
 		// EECycleRate::GetTransitionCount() when the governor's trial began, to tell a trial in which it never acted.
 		uint32_t m_governor_transitions_at_trial = 0;
 		AutoTune::GameDbForced m_forced;
@@ -575,6 +582,7 @@ namespace
 
 	void Runtime::Deactivate(bool apply)
 	{
+		SetOverlap(0);
 		if (!m_active)
 			return;
 		m_applier.CancelTrial(apply);
@@ -586,6 +594,7 @@ namespace
 
 	void Runtime::Shutdown()
 	{
+		SetOverlap(0);
 		m_applier.CancelTrial(false);
 		m_applier.End();
 		if (m_layer_installed)
@@ -737,6 +746,15 @@ namespace
 		const AutoTuneLeverState state = Gather();
 		AutoTuneAction action = m_controller.OnWindow(w, state);
 
+		// A diagnosis requires consecutive slow windows. Give a busy worker
+		// a head start for four more windows, then require fresh evidence.
+		if (!w.usable || !THREAD_VU1 || state.placement_first || m_controller.Measuring())
+			SetOverlap(0);
+		else if (action.bottleneck == AutoTuneBottleneck::Vu1)
+			SetOverlap(4);
+		else if (m_vu_overlaps)
+			SetOverlap(m_vu_overlaps - 1);
+
 		// A governor that never lowered the rate was not tried: the controller skips it for this session, but it
 		// is not recorded as "did not help" (see TrialWasMeasured).
 		if (action.kind == AutoTuneAction::Kind::Revert && action.measured &&
@@ -780,6 +798,7 @@ void AutoTune::OnGameChanged()
 {
 	// Called before the new game's settings are applied. A trial of the old game must not reach them.
 	Runtime& rt = Rt();
+	rt.SetOverlap(0);
 	rt.m_applier.CancelTrial(false);
 	rt.m_applier.End();
 	rt.m_active = false;
@@ -787,6 +806,7 @@ void AutoTune::OnGameChanged()
 
 void AutoTune::OnSceneChanged()
 {
+	Rt().SetOverlap(0);
 	Rt().m_pending_scene = true;
 }
 

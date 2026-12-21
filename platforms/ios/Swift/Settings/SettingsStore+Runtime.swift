@@ -288,11 +288,9 @@ extension SettingsStore {
 }
 
 extension SettingsStore {
-    var hasCustomBackground: Bool {
-        appearance.dynamicBackgroundsEnabled
-            || appearance.backgroundPrimaryAsset != nil
-            || appearance.backgroundLandscapeAsset != nil
-    }
+    // Every theme supplies a still when motion is off and no custom media
+    // is selected. Individual tabs still control background visibility.
+    var hasCustomBackground: Bool { true }
 }
 
 extension SettingsStore {

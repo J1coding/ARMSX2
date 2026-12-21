@@ -6,7 +6,7 @@ import UIKit
 
 struct DynamicBackgroundAppearanceSections: View {
     @State private var settings = SettingsStore.shared
-    @Binding var preferences: DynamicAppearancePreferences
+    private var preferences: DynamicAppearancePreferences { settings.appearance.dynamicAppearancePreferences }
 
     var body: some View {
         Group {
@@ -19,7 +19,7 @@ struct DynamicBackgroundAppearanceSections: View {
                     settings.appearance.dynamicBackgroundsEnabled = enabled
                 }
             ), line: "Moving background.",
-                           info: "An animated background drawn live. Uses a little more battery than a picture.",
+                           info: "Turn off motion to capture a high-resolution still that updates with your theme. Your own picture or video takes priority.",
                            default: true)
 
             HStack(spacing: 8) {
@@ -63,6 +63,10 @@ struct DynamicBackgroundAppearanceSections: View {
             )
             .settingsRow("settings.appearance.background-style")
 
+            DynamicWallpaperEditorButton(preferences: preferences)
+            SettingsLink(.appearanceBackground, id: "settings.appearance.background-options",
+                         line: "Pictures, fit, quality, particles")
+
             NumberRow(
                 .backgroundDim,
                 value: Binding(
@@ -76,6 +80,7 @@ struct DynamicBackgroundAppearanceSections: View {
             )
             .settingsRow("settings.appearance.background-dim", line: "Darkens the background.",
                          info: "Darkens the background so text on top is easier to read.")
+            WallpaperCaptureButton(preferences: preferences, dim: settings.appearance.backgroundDim)
         }
     }
 
@@ -121,6 +126,7 @@ struct DynamicBackgroundAppearanceSections: View {
     private func selectStyle(_ style: DynamicBackgroundStyle) {
         guard style != preferences.dynamicBackground else { return }
         settings.appearance.beginCustomThemeEditing()
+        var preferences = self.preferences
 
         if style == .playStation3XMBByMart,
            !preferences.hasSelectedPlayStation3XMBByMart {
@@ -136,11 +142,93 @@ struct DynamicBackgroundAppearanceSections: View {
     }
 }
 
+struct WallpaperCaptureButton: View {
+    let preferences: DynamicAppearancePreferences
+    let dim: Double
+    @State private var capturing = false
+
+    var body: some View {
+        let title = capturing ? "Saving Background…" : "Capture Background"
+        SettingsButton(title, id: "settings.appearance.capture-background",
+                       icon: "camera", line: "4K or 8K PNG · Background only",
+                       info: "Save the first frame of this theme without menus or controls.") {
+            chooseSize()
+        }
+        .disabled(capturing)
+    }
+
+    private func chooseSize() {
+        guard !capturing else { return }
+        let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+        let portrait = window.map { $0.bounds.width < $0.bounds.height } ?? false
+        func option(_ k: Int) -> ControllerPrompt.Action {
+            let w = (portrait ? 540 : 960) * k
+            let h = (portrait ? 960 : 540) * k
+            return .init(title: "\(k)K · \(w) × \(h)") {
+                capture(k, pixels: CGSize(width: w, height: h))
+            }
+        }
+        ControllerPrompt.shared.ask("Capture Background",
+            message: "Save the theme’s first frame without controls to Files → ARMSX2 → Wallpapers. Rotate before capturing to change orientation.",
+            actions: [option(4), option(8), .cancel])
+    }
+
+    private func capture(_ k: Int, pixels: CGSize) {
+        guard !capturing else { return }
+        capturing = true
+        Task { @MainActor in
+            defer { capturing = false }
+            do {
+                let filename = "\(preferences.dynamicBackground.title) - \(k)K - \(UUID().uuidString.prefix(8)).png"
+                let url = URL.documentsDirectory.appending(path: "Wallpapers").appendingPathComponent(filename)
+                let image = try await WallpaperCapture.render(preferences, pixels: pixels, dim: dim)
+                try await Task.detached(priority: .userInitiated) {
+                    try WallpaperCapture.save(image, to: url)
+                }.value
+                ControllerPrompt.shared.ask("Background Saved",
+                    message: "Files → On My iPhone → ARMSX2 → Wallpapers\n\(filename)", actions: [.ok])
+            } catch {
+                ControllerPrompt.shared.ask("Could Not Save Background", message: error.localizedDescription, actions: [.ok])
+            }
+        }
+    }
+}
+
+private struct DynamicWallpaperEditorButton: View {
+    let preferences: DynamicAppearancePreferences
+    @State private var draft = DynamicAppearancePreferences.standard
+    @State private var target = ThemePaletteTarget.particles
+    @State private var editing = false
+    @State private var previewing = false
+
+    var body: some View {
+        SettingsButton("Colours & Effects", id: "settings.appearance.colours-effects",
+                       icon: "paintpalette.fill", line: preferences.dynamicBackground.title,
+                       info: "Edit this wallpaper’s scene, motion, colours and effects.") {
+            draft = preferences
+            target = .particles
+            previewing = false
+            editing = true
+        }
+        .sheet(isPresented: $editing) {
+            ThemePaletteEditor(
+                target: $target, preferences: $draft,
+                isShowingBackgroundOnly: $previewing,
+                dynamicBackground: draft.dynamicBackground
+            ) {
+                let appearance = SettingsStore.shared.appearance
+                guard appearance.dynamicAppearancePreferences != draft else { return }
+                appearance.beginCustomThemeEditing()
+                appearance.dynamicAppearancePreferences = draft
+            }
+            .presentationDetents([.large])
+        }
+    }
+}
+
 struct DynamicBackgroundQualitySections: View {
     @State private var settings = SettingsStore.shared
     @State private var frameRates = UIFrameRateSettings.shared
-    let preferences: DynamicAppearancePreferences
-    let showPaletteEditor: () -> Void
 
     var body: some View {
         let fullQuality = frameRates.usesOriginalFullQualityLiveWallpapers
@@ -190,22 +278,11 @@ struct DynamicBackgroundQualitySections: View {
             .settingsRow("settings.appearance.dynamic-particle-amount", line: offLine,
                          info: "How many particles the background shows. Fewer save power.")
         }
-
-        SettingsGroup {
-            SettingsButton("Colours & Effects", id: "settings.appearance.colours-effects",
-                           icon: "paintpalette.fill", line: paletteSummary,
-                           info: "Colours, ribbons, particles, motion and each background's own controls.",
-                           action: showPaletteEditor)
-        }
     }
 
     private var resolutionOptions: [(id: DynamicWallpaperResolution, title: String)] {
         DynamicWallpaperResolution.allCases.map {
             (id: $0, title: frameRates.wallpaperResolutionTitle($0))
         }
-    }
-
-    private var paletteSummary: String {
-        return "\(settings.localized(preferences.sharedPalette.title)) · \(settings.localized(preferences.ribbonPalette.title))"
     }
 }

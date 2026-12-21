@@ -7,8 +7,25 @@
 #include "GS.h"
 #include "Gif_Unit.h"
 
+#include <cstring>
+
 BaseVUmicroCPU* CpuVU0 = nullptr;
 BaseVUmicroCPU* CpuVU1 = nullptr;
+
+void BaseVUmicroCPU::WriteMicro(u32 addr, const void* data, u32 size)
+{
+	if (size == 0)
+		return;
+
+	u8* dest = vuRegs[m_Idx].Micro + addr;
+	// An unchanged upload cannot invalidate a decoded instruction or its
+	// lookahead. The recompiler also resets entry state on writes, even equal ones.
+	if (IsInterpreter && std::memcmp(dest, data, size) == 0)
+		return;
+
+	ClearUpload(addr, size, static_cast<const u8*>(data));
+	std::memcpy(dest, data, size);
+}
 
 __inline u32 CalculateMinRunCycles(u32 cycles, bool requiresAccurateCycles)
 {

@@ -62,6 +62,10 @@ public:
 
 	virtual void Step()=0;
 	virtual void Clear(u32 Addr, u32 Size)=0;
+	virtual void ClearUpload(u32 addr, u32 size, const u8* data) { Clear(addr, size); }
+
+	// Upload one contiguous span on the thread that owns the VU.
+	void WriteMicro(u32 addr, const void* data, u32 size);
 
 	// Executes a Block based on EE delta time (see VUmicro.cpp)
 	void ExecuteBlock(bool startUp = 0);
@@ -97,6 +101,7 @@ public:
 	void Execute(u32 cycles) override;
 	void ExecuteForTransfer(u32 cycles, u64 reg, bool ee_writes);
 	void Clear(u32 addr, u32 size) override;
+	void ClearUpload(u32 addr, u32 size, const u8* data) override;
 	void ClearCachedStateForLoad();
 };
 
@@ -121,6 +126,7 @@ public:
 	void Step() override;
 	void Execute(u32 cycles) override;
 	void Clear(u32 addr, u32 size) override;
+	void ClearUpload(u32 addr, u32 size, const u8* data) override;
 	void ClearCachedStateForLoad();
 	void ResumeXGkick() override {}
 };

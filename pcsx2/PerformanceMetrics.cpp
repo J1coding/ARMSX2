@@ -5,6 +5,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <mutex>
 #include <utility>
 #include <vector>
@@ -14,6 +15,7 @@
 #include "common/Threading.h"
 
 #include "PerformanceMetrics.h"
+#include "EECycleRateSampler.h"
 
 #include "GS.h"
 #include "GS/GSPerfMon.h"
@@ -241,6 +243,7 @@ static float s_gpu_waits_per_frame = 0.0f;
 // the reader keeps a copy only if the counter was even and did not move.
 static std::atomic<u32> s_window_seq{0};
 static float s_window_seconds = 0.0f;
+static float s_present_budget_ms = 0.0f;
 static std::atomic<bool> s_gpu_timer_supported{false};
 
 static PerformanceMetrics::FrameTimeHistory s_frame_time_history;
@@ -374,6 +377,11 @@ void PerformanceMetrics::Update(bool gs_register_write, bool fb_blit)
 	s_window_seq.fetch_add(1, std::memory_order_relaxed);
 	std::atomic_thread_fence(std::memory_order_release);
 	s_window_seconds = time;
+	const float nominal = VMManager::GetFrameRate() * VMManager::GetTargetSpeed();
+	const float cap = GSGetPresentCapSuspended() ? 0.0f : GSGetMaxPresentMilliFps() * 0.001f;
+	const float cadence = cap > 0 ? std::min(nominal, cap) : nominal;
+	s_present_budget_ms = cadence > 0 && VMManager::GetLimiterMode() == LimiterModeType::Nominal
+		? 1000.0f / cadence : 0.0f;
 	// Every frame of the window can skip presentation (around a renderer reopen): the averages are then 0, not 0/0,
 	// which printed as nan and broke the debug socket's JSON.
 	const u32 shown = std::max<u32>(s_unskipped_frames_since_last_update, 1);
@@ -458,6 +466,49 @@ void PerformanceMetrics::Update(bool gs_register_write, bool fb_blit)
 		thread.time = static_cast<double>(delta) * time_divider;
 	}
 
+#if defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)
+	// Sample only closed windows on their owner thread. Never log from the EE,
+	// VU or Metal hot loops. Keep the capture bounded if the phone is left running.
+	static const bool benchmark = std::getenv("ARMSX2_BENCH_SLOT") != nullptr;
+	static unsigned window = 0;
+	if (benchmark && window < 90)
+	{
+		static u64 previous_prims = 0;
+		static u64 previous_wait[3] = {};
+		const u64 prims = g_perfmon.PrimsTotal();
+		const u64 total = prims >= previous_prims ? prims - previous_prims : 0;
+		previous_prims = prims;
+		auto wait = [time](int index, const std::atomic<u64>& ticks) {
+			const u64 value = ticks.load(std::memory_order_relaxed);
+			const u64 elapsed = value >= previous_wait[index] ? value - previous_wait[index] : value;
+			previous_wait[index] = (s_log_accum_time + time >= LOG_INTERVAL) ? 0 : value;
+			return 1000.0 * elapsed / GetTickFrequency();
+		};
+		const u32 count = std::min(s_unskipped_frames_since_last_update, NUM_FRAME_TIME_SAMPLES);
+		char intervals[NUM_FRAME_TIME_SAMPLES * 12 + 1] = {};
+		size_t pos = 0;
+		for (u32 i = 0; i < count; ++i)
+		{
+			const u32 ix = (s_frame_time_history_pos + NUM_FRAME_TIME_SAMPLES - count + i) % NUM_FRAME_TIME_SAMPLES;
+			const int n = std::snprintf(intervals + pos, sizeof(intervals) - pos, "%s%.3f", i ? "," : "", s_frame_time_history[ix]);
+			if (n <= 0 || static_cast<size_t>(n) >= sizeof(intervals) - pos)
+				break;
+			pos += n;
+		}
+		const auto rate = EECycleRateSampler::UnpackOverlayWord(EECycleRateSampler::GetOverlayWord());
+		std::fprintf(stderr, "@@BENCH@@ w=%u dt=%.6f frames=%u shown=%u presents=%u internal=%.3f method=%u speed=%.3f "
+			"rate=%d configured=%d "
+			"ee=%.4f vu=%.4f gs=%.4f back=%.4f iop=%.4f gpu=%.4f timer=%d prims=%llu budget=%.3f "
+			"waitvu=%.3f ring=%.3f waitgs=%.3f intervals=%s\n",
+			++window, time, s_frames_since_last_update, s_unskipped_frames_since_last_update, s_presents_since_last_update,
+			s_internal_fps, static_cast<unsigned>(s_internal_fps_method), GetSpeed(), int(rate.effective), int(rate.configured),
+			s_cpu_thread_time, s_vu_thread_time,
+			s_gs_thread_time, s_gs_back_thread_time, s_iop_thread_time, s_average_gpu_time, HasGPUTimer() ? 1 : 0,
+			static_cast<unsigned long long>(total), s_present_budget_ms, wait(0, g_ee_wait_vu_ticks),
+			wait(1, g_ee_wait_ring_ticks), wait(2, g_ee_wait_gs_ticks), intervals);
+	}
+#endif
+
 	// Rolling perf log (uses this window's frame count before it resets).
 	s_log_accum_time += time;
 	s_log_accum_frames += s_frames_since_last_update;
@@ -536,6 +587,8 @@ bool PerformanceMetrics::TryGetWindowSnapshot(WindowSnapshot* out)
 	snap.gs_back_ms = static_cast<float>(s_gs_back_thread_time);
 	snap.gpu_ms = s_average_gpu_time;
 	snap.gpu_waits_per_frame = s_gpu_waits_per_frame;
+	snap.present_ms = s_average_frame_time;
+	snap.present_budget_ms = s_present_budget_ms;
 
 	std::atomic_thread_fence(std::memory_order_acquire);
 	if (s_window_seq.load(std::memory_order_relaxed) != before)

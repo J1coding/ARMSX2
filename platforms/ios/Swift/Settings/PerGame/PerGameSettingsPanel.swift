@@ -47,6 +47,7 @@ struct PerGameSettingsPanel: View {
     let onDone: (() -> Void)?
     private let initiallySelectsGameController: Bool
     private let initiallySelectsShaders: Bool
+    private let initiallySelectsGraphics: Bool
 
     /// Zero in the library, where this is a sheet and the system does its own avoidance.
     @Environment(\.overlayKeyboardOverlap) private var keyboardOverlap
@@ -68,6 +69,7 @@ struct PerGameSettingsPanel: View {
         savesToRunningGame: Bool = false,
         initiallySelectsGameController: Bool = false,
         initiallySelectsShaders: Bool = false,
+        initiallySelectsGraphics: Bool = false,
         controllerInput: MenuControllerInputRouter? = nil,
         livePreviewDismissRequest: UInt64 = 0,
         onLivePreviewPresentationChange:
@@ -81,6 +83,7 @@ struct PerGameSettingsPanel: View {
         self.onDone = onDone
         self.initiallySelectsGameController = initiallySelectsGameController
         self.initiallySelectsShaders = initiallySelectsShaders
+        self.initiallySelectsGraphics = initiallySelectsGraphics
         self.livePreviewDismissRequest = livePreviewDismissRequest
         _draft = State(initialValue: PerGameSettingsDraft(
             game: game,
@@ -92,11 +95,13 @@ struct PerGameSettingsPanel: View {
             onLivePreviewPresentationChange: onLivePreviewPresentationChange,
             onLivePreviewStatusChange: onLivePreviewStatusChange
         ))
-        _controller = State(initialValue: PerGameSettingsControllerCoordinator(
+        let coordinator = PerGameSettingsControllerCoordinator(
             draft: _draft.wrappedValue,
             initiallySelectsGameController: initiallySelectsGameController,
             initiallySelectsShaders: initiallySelectsShaders
-        ))
+        )
+        if initiallySelectsGraphics { coordinator.openCategory = .graphics }
+        _controller = State(initialValue: coordinator)
     }
 
     /// Works at once, without Save. The pad layout and skin live outside the game's file.
@@ -253,7 +258,7 @@ struct PerGameSettingsPanel: View {
         }
         .onAppear {
             livePreview.beginLivePreviewSessionIfNeeded()
-            if initiallySelectsGameController { controller.pushOpenCategoryAfterLayout() }
+            if initiallySelectsGameController || initiallySelectsGraphics { controller.pushOpenCategoryAfterLayout() }
         }
         .onChange(of: draft.perGameLivePreviewFingerprint()) { _, fingerprint in
             livePreview.fingerprintChanged(fingerprint)

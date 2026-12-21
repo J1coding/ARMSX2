@@ -63,7 +63,7 @@ struct PadDefaultLayout {
         put("action", x: 94, y: clusters, square(185.6), touch: square(58))
 
         let l1 = (landscape ? 305 : 360) + spare * 0.8, l2 = (landscape ? 361 : 416) + spare
-        // In landscape the pause button and No JIT label take the top right corner, and the closed Duo's camera the left.
+        // In landscape the pause button takes the top right corner, and the closed Duo's camera the left.
         let meetsCorner = landscape && foot - (l2 + 27.5) * u < 88
         let shoulders = meetsCorner ? max(64, (72 - margin) / u + 60) : 64
         put("l1", "r1", x: shoulders, y: l1, CGSize(width: 120, height: 38), touch: CGSize(width: 120, height: 55))

@@ -73,7 +73,7 @@ struct GameLibraryTouchLongPressObserver: UIViewRepresentable {
             )
             recognizer.minimumPressDuration = 0.42
             recognizer.allowableMovement = 10
-            recognizer.cancelsTouchesInView = false
+            recognizer.cancelsTouchesInView = true
             recognizer.delaysTouchesBegan = false
             recognizer.delaysTouchesEnded = false
             recognizer.delegate = self
@@ -217,7 +217,7 @@ struct GameLibraryCardLongPressObserver: UIViewRepresentable {
             )
             recognizer.minimumPressDuration = 0.42
             recognizer.allowableMovement = 10
-            recognizer.cancelsTouchesInView = false
+            recognizer.cancelsTouchesInView = true
             recognizer.delaysTouchesBegan = false
             recognizer.delaysTouchesEnded = false
             recognizer.delegate = self

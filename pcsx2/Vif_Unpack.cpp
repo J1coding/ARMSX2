@@ -7,6 +7,10 @@
 #include "Vif_Dynarec.h"
 #include "MTVU.h"
 
+#if defined(__aarch64__) || defined(_M_ARM64)
+#include <arm_neon.h>
+#endif
+
 enum UnpackOffset {
 	OFFSET_X = 0,
 	OFFSET_Y = 1,
@@ -548,6 +552,134 @@ static void vifFillValues(u32* out, const u8* src, u32 upk, bool usn, u32 pos)
 	out[3] = b;
 }
 
+#if defined(__aarch64__) || defined(_M_ARM64)
+// W is not arbitrary padding. V2 repeats XY, and V3 can consume the
+// following component unless it starts a new 64-bit input unit.
+template <u32 upk, bool usn, bool addRow>
+static __fi void vifUnpackV23(u8* dst, const u8* src, u32 count, u32 stride, const u32* row, u32 pos)
+{
+	constexpr bool v2 = upk < 8;
+	constexpr u32 component = 4u >> (upk & 3);
+	constexpr u32 size = (v2 ? 2 : 3) * component;
+	const auto store = [&](u8* d, uint32x4_t v) {
+		if constexpr (addRow)
+			v = vaddq_u32(v, vld1q_u32(row));
+		vst1q_u8(d, vreinterpretq_u8_u32(v));
+	};
+	// Four-component loads are bounded by the next vertex. Handle the
+	// last one with the exact-width reference reads, including V3's W.
+	for (; count > 1; --count, src += size, dst += stride, pos += size)
+	{
+		uint32x4_t v;
+		if constexpr (component == 4)
+			v = vreinterpretq_u32_u8(vld1q_u8(src));
+		else
+		{
+			uint16x4_t halves;
+			if constexpr (component == 2)
+				halves = vreinterpret_u16_u8(vld1_u8(src));
+			else
+			{
+				u32 packed;
+				std::memcpy(&packed, src, sizeof(packed));
+				const uint8x8_t bytes = vcreate_u8(packed);
+				if constexpr (usn)
+					halves = vget_low_u16(vmovl_u8(bytes));
+				else
+					halves = vreinterpret_u16_s16(vget_low_s16(vmovl_s8(vreinterpret_s8_u8(bytes))));
+			}
+			if constexpr (usn)
+				v = vmovl_u16(halves);
+			else
+				v = vreinterpretq_u32_s32(vmovl_s16(vreinterpret_s16_u16(halves)));
+		}
+		if constexpr (v2)
+		{
+			v = vcombine_u32(vget_low_u32(v), vget_low_u32(v));
+			if constexpr (component == 4)
+				if (pos & 4)
+					v = vsetq_lane_u32(0, v, 3);
+		}
+		else if (((pos + size) & 7) == 0)
+			v = vsetq_lane_u32(0, v, 3);
+		store(dst, v);
+	}
+	u32 last[4];
+	vifElementValues(last, src, upk, usn, pos & 7);
+	store(dst, vld1q_u32(last));
+}
+
+// Each full input vector holds four V4-8 or two V4-16 vertices. Widen in
+// registers; byte loads allow packets that are not quadword aligned.
+template <u32 upk, bool usn, bool addRow>
+static __fi void vifUnpackV4(u8* dst, const u8* src, u32 count, u32 stride, const u32* row)
+{
+	constexpr u32 size = 16u >> (upk - 12);
+	if constexpr (upk == 12 && !addRow)
+	{
+		if (stride == 16)
+		{
+			std::memcpy(dst, src, count * 16);
+			return;
+		}
+	}
+
+	const auto store = [&](u32 i, uint32x4_t v) {
+		if constexpr (addRow)
+			v = vaddq_u32(v, vld1q_u32(row));
+		vst1q_u8(dst + i * stride, vreinterpretq_u8_u32(v));
+	};
+	const auto pair = [&](u32 i, uint16x8_t v) {
+		if constexpr (usn)
+		{
+			store(i, vmovl_u16(vget_low_u16(v)));
+			store(i + 1, vmovl_high_u16(v));
+		}
+		else
+		{
+			const int16x8_t s = vreinterpretq_s16_u16(v);
+			store(i, vreinterpretq_u32_s32(vmovl_s16(vget_low_s16(s))));
+			store(i + 1, vreinterpretq_u32_s32(vmovl_high_s16(s)));
+		}
+	};
+
+	u32 i = 0;
+	for (; i + 4 <= count; i += 4, src += 4 * size)
+	{
+		const uint8x16_t bytes = vld1q_u8(src);
+		if constexpr (upk == 12)
+		{
+			store(i, vreinterpretq_u32_u8(bytes));
+			for (u32 j = 1; j < 4; ++j)
+				store(i + j, vreinterpretq_u32_u8(vld1q_u8(src + j * 16)));
+		}
+		else if constexpr (upk == 13)
+		{
+			pair(i, vreinterpretq_u16_u8(bytes));
+			pair(i + 2, vreinterpretq_u16_u8(vld1q_u8(src + 16)));
+		}
+		else if constexpr (usn)
+		{
+			pair(i, vmovl_u8(vget_low_u8(bytes)));
+			pair(i + 2, vmovl_high_u8(bytes));
+		}
+		else
+		{
+			const int8x16_t s = vreinterpretq_s8_u8(bytes);
+			pair(i, vreinterpretq_u16_s16(vmovl_s8(vget_low_s8(s))));
+			pair(i + 2, vreinterpretq_u16_s16(vmovl_high_s8(s)));
+		}
+	}
+	// A packet may end at a page boundary; never read beyond its last vertex.
+	for (; i < count; ++i, src += size)
+	{
+		u32 v[4];
+		vifElementValues(v, src, upk, usn, 0);
+		store(i, vld1q_u32(v));
+	}
+}
+#endif
+
 // A whole skipping write without a mask, in mode 0 or 1: most unpacks. Any format but V4-5.
 template <u32 upk, bool usn, bool addRow>
 static void vifUnpackRun(u8* mem, u32 addrMask, vifStruct& vif, VIFregisters& vifRegs, const u8* data)
@@ -557,6 +689,39 @@ static void vifUnpackRun(u8* mem, u32 addrMask, vifStruct& vif, VIFregisters& vi
 	const u32 skip = (vifRegs.cycle.cl - wl) * 16;
 	const u32 row[4] = {vif.MaskRow._u32[0], vif.MaskRow._u32[1], vif.MaskRow._u32[2], vif.MaskRow._u32[3]};
 	u32 addr = vif.tag.addr, num = vifRegs.num, cl = 0, pos = (vif.start_aligned & 1) * 4;
+#if defined(__aarch64__) || defined(_M_ARM64)
+	if constexpr (upk >= 4 && upk <= 14 && (upk & 3) != 3)
+	{
+		// WL=1 writes one attribute per interleaved vertex; CL=WL is packed.
+		const u32 stride = wl == 1 ? vifRegs.cycle.cl * 16u : 16u;
+		const u32 offset = addr & addrMask;
+		const u32 span = (num - 1) * stride + 16;
+		if (num >= 8 && wl && stride && (!skip || wl == 1) && span <= addrMask + 16 - offset)
+		{
+			// A DMA source can alias VU memory. Preserve sequential read/write order then.
+			u8* dst = mem + offset;
+			const uptr d = reinterpret_cast<uptr>(dst);
+			const uptr s = reinterpret_cast<uptr>(data);
+			u32 bytes = num * size;
+			if constexpr (upk >= 8 && upk < 12)
+			{
+				if ((pos + bytes) & 7)
+					bytes += size / 3;
+			}
+			if (d + span <= s || s + bytes <= d)
+			{
+				if constexpr (upk < 12)
+					vifUnpackV23<upk, usn, addRow>(dst, data, num, stride, row, pos);
+				else
+					vifUnpackV4<upk, usn, addRow>(dst, data, num, stride, row);
+				vif.tag.addr = addr + num * stride;
+				vif.cl = num % wl;
+				vifRegs.num = 0;
+				return;
+			}
+		}
+	}
+#endif
 	do
 	{
 		alignas(16) u32 v[4];

@@ -18,7 +18,7 @@ namespace VuCachedInterp
 	};
 
 	void Reset(u32 vuIndex);
-	void Clear(u32 vuIndex, u32 addr, u32 size);
+	void Clear(u32 vuIndex, u32 addr, u32 size, const u8* upload = nullptr);
 	void Execute(u32 vuIndex, u32 maxCycles, u64 startCycles, bool* mtvuRunning = nullptr);
 	void ForgetVu0Run();
 

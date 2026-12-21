@@ -505,6 +505,7 @@ struct AdaptiveAnimationTimelineContext {
 }
 
 struct AdaptiveAnimationTimeline<Content: View>: View {
+    @Environment(\.wallpaperFrame) private var still
     typealias Context = AdaptiveAnimationTimelineContext
 
     let domain: UIFrameRateDomain
@@ -527,16 +528,20 @@ struct AdaptiveAnimationTimeline<Content: View>: View {
     }
 
     var body: some View {
-        TimelineView(
-            .animation(
-                minimumInterval: configuration.interval(
-                    for: domain,
-                    maximum: maximumFramesPerSecond
-                ),
-                paused: paused
-            )
-        ) { timeline in
-            content(Context(date: timeline.date))
+        if let still {
+            content(Context(date: still.date))
+        } else {
+            TimelineView(
+                .animation(
+                    minimumInterval: configuration.interval(
+                        for: domain,
+                        maximum: maximumFramesPerSecond
+                    ),
+                    paused: paused
+                )
+            ) { timeline in
+                content(Context(date: timeline.date))
+            }
         }
     }
 }

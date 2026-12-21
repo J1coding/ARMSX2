@@ -310,8 +310,13 @@ void InterpVU1::Reset()
 
 void InterpVU1::Clear(u32 addr, u32 size)
 {
-	VuCachedInterp::Clear(1, addr, size);
-	std::memset(s_retry_refused, 0, sizeof(s_retry_refused));
+	ClearUpload(addr, size, nullptr);
+}
+
+void InterpVU1::ClearUpload(u32 addr, u32 size, const u8* data)
+{
+	VuCachedInterp::Clear(1, addr, size, data);
+	ClearCachedStateForLoad();
 }
 
 void InterpVU1::ClearCachedStateForLoad()

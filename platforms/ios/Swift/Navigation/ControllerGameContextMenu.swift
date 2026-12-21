@@ -14,23 +14,27 @@ enum GameLibraryControllerMenuAction: String, Identifiable, Equatable {
     case playOrStop
     case gameInfo
     case perGameSettings
+    case downloadHDTextures
     case perGameShaders
     case perGameCustomSkin
     case editTouchLayout
+    case macroStudio
     case discPath
     case cheatsAndPatches
+    case ps2Saves
     case covers
     case gameData
-    case copyLaunchLink
     case downloadCover
     case chooseCoverPhoto
     case chooseCoverFile
+    case chooseCoverOnline
     case removeCover
     case clearGameCache
     case deleteGameData
     case compressToCHD
     case deleteGame
     case rename
+    case gameAddOns
 
     var id: String { rawValue }
 }
@@ -52,6 +56,16 @@ struct ControllerGameContextMenu: View {
     let items: [GameLibraryControllerMenuItem]
     let selectedAction: GameLibraryControllerMenuAction?
     let isGameRunning: Bool
+    let showsInlineAddOns: Bool
+    let onAddOnDetailChanged: (Bool) -> Void
+    @State private var addOnDetailOpen = false
+    @State private var addOnBusy = false
+    @State private var downloads = GameAddOnCatalog()
+    @State private var dragOffset: CGSize = .zero
+    @State private var pullingVertically = false
+    @State private var scrollRegion = CGRect.zero
+    @State private var scrollEdges: Edge.Set = []
+    @State private var exiting = false
     let onPlayOrStop: () -> Void
     let onSelect: (GameLibraryControllerMenuAction) -> Void
     let onDismiss: () -> Void
@@ -90,7 +104,7 @@ struct ControllerGameContextMenu: View {
                 rowHeight,
                 proxy.size.height - (isCompact ? 132 : 230)
             )
-            let menuHeight = min(estimatedItemsHeight, availableItemsHeight)
+            let menuHeight = showsInlineAddOns ? availableItemsHeight : min(estimatedItemsHeight, availableItemsHeight)
 
             ZStack {
                 // Keep the modal hit shield, but do not tint the library. The
@@ -98,10 +112,6 @@ struct ControllerGameContextMenu: View {
                 Color.clear
                     .ignoresSafeArea()
                     .contentShape(Rectangle())
-                    .onTapGesture {
-                        feedbackInput?.playFeedback(.back)
-                        onDismiss()
-                    }
 
                 OverlayPanelScaffold(usesRegularGlass: true) {
                     VStack(alignment: .leading, spacing: isCompact ? 7 : 14) {
@@ -113,6 +123,8 @@ struct ControllerGameContextMenu: View {
                 }
                 .frame(width: panelWidth)
                 .frame(maxHeight: bandHeight)
+                .offset(dragOffset)
+                .opacity(exiting ? 0 : 1)
                 .environment(\.clearLiquidGlassUIEnabled, false)
                 .padding(.vertical, tabletopFold == nil ? (isCompact ? 6 : 21) : 0)
                 .padding(.top, tabletopFold.map { $0.maxY + 8 } ?? 0)
@@ -128,6 +140,8 @@ struct ControllerGameContextMenu: View {
                 )
                 .centredInLeadingPaneOnFold()
             }
+            .contentShape(Rectangle())
+            .simultaneousGesture(swipeToDismiss(in: proxy.size))
         }
         // The tab bar shortens the library, so expand into the safe area first or
         // a compact landscape menu centres on the library instead of the screen.
@@ -138,16 +152,72 @@ struct ControllerGameContextMenu: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Context Menu for \(game.displayName)")
         .accessibilityAddTraits(.isModal)
+        .task(id: CatalogDisc(game), priority: .utility) {
+            guard items.contains(where: { $0.action == .cheatsAndPatches }) else { return }
+            let disc = CatalogDisc(game)
+            await downloads.scan(.init(discs: [disc: game.metadata[.title] ?? ""], retry: downloads.retry))
+        }
+        .task(id: CatalogDisc(game), priority: .utility) {
+            guard items.contains(where: { $0.action == .ps2Saves }) else { return }
+            await downloads.checkSaves(for: PS2SaveCatalog.serial(CatalogDisc(game).serial))
+        }
         .accessibilityAction(.escape) {
             feedbackInput?.playFeedback(.back)
-            onDismiss()
+            dismissMenu()
         }
+        .controllerAccessibilityNavigation(
+            controllerInput: controllerInput, isActive: showsInlineAddOns && !addOnDetailOpen,
+            scopeKey: "library.context.inline-addons", priority: 630,
+            onBack: { dismissMenu(); return true },
+            onContextMenu: { _ in dismissMenu(); return true },
+            preferredInitialFocusLabel: "context.gameInfo"
+        )
         .onAppear {
             // Presentation itself is tactile even when a long press came from
             // a separate UIKit gesture recognizer. Audio stays at the state
             // transition so the menu cannot play twice.
             feedbackInput?.playTouchHaptics(.contextMenu)
         }
+    }
+
+    private func swipeToDismiss(in size: CGSize) -> some Gesture {
+        DragGesture(minimumDistance: 12, coordinateSpace: .global)
+            .onChanged { drag in
+                guard !addOnBusy, !addOnDetailOpen, !exiting else { return }
+                let delta = drag.translation
+                if !pullingVertically {
+                    guard abs(delta.height) > abs(delta.width) * 1.25 else { return }
+                    // A list drag may dismiss only if it starts at the outward edge.
+                    if scrollRegion.contains(drag.startLocation) {
+                        let edge: Edge.Set = delta.height > 0 ? .top : .bottom
+                        guard scrollEdges.contains(edge), abs(delta.height) < 32 else { return }
+                    }
+                    pullingVertically = true
+                }
+                dragOffset = CGSize(width: 0, height: delta.height)
+            }
+            .onEnded { drag in
+                let vertical = pullingVertically && abs(drag.translation.height) > abs(drag.translation.width)
+                pullingVertically = false
+                let amount = dragOffset.height
+                let projected = drag.predictedEndTranslation.height
+                guard vertical, !addOnBusy, !addOnDetailOpen, !exiting,
+                      abs(amount) > 76 || (abs(amount) > 22 && abs(projected) > 145) else {
+                    withAnimation(.snappy(duration: 0.25)) { dragOffset = .zero }
+                    return
+                }
+                feedbackInput?.playTouchHaptics(.back)
+                withAnimation(.easeOut(duration: 0.18)) {
+                    exiting = true
+                    if !reduceMotion {
+                        dragOffset = CGSize(width: 0, height: amount < 0 ? -size.height : size.height)
+                    }
+                } completion: { dismissMenu() }
+            }
+    }
+
+    private func dismissMenu() {
+        if !addOnBusy && !addOnDetailOpen { onDismiss() }
     }
 
     private func header(isCompact: Bool) -> some View {
@@ -187,10 +257,8 @@ struct ControllerGameContextMenu: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            Button {
-                feedbackInput?.playFeedback(.activate)
-                onPlayOrStop()
-            } label: {
+            let playLabel = settingsLocalized(isGameRunning ? "Stop" : "Play")
+            Button(action: activatePlayOrStop) {
                 VStack(spacing: isCompact ? 2 : 5) {
                     Image(
                         systemName: isGameRunning
@@ -225,10 +293,19 @@ struct ControllerGameContextMenu: View {
                 orbScale: isCompact ? 0.74 : 0.86,
                 priority: 100
             )
-            .accessibilityLabel(
-                settingsLocalized(isGameRunning ? "Stop" : "Play")
+            .accessibilityLabel(playLabel)
+            .controllerAccessibilityActionTarget(
+                id: "context.play-or-stop", label: playLabel,
+                action: activatePlayOrStop
             )
+            .disabled(addOnBusy)
         }
+    }
+
+    private func activatePlayOrStop() {
+        guard !addOnBusy else { return }
+        feedbackInput?.playFeedback(.activate)
+        onPlayOrStop()
     }
 
     private func settingsLocalized(_ text: String) -> String {
@@ -243,7 +320,7 @@ struct ControllerGameContextMenu: View {
     private func menuItems(maxHeight: CGFloat, isCompact: Bool) -> some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(spacing: isCompact ? 3 : 7) {
+                VStack(spacing: isCompact ? 3 : 7) {
                     ControllerRightStickScrollTarget(
                         controllerInput: controllerInput,
                         axes: .vertical,
@@ -257,9 +334,26 @@ struct ControllerGameContextMenu: View {
                         menuRow(item, isCompact: isCompact)
                             .id(item.action)
                     }
+                    if showsInlineAddOns {
+                        Divider().padding(.vertical, 5)
+                        Text(settingsLocalized("Game Add-ons"))
+                            .font(.headline)
+                            .foregroundStyle(contentTextColour)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .accessibilityAddTraits(.isHeader)
+                        GameAddOnSections(game: game, downloadsInline: true, onDetailChanged: { showing in
+                            addOnDetailOpen = showing
+                            onAddOnDetailChanged(showing)
+                        }, onBusyChanged: { addOnBusy = $0 })
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, isCompact ? 6 : 10)
+                        .padding(.bottom, 10)
+                    }
                 }
             }
             .frame(maxHeight: maxHeight)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { scrollRegion = $0 }
+            .modifier(MenuScrollEdges(edges: $scrollEdges))
             .scrollIndicators(.visible)
             .onChange(of: selectedAction) { _, action in
                 guard let action else { return }
@@ -267,6 +361,15 @@ struct ControllerGameContextMenu: View {
                     proxy.scrollTo(action, anchor: .center)
                 }
             }
+        }
+    }
+
+    private func downloadCount(_ action: GameLibraryControllerMenuAction) -> String? {
+        switch action {
+        case .cheatsAndPatches: GameDownloadCounts(game: game, addOns: downloads).codes
+        case .ps2Saves: GameDownloadCounts(game: game, addOns: downloads).saves
+        case .downloadHDTextures: GameDownloadCounts(game: game, addOns: downloads).textures
+        default: nil
         }
     }
 
@@ -279,12 +382,12 @@ struct ControllerGameContextMenu: View {
             && controllerInput?.isControllerNavigationEnabled == true
             && item.action == selectedAction
 
-        return Button {
-            feedbackInput?.playFeedback(
-                item.showsDisclosure ? .destination : .activate
-            )
+        let activate = {
+            guard !addOnBusy else { return }
+            feedbackInput?.playFeedback(item.showsDisclosure ? .destination : .activate)
             onSelect(item.action)
-        } label: {
+        }
+        return Button(action: activate) {
             HStack(spacing: isCompact ? 9 : 12) {
                 Image(systemName: item.systemImage)
                     .frame(width: isCompact ? 18 : 22)
@@ -294,6 +397,14 @@ struct ControllerGameContextMenu: View {
                 Text(item.title)
                     .font((isCompact ? Font.callout : .body).weight(isSelected ? .semibold : .regular))
                     .frame(maxWidth: .infinity, alignment: .leading)
+                if let count = downloadCount(item.action) {
+                    Text(verbatim: count)
+                        .font(.footnote.bold().monospacedDigit())
+                        .contentTransition(.numericText())
+                        .padding(.horizontal, 9).padding(.vertical, 4)
+                        .background(accentColour.opacity(0.22), in: .capsule)
+                        .fixedSize()
+                }
                 if item.showsDisclosure {
                         Image(systemName: "chevron.right")
                             .font(.caption.weight(.semibold))
@@ -332,6 +443,9 @@ struct ControllerGameContextMenu: View {
         }
         .buttonStyle(.plain)
         .focusEffectDisabled()
+        .disabled(addOnBusy)
+        .controllerAccessibilityActionTarget(id: "context.\(item.action.rawValue)",
+            label: item.title, action: activate)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         // Read the final button bounds after its focus transform. Anchoring
         // inside the label omitted Button/List adjustments and displaced the
@@ -344,6 +458,25 @@ struct ControllerGameContextMenu: View {
             orbScale: isCompact ? 0.74 : 0.86,
             priority: 100
         )
+    }
+}
+
+private struct MenuScrollEdges: ViewModifier {
+    @Binding var edges: Edge.Set
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *) {
+            content.onScrollGeometryChange(for: Edge.Set.self) { scroll in
+                var result: Edge.Set = []
+                if scroll.contentOffset.y <= -scroll.contentInsets.top + 1 { result.insert(.top) }
+                if scroll.contentOffset.y + scroll.containerSize.height >= scroll.contentSize.height + scroll.contentInsets.bottom - 1 {
+                    result.insert(.bottom)
+                }
+                return result
+            } action: { _, next in edges = next }
+        } else {
+            content
+        }
     }
 }
 

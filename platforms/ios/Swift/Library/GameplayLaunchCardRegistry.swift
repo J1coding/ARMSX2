@@ -42,6 +42,7 @@ final class GameplayLaunchCardRegistry {
         for (gameID, weakCards) in cards {
             for cardView in weakCards.compactMap(\.view) {
                 guard cardView.window != nil,
+                      cardView.isDescendant(of: coordinateView),
                       !cardView.isHidden,
                       cardView.alpha >= 0.01 else { continue }
                 let localPoint = cardView.convert(location, from: coordinateView)

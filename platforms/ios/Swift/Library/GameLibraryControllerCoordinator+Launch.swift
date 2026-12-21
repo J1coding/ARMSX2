@@ -16,10 +16,10 @@ extension GameLibraryControllerCoordinator {
         _ game: ISOEntry,
         allowsAutomaticSkinPrompt: Bool = true
     ) {
-        // A touch long-press shares the card's gesture arena. Once the unified
-        // context surface owns this game, ignore the Button release from that same
-        // press instead of launching underneath the menu.
-        guard controllerContextMenuState.gameID != game.id else { return }
+        // A recognized hold cancels the underlying touch. Also reject any
+        // activation delivered while the context menu owns the interface.
+        guard controllerContextMenuState.gameID == nil, !editor.presenting,
+              !editor.isDragging else { return }
         MenuAudioPackManager.shared.suppressPendingGenericActivation()
         if library.isRunning(game) {
             session.returnToGame()
@@ -33,6 +33,7 @@ extension GameLibraryControllerCoordinator {
             return
         }
 
+        if arrangingGames { setArranging(false) }
         let transition = makeGameplayLaunchTransition(for: game)
         let automaticSkinOptions = allowsAutomaticSkinPrompt
             ? AutomaticCustomSkinManager.shared.availableProposals(
@@ -104,7 +105,7 @@ extension GameLibraryControllerCoordinator {
                 if let installed {
                     applyAutomaticCustomSkin(installed, from: pending)
                 } else {
-                    gameActionTitle = settings.localized("Per-Game Custom Skin")
+                    gameActionTitle = settings.localized("Virtual Pad Skin")
                     gameActionMessage = settings.localized(
                         "The selected controller skin is unavailable."
                     )
@@ -161,7 +162,7 @@ extension GameLibraryControllerCoordinator {
         let proposals = AutomaticCustomSkinManager.shared
             .installedProposals(forSerial: serial)
         guard !proposals.isEmpty else {
-            gameActionTitle = settings.localized("Per-Game Custom Skin")
+            gameActionTitle = settings.localized("Virtual Pad Skin")
             gameActionMessage = settings.localized(
                 "This game does not have a usable serial for a per-game skin assignment."
             )
@@ -228,7 +229,8 @@ extension GameLibraryControllerCoordinator {
         respectingLaunchAnimationSetting: Bool = true
     ) -> GameplayLaunchTransition? {
         guard !respectingLaunchAnimationSetting
-            || settings.appearance.gameCardZoomAnimationEnabled else {
+            || settings.appearance.gameCardZoomAnimationEnabled
+            || settings.appearance.gameOnlineInfo else {
             return nil
         }
 
@@ -338,7 +340,8 @@ extension GameLibraryControllerCoordinator {
             showsGameInfo: !hideGameInfo,
             showsFavoriteIndicator: !hideFavoriteButton,
             usesSingleLineGameName: singleLineGameNames,
-            usesClearGlass: true
+            usesClearGlass: true,
+            onlineGame: settings.appearance.gameOnlineInfo ? game : nil
         )
     }
 
@@ -457,9 +460,9 @@ extension GameLibraryControllerCoordinator {
         if controllerNowRunningFocusState.selectedAction != nil {
             controllerNowRunningFocusState.selectedAction = nil
             controllerNavigationActive = true
-            controllerSelectedGameID = library.games.first(where: {
-                $0.bootName == runningGameName
-            })?.id ?? library.games.first?.id
+            controllerSelectedGameID = library.arrangement.items.first(where: {
+                $0.game?.bootName == runningGameName
+            })?.id ?? library.arrangement.items.first?.id
         }
 
         nowRunningRemovalResetTask?.cancel()
@@ -533,11 +536,10 @@ extension GameLibraryControllerCoordinator {
         }
         if controllerInput != nil {
             favoriteScrollSequence &+= 1
-            let firstGameID = library.games.first?.id ?? game.id
             favoriteScrollRequest = GameLibraryFavoriteScrollRequest(
                 sequence: favoriteScrollSequence,
-                destination: updatedValue
-                    ? .firstGame(firstGameID)
+                destination: updatedValue && library.arrangement.items.first?.id == game.id
+                    ? .firstGame(game.id)
                     : .game(game.id)
             )
         }
@@ -546,15 +548,6 @@ extension GameLibraryControllerCoordinator {
             UISelectionFeedbackGenerator().selectionChanged()
         }
         return updatedValue
-    }
-
-    func copyLaunchLink(_ game: ISOEntry) {
-        let link = ARMSX2DeepLinkHandler.launchURL(forISO: game.name)
-        UIPasteboard.general.string = link
-        presentMenuPanel { [self] in
-            gameActionTitle = "Launch Link Copied"
-            gameActionMessage = link
-        }
     }
 
     func clearGameCache(_ game: ISOEntry) {

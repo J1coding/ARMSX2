@@ -6,6 +6,7 @@ import SwiftUI
 // MARK: - DynamicParticleOverlay
 
 struct DynamicParticleOverlay: View {
+    @Environment(\.wallpaperFrame) private var still
     let theme: DynamicBackgroundTheme
     @Environment(\.menuBackgroundSessionStart) private var menuBackgroundSessionStart
     @Environment(\.uiFrameRateConfiguration) private var frameRates
@@ -15,14 +16,18 @@ struct DynamicParticleOverlay: View {
         ZStack {
             if settings.isEnabled {
                 if settings.style == .xmbMart {
-                    PlayStation3XMBMartMetalSurface(
-                        settings: settings.playStation3XMB,
-                        theme: theme,
-                        sessionStartTime: menuBackgroundSessionStart.timeIntervalSinceReferenceDate,
-                        renderMode: .particlesOnly,
-                        particleControls: martParticleControls
-                    )
-                    .ignoresSafeArea()
+                    if let image = still?.particles {
+                        Image(decorative: image, scale: 1).resizable()
+                    } else {
+                        PlayStation3XMBMartMetalSurface(
+                            settings: settings.playStation3XMB,
+                            theme: theme,
+                            sessionStartTime: menuBackgroundSessionStart.timeIntervalSinceReferenceDate,
+                            renderMode: .particlesOnly,
+                            particleControls: martParticleControls
+                        )
+                        .ignoresSafeArea()
+                    }
                 } else if settings.style != .armsx2BouncingLogo {
                     AdaptiveAnimationTimeline(domain: .dynamicParticles) { timeline in
                         let time = timeline.date.timeIntervalSinceReferenceDate
@@ -60,7 +65,7 @@ struct DynamicParticleOverlay: View {
         settings.speed * settings.speedDirection
     }
 
-    private var martParticleControls: PlayStation3XMBMartParticleControls {
+    var martParticleControls: PlayStation3XMBMartParticleControls {
         PlayStation3XMBMartParticleControls(
             amount: settings.amount * settings.verticalDensity,
             speed: settings.speed,

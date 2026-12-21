@@ -18,6 +18,7 @@ struct TextureBrowserView: View {
 
     let model: TextureCatalogModel
     let controllerInput: MenuControllerInputRouter?
+    var onlyContextGame: Bool = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @State private var settings = SettingsStore.shared
@@ -31,10 +32,11 @@ struct TextureBrowserView: View {
     @State private var openPack: TextureCatalogPack?
     @State private var showsSearchKeyboard = false
 
-    init(model: TextureCatalogModel, controllerInput: MenuControllerInputRouter?) {
+    init(model: TextureCatalogModel, controllerInput: MenuControllerInputRouter?, onlyContextGame: Bool = false) {
         self.model = model
         self.controllerInput = controllerInput
-        _filter = State(initialValue: model.context == nil ? .all : .mine)
+        self.onlyContextGame = onlyContextGame
+        _filter = State(initialValue: onlyContextGame || model.context == nil ? .all : .mine)
     }
 
     private var usesController: Bool { controllerInput?.isControllerNavigationEnabled == true }
@@ -46,8 +48,12 @@ struct TextureBrowserView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     header(shown.group)
+                    if onlyContextGame && model.packs == nil && !model.failed {
+                        ProgressView().frame(maxWidth: .infinity)
+                    }
                     if shown.items.isEmpty {
-                        Text(settings.localized("No packs match."))
+                        Text(settings.localized(model.failed ? "The texture catalog is unavailable." : "No packs match."))
+                            .opacity(model.packs == nil && !model.failed && onlyContextGame ? 0 : 1)
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity)
                             .padding(.top, 40)
@@ -92,6 +98,12 @@ struct TextureBrowserView: View {
             declaredTargetOrder: headerTargets(inCreator: shown.group != nil, toolbar: true) + shown.items.map(\.id)
         )
         // Closing mid-install would hide the only place that shows the install and can cancel it.
+        .task {
+            guard onlyContextGame else { return }
+            await model.refreshInstalled()
+            await model.load()
+        }
+        .refreshable { if onlyContextGame { await model.load() } }
         .interactiveDismissDisabled(model.active != nil)
         .modifier(PageSizedOnPad())
         .sheet(item: $openPack) { pack in
@@ -380,7 +392,8 @@ struct TextureBrowserView: View {
     /// What the grid shows, and the creator it is narrowed to, if any.
     private var items: (items: [Item], group: TextureCreatorGroup?) {
         let filtered = (model.packs ?? []).filter { pack in
-            guard TextureCatalog.matches(pack, query: query),
+            guard !onlyContextGame || model.context.map({ pack.serials.contains($0) }) == true,
+                  TextureCatalog.matches(pack, query: query),
                   filter == .installed || !model.hidden.contains(pack.id) else { return false }
             switch filter {
             case .all: return true

@@ -505,6 +505,8 @@ static __fi uint32x4_t FmacLanes(const VuExecCtx* ctx, const VuTapeOp* op, const
 	}
 	if constexpr (Ft >= FtSource::Lane0)
 		product = MulLanes<static_cast<int>(Ft) - static_cast<int>(FtSource::Lane0)>(a, parts, undecided, vec.shortScale);
+	else if constexpr (Ft == FtSource::Q)
+		product = MulLanes<0>(a, PrepareFt(b), undecided, PrepareShortScale(b));
 	else
 		product = MulLanes(a, b, undecided);
 	return Kind == FmacKind::Mul ? product : AccumulateLanes(vec.acc, product, isSub, undecided);
@@ -1512,9 +1514,9 @@ static VuTapeFn PickFmac(FtSource ft, bool acc, bool full)
 	{
 		switch (ft)
 		{
+			case FtSource::Q: return PickFmac<Kind, FtSource::Q, Flags>(acc, full);
 			case FtSource::Cross: return PickFmac<Kind, FtSource::Cross, Flags>(acc, full);
 			case FtSource::Broadcast: return PickFmac<Kind, FtSource::Broadcast, Flags>(acc, full);
-			case FtSource::Q: return PickFmac<Kind, FtSource::Q, Flags>(acc, full);
 			case FtSource::Lane0: return PickFmac<Kind, FtSource::Lane0, Flags>(acc, full);
 			case FtSource::Lane1: return PickFmac<Kind, FtSource::Lane1, Flags>(acc, full);
 			case FtSource::Lane2: return PickFmac<Kind, FtSource::Lane2, Flags>(acc, full);
@@ -1555,6 +1557,293 @@ static VuTapeFn PickIAlu(bool backup)
 }
 
 #if VU_TAPE_DIRECT_THREADED
+// OPMULA.xyz followed by OPMSUB.xyz forms the two products of a normal.
+// No register is written until we know the first product can be committed.
+template <int First, int Last>
+static VU_RET_TYPE Op_CrossPair(VU_ARGS)
+{
+	using namespace VuNeonInterp::detail;
+	const auto lanes = ActiveLanes(op);
+	uint32x4_t u, v;
+	const auto a = MulLanes(RotateFs(vld1q_u32(vu->VF[op->fs].UL)),
+		RotateFt(vld1q_u32(vu->VF[op->ft].UL)), u);
+	const auto b = MulLanes(RotateFs(vld1q_u32(vu->VF[op[1].fs].UL)),
+		RotateFt(vld1q_u32(vu->VF[op[1].ft].UL)), v);
+	const auto result = AccumulateLanes(a, b, true, v);
+	if (vmaxvq_u32(vandq_u32(lanes, vorrq_u32(u, v)))) [[unlikely]]
+	{
+		if (vmaxvq_u32(vandq_u32(lanes, u)))
+			VU_TAIL((Op_FmacSlow<FmacKind::Mul, FtSource::Cross, true, SlowFlags(First)>));
+		CommitFast<true, First, false>(ctx, op, vu, vec, lanes, a, a, false);
+		++op;
+		VU_TAIL((Op_FmacSlow<FmacKind::Msub, FtSource::Cross, false, SlowFlags(Last)>));
+	}
+	CommitFast<true, First, false>(ctx, op, vu, vec, lanes, a, a, false);
+	++op;
+	CommitFast<false, Last, false>(ctx, op, vu, vec, lanes, result, b, true);
+	VU_NEXT();
+}
+
+template <int Flags>
+static bool FuseCrossPair(VuTapeOp* op)
+{
+	if (op->fn != Op_Fmac<FmacKind::Mul, FtSource::Cross, true, Flags, false>)
+		return false;
+	constexpr int full = Flags == kFlagsStickySet ? kFlagsFullSet : kFlagsFull;
+	if (op[1].fn == Op_Fmac<FmacKind::Msub, FtSource::Cross, false, Flags, false>)
+		op->fn = Op_CrossPair<Flags, Flags>;
+	else if (op[1].fn == Op_Fmac<FmacKind::Msub, FtSource::Cross, false, full, false>)
+		op->fn = Op_CrossPair<Flags, full>;
+	else
+		return false;
+	return true;
+}
+
+// MULAx, MADDAy, MADDAz, MADDw. A final VF00.w adds translation directly. Fuse
+// dispatch, not arithmetic: each product and sum still rounds as on the VU.
+// Commit only a fully decided prefix before transferring to the precise path.
+template <int Flags, int LastFlags, bool Full, FtSource LastFt>
+static VU_RET_TYPE Op_Matrix(VU_ARGS)
+{
+	using namespace VuNeonInterp::detail;
+	uint32x4_t ux, uy, uz, uw;
+	const auto x = MulLanes<0>(vld1q_u32(vu->VF[op[0].fs].UL), parts, ux, vec.shortScale);
+	const auto y = MulLanes<1>(vld1q_u32(vu->VF[op[1].fs].UL), parts, uy, vec.shortScale);
+	const auto z = MulLanes<2>(vld1q_u32(vu->VF[op[2].fs].UL), parts, uz, vec.shortScale);
+	auto w = vld1q_u32(vu->VF[op[3].fs].UL);
+	if constexpr (LastFt == FtSource::Lane3)
+		w = MulLanes<3>(w, parts, uw, vec.shortScale);
+	const auto xy = AccumulateLanes(x, y, false, uy);
+	const auto xyz = AccumulateLanes(xy, z, false, uz);
+	// Adding VF00.w's unscaled source needs the full add underflow test.
+	const auto result = LastFt == FtSource::One ? AddSubLanes(xyz, w, false, uw) : AccumulateLanes(xyz, w, false, uw);
+	const auto lanes = Full ? vdupq_n_u32(~0u) : ActiveLanes(op);
+	if (vmaxvq_u32(vandq_u32(lanes, vorrq_u32(vorrq_u32(ux, uy), vorrq_u32(uz, uw)))) != 0u) [[unlikely]]
+	{
+		// Each sum depends on the previous accumulator. Resume at the first
+		// undecided operation; its original successors recompute the suffix.
+		if (vmaxvq_u32(vandq_u32(lanes, ux)))
+			VU_TAIL((Op_FmacSlow<FmacKind::Mul, FtSource::Lane0, true, SlowFlags(Flags)>));
+		CommitFast<true, Flags, Full>(ctx, op, vu, vec, lanes, x, x, false);
+		++op;
+		if (vmaxvq_u32(vandq_u32(lanes, uy)))
+			VU_TAIL((Op_FmacSlow<FmacKind::Madd, FtSource::Lane1, true, SlowFlags(Flags)>));
+		CommitFast<true, Flags, Full>(ctx, op, vu, vec, lanes, xy, y, true);
+		++op;
+		if (vmaxvq_u32(vandq_u32(lanes, uz)))
+			VU_TAIL((Op_FmacSlow<FmacKind::Madd, FtSource::Lane2, true, SlowFlags(Flags)>));
+		CommitFast<true, Flags, Full>(ctx, op, vu, vec, lanes, xyz, z, true);
+		++op;
+		VU_TAIL((Op_FmacSlow<FmacKind::Madd, LastFt, false, SlowFlags(LastFlags)>));
+	}
+
+	CommitFast<true, Flags, Full>(ctx, op, vu, vec, lanes, x, x, false);
+	CommitFast<true, Flags, Full>(ctx, op + 1, vu, vec, lanes, xy, y, true);
+	CommitFast<true, Flags, Full>(ctx, op + 2, vu, vec, lanes, xyz, z, true);
+	CommitFast<false, LastFlags, Full>(ctx, op + 3, vu, vec, lanes, result, w, true);
+	op += 3;
+	VU_NEXT();
+}
+
+// Three-column direction/normal transforms leave the second sum in ACC.
+// Masked lanes retain both the previous ACC and destination values.
+template <int Flags, int LastFlags, bool Full>
+static VU_RET_TYPE Op_Matrix3(VU_ARGS)
+{
+	using namespace VuNeonInterp::detail;
+	uint32x4_t ux, uy, uz;
+	const auto x = MulLanes<0>(vld1q_u32(vu->VF[op[0].fs].UL), parts, ux, vec.shortScale);
+	const auto y = MulLanes<1>(vld1q_u32(vu->VF[op[1].fs].UL), parts, uy, vec.shortScale);
+	const auto z = MulLanes<2>(vld1q_u32(vu->VF[op[2].fs].UL), parts, uz, vec.shortScale);
+	const auto xy = AccumulateLanes(x, y, false, uy);
+	const auto result = AccumulateLanes(xy, z, false, uz);
+	const auto lanes = Full ? vdupq_n_u32(~0u) : ActiveLanes(op);
+	if (vmaxvq_u32(vandq_u32(lanes, vorrq_u32(ux, vorrq_u32(uy, uz)))) != 0u) [[unlikely]]
+	{
+		if (vmaxvq_u32(vandq_u32(lanes, ux)))
+			VU_TAIL((Op_FmacSlow<FmacKind::Mul, FtSource::Lane0, true, SlowFlags(Flags)>));
+		CommitFast<true, Flags, Full>(ctx, op, vu, vec, lanes, x, x, false);
+		++op;
+		if (vmaxvq_u32(vandq_u32(lanes, uy)))
+			VU_TAIL((Op_FmacSlow<FmacKind::Madd, FtSource::Lane1, true, SlowFlags(Flags)>));
+		CommitFast<true, Flags, Full>(ctx, op, vu, vec, lanes, xy, y, true);
+		++op;
+		VU_TAIL((Op_FmacSlow<FmacKind::Madd, FtSource::Lane2, false, SlowFlags(LastFlags)>));
+	}
+
+	CommitFast<true, Flags, Full>(ctx, op, vu, vec, lanes, x, x, false);
+	CommitFast<true, Flags, Full>(ctx, op + 1, vu, vec, lanes, xy, y, true);
+	CommitFast<false, LastFlags, Full>(ctx, op + 2, vu, vec, lanes, result, z, true);
+	op += 2;
+	VU_NEXT();
+}
+
+// A VU1 local-memory load may move ahead of an accumulator operation only
+// if it leaves the prepared vector and all earlier matrix sources untouched.
+// Keep the order of lower operations, including VI postincrements and backup.
+static bool MatrixSideOp(const VuTapeOp& op, u32 readVF)
+{
+	if (op.fn == Op_LQ<true, true> || op.fn == Op_LQ<true, false> || op.fn == Op_LQI<true>)
+		return (readVF & (1u << op.ft)) == 0;
+	return op.fn == Op_IAlu<LOp::IADDIU, false> || op.fn == Op_IAlu<LOp::IADDIU, true> ||
+		op.fn == Op_IAlu<LOp::IADD, false> || op.fn == Op_IAlu<LOp::IADD, true> ||
+		op.fn == Op_IAlu<LOp::ISUB, false> || op.fn == Op_IAlu<LOp::ISUB, true>;
+}
+
+// Inspect at most one independent lower op between consecutive FMACs.
+// Do not modify the tape until the entire pattern has been proved safe.
+template <int Flags, bool Full = true>
+static size_t FuseMatrix(VuTapeOp* op, size_t remaining)
+{
+	if (remaining < 3 || op->fn != Op_Fmac<FmacKind::Mul, FtSource::Lane0, true, Flags, Full> ||
+		op->ftOffset != op->ft * sizeof(VECTOR) || (!Full && op->mask != 0xEu && op->mask != 0xCu))
+		return 0;
+
+	constexpr int full = Flags == kFlagsStickySet ? kFlagsFullSet : kFlagsFull;
+	u32 readVF = (1u << op->ft) | (1u << op->fs);
+	size_t at[4] = {};
+	VuTapeFn fused = nullptr;
+	size_t n = 1;
+	for (; n <= 3; ++n)
+	{
+		size_t i = at[n - 1] + 1;
+		if (i < remaining && MatrixSideOp(op[i], readVF))
+			++i;
+		if (i >= remaining || op[i].mask != op->mask)
+			return 0;
+		const bool translation = n == 3 && op[i].ft == 0 && op[i].ftOffset == 3 * sizeof(u32);
+		if (!translation && (op[i].ft != op->ft || op[i].ftOffset != op->ftOffset + n * sizeof(u32)))
+			return 0;
+		at[n] = i;
+		const auto fn = op[i].fn;
+		if ((n == 1 && fn == Op_Fmac<FmacKind::Madd, FtSource::Lane1, true, Flags, Full>) ||
+			(n == 2 && fn == Op_Fmac<FmacKind::Madd, FtSource::Lane2, true, Flags, Full>))
+		{
+			readVF |= 1u << op[i].fs;
+			continue;
+		}
+		if (n == 2 && op[i].fd)
+		{
+			if (fn == Op_Fmac<FmacKind::Madd, FtSource::Lane2, false, Flags, Full>)
+				fused = Op_Matrix3<Flags, Flags, Full>;
+			else if (fn == Op_Fmac<FmacKind::Madd, FtSource::Lane2, false, full, Full>)
+				fused = Op_Matrix3<Flags, full, Full>;
+		}
+		else if (n == 3 && op[i].fd)
+		{
+			const auto match = [fn]<FtSource Ft>() -> VuTapeFn {
+				if (fn == Op_Fmac<FmacKind::Madd, Ft, false, Flags, Full>)
+					return Op_Matrix<Flags, Flags, Full, Ft>;
+				if (fn == Op_Fmac<FmacKind::Madd, Ft, false, full, Full>)
+					return Op_Matrix<Flags, full, Full, Ft>;
+				return nullptr;
+			};
+			fused = translation ? match.template operator()<FtSource::One>() : match.template operator()<FtSource::Lane3>();
+		}
+		break;
+	}
+	if (!fused)
+		return 0;
+
+	for (size_t j = 1; j <= n; ++j)
+	{
+		if (at[j] != at[j - 1] + 1)
+			std::rotate(op + (at[j] - j - 1), op + at[j] - 1, op + at[j]);
+	}
+	op[at[n] - n].fn = fused;
+	return at[n] + 1;
+}
+
+// Keep the loaded vector in a NEON register for the next broadcast
+// preparation. The architectural VF write remains visible even on fallback.
+template <bool Increment>
+static VU_RET_TYPE Op_LoadPrepare(VU_ARGS)
+{
+	u32 addr;
+	if constexpr (Increment)
+	{
+		const u16 cur = vu->VI[op->fs].US[0];
+		if (op->flags & kFlagBackupVI)
+			ctx->viBackup = cur;
+		addr = static_cast<u32>(cur) * 16u;
+		if (op->fs)
+			vu->VI[op->fs].US[0] = static_cast<u16>(cur + 1u);
+	}
+	else
+		addr = QuadAddr(vu, op);
+
+	const auto value = vld1q_u32(GetVuMemPtr<true>(mem, addr));
+	vst1q_u32(vu->VF[op->ft].UL, value);
+	Prepare(vec, parts, value);
+	++op;
+	VU_NEXT();
+}
+
+// Consecutive full quadwords can share an address calculation. Keep each
+// address modulo VU1 memory, and let the original stores drain an active kick
+// at their individual cycle positions before changing any packet bytes.
+template <bool Store, bool Increment, u32 Count>
+static VU_RET_TYPE Op_QuadRun(VU_ARGS)
+{
+	if constexpr (Store)
+	{
+		if (vu->xgkickenable) [[unlikely]]
+		{
+			if constexpr (Increment)
+				VU_TAIL((Op_SQI<true>));
+			else
+				VU_TAIL((Op_SQ<true, true>));
+		}
+	}
+
+	const u32 vi = Store ? op->ft : op->fs;
+	const u32 base = Increment ? vu->VI[vi].US[0] * 16u : QuadAddr(vu, op);
+	for (u32 i = 0; i < Count; ++i)
+	{
+		u32* const ptr = GetVuMemPtr<true>(mem, base + i * 16u);
+		if constexpr (Store)
+			vst1q_u32(ptr, vld1q_u32(vu->VF[op[i].fs].UL));
+		else
+			vst1q_u32(vu->VF[op[i].ft].UL, vld1q_u32(ptr));
+		if constexpr (Increment)
+		{
+			if (op[i].flags & kFlagBackupVI)
+				ctx->viBackup = static_cast<u16>((base >> 4) + i);
+		}
+	}
+	if constexpr (Increment)
+		vu->VI[vi].US[0] = static_cast<u16>((base >> 4) + Count);
+	op += Count - 1;
+	VU_NEXT();
+}
+
+template <bool Store, bool Increment>
+static size_t FuseQuadRun(VuTapeOp* op, size_t left)
+{
+	const u32 vi = Store ? op->ft : op->fs;
+	if (Increment && !vi) // VI0 does not advance
+		return 0;
+	size_t n = 0;
+	for (; n < left && n < 4; ++n)
+	{
+		const VuTapeOp& step = op[n];
+		if (step.fn != op->fn || step.mask != 15 || (!Store && !step.ft))
+			break;
+		if constexpr (Increment)
+		{
+			if ((Store ? step.ft : step.fs) != vi)
+				break;
+		}
+		else if (step.vi[0] != op->vi[0] || step.vi[1] != static_cast<u16>(op->vi[1] + n))
+			break;
+	}
+	if (n < 2)
+		return 0;
+	op->fn = n == 4 ? Op_QuadRun<Store, Increment, 4> :
+		n == 3 ? Op_QuadRun<Store, Increment, 3> : Op_QuadRun<Store, Increment, 2>;
+	return n;
+}
+
 // Every first handler below gets a copy per second handler that branches to it
 // directly. The lists are the hottest neighbours on SotC's VU1 tapes.
 #define VU_PAIR_FIRST(X) \
@@ -1592,10 +1881,59 @@ using VuPairs = VuPairTable<Op_LQ<true, true>, Op_LQ<true, false>, Op_SQ<true, t
 
 // Entries are only ever entered from the one before or from the block start,
 // so fusing i with i + 1 leaves i + 1 in place for its own fields.
-static void FusePairs(std::vector<VuTapeOp>& tape)
+static void FusePairs(std::vector<VuTapeOp>& tape, bool vu1)
 {
 	for (size_t i = 0; i + 1 < tape.size(); i++)
 	{
+		if (vu1 && tape[i + 1].fn == Op_PrepareFt && tape[i].ft == tape[i + 1].ft &&
+			tape[i].ft && tape[i].mask == 0xFu &&
+			(tape[i].fn == Op_LQ<true, true> || tape[i].fn == Op_LQI<true>))
+		{
+			tape[i].fn = tape[i].fn == Op_LQI<true> ? Op_LoadPrepare<true> : Op_LoadPrepare<false>;
+			++i;
+			continue;
+		}
+		if (tape[i].mask == 14 && tape[i + 1].mask == 14 &&
+			(FuseCrossPair<kFlagsNone>(&tape[i]) || FuseCrossPair<kFlagsSticky>(&tape[i]) ||
+				FuseCrossPair<kFlagsStickySet>(&tape[i]) || FuseCrossPair<kFlagsFull>(&tape[i]) ||
+				FuseCrossPair<kFlagsFullSet>(&tape[i])))
+		{
+			++i;
+			continue;
+		}
+		if (vu1 && tape[i].fn == tape[i + 1].fn)
+		{
+			const size_t left = tape.size() - i;
+			size_t span = 0;
+			if (tape[i].fn == Op_LQ<true, true>)
+				span = FuseQuadRun<false, false>(&tape[i], left);
+			else if (tape[i].fn == Op_LQI<true>)
+				span = FuseQuadRun<false, true>(&tape[i], left);
+			else if (tape[i].fn == Op_SQ<true, true>)
+				span = FuseQuadRun<true, false>(&tape[i], left);
+			else if (tape[i].fn == Op_SQI<true>)
+				span = FuseQuadRun<true, true>(&tape[i], left);
+			if (span)
+			{
+				i += span - 1;
+				continue;
+			}
+		}
+		if (vu1 && i + 3 < tape.size() && (tape[i].mask == 0xFu || tape[i].mask == 0xEu || tape[i].mask == 0xCu))
+		{
+			const size_t left = tape.size() - i;
+			const bool full = tape[i].mask == 0xFu;
+			size_t span = full ? FuseMatrix<kFlagsNone>(&tape[i], left) : FuseMatrix<kFlagsNone, false>(&tape[i], left);
+			if (!span)
+				span = full ? FuseMatrix<kFlagsSticky>(&tape[i], left) : FuseMatrix<kFlagsSticky, false>(&tape[i], left);
+			if (!span)
+				span = full ? FuseMatrix<kFlagsStickySet>(&tape[i], left) : FuseMatrix<kFlagsStickySet, false>(&tape[i], left);
+			if (span)
+			{
+				i += span - 1;
+				continue;
+			}
+		}
 		for (const auto& row : VuPairs::rows)
 		{
 			if (row.first != tape[i].fn)
@@ -1668,7 +2006,14 @@ static void FoldPrepares(std::vector<VuTapeOp>& tape)
 	for (size_t i = 0; i < tape.size(); i++)
 	{
 		const VuTapeFn fn = tape[i].fn;
-		if ((fn == Op_PrepareFt || fn == Op_PrepareFtQI) && i + 1 < tape.size())
+		// Op_LoadPrepare consumes its following preparation slot. Removing it
+		// would make the fused load skip the first arithmetic instruction.
+#if VU_TAPE_DIRECT_THREADED
+		const bool consumed = out && (tape[out - 1].fn == Op_LoadPrepare<true> || tape[out - 1].fn == Op_LoadPrepare<false>);
+#else
+		constexpr bool consumed = false;
+#endif
+		if (!consumed && (fn == Op_PrepareFt || fn == Op_PrepareFtQI) && i + 1 < tape.size())
 		{
 			const auto& map = (fn == Op_PrepareFt) ? PreparingFmacs<1>() : PreparingFmacs<2>();
 			if (const auto it = map.find(tape[i + 1].fn); it != map.end())
@@ -1703,13 +2048,68 @@ public:
 	static constexpr u32 kI = 32;
 	static constexpr u32 kQ = 33; // plus the Q lane
 
-	// False if source, a VF register, kI or kQ, was prepared before and not written since.
-	bool Needs(u32 source) { return std::exchange(m_source, source) != source; }
+	// Only a Q operand used once can be folded. Any reuse needs the
+	// original preparation so later instructions can read its lanes.
+	bool Needs(u32 source, std::vector<VuTapeOp>& tape)
+	{
+		if (source == m_source)
+		{
+			if (source >= kQ)
+				tape[m_at].extra = 1;
+			return false;
+		}
+		m_source = source;
+		if (source >= kQ)
+			m_at = tape.size();
+		return true;
+	}
 	void Wrote(u32 source) { m_source = (m_source == source) ? kNone : m_source; }
+	bool HasQ() const { return m_at != ~size_t{0}; }
 
 private:
 	u32 m_source = kNone;
+	size_t m_at = ~size_t{0};
 };
+
+static void SetFmacHandler(VuTapeOp& op, FlagFmac* writer, FmacKind kind, FtSource ft, bool addsZero, bool isAcc)
+{
+	const bool full = op.mask == 0xFu && (isAcc || op.fd);
+	op.fn = writer ? PickFmac<kFlagsFull>(kind, ft, addsZero, isAcc, full) : PickFmac<kFlagsNone>(kind, ft, addsZero, isAcc, full);
+	if (writer)
+	{
+		writer->sticky = PickFmac<kFlagsSticky>(kind, ft, addsZero, isAcc, full);
+		writer->none = (isAcc || op.fd) ? PickFmac<kFlagsNone>(kind, ft, addsZero, isAcc, full) : nullptr;
+		writer->stickySet = PickFmac<kFlagsStickySet>(kind, ft, addsZero, isAcc, full);
+		writer->fullSet = PickFmac<kFlagsFullSet>(kind, ft, addsZero, isAcc, full);
+	}
+}
+
+#if VU_TAPE_DIRECT_THREADED
+// Before flag liveness analysis, fold a one-use Q preparation into its FMAC.
+// Update the recorded flag writers during the same in-place compaction.
+static void FoldSingleFt(std::vector<VuTapeOp>& tape, std::vector<FlagFmac>& fmacs)
+{
+	size_t dst = 0;
+	size_t f = 0;
+	for (size_t i = 0; i < tape.size(); ++i)
+	{
+		const VuTapeOp& prep = tape[i];
+		if (prep.fn == Op_PrepareFtQI && prep.ftOffset >= kFtQ && !prep.extra)
+		{
+			VuTapeOp& op = tape[++i];
+			const auto kind = static_cast<FmacKind>(prep.fs);
+			FlagFmac* writer = (f < fmacs.size() && fmacs[f].at == i) ? &fmacs[f] : nullptr;
+			SetFmacHandler(op, writer, kind, FtSource::Q, false, prep.fd != 0);
+		}
+		if (f < fmacs.size() && fmacs[f].at == i)
+			fmacs[f++].at = dst;
+		if (dst != i)
+			tape[dst] = tape[i];
+		++dst;
+	}
+	tape.resize(dst);
+}
+#endif
 
 // An FMAC, after the op that prepares its ft if it needs one.
 static void EmitFmac(std::vector<VuTapeOp>& tape, std::vector<FlagFmac>& fmacs, PreparedFt& prepared, const vuaot::MvuOp& o,
@@ -1760,22 +2160,21 @@ static void EmitFmac(std::vector<VuTapeOp>& tape, std::vector<FlagFmac>& fmacs, 
 	else if (!isReg && kind != FmacKind::Add && kind != FmacKind::Sub && !s_emitHostMath)
 	{
 		ft = static_cast<FtSource>(static_cast<u32>(FtSource::Lane0) + lane);
-		if (prepared.Needs(source))
+		if (prepared.Needs(source, tape))
 		{
 			VuTapeOp prepare = op;
 			prepare.fn = (u.form == FtForm::Bc) ? Op_PrepareFt : Op_PrepareFtQI;
+			// Only ft and ftOffset are inputs to the preparation handler.
+			prepare.extra = 0;
+			prepare.fs = static_cast<u8>(kind);
+			prepare.fd = isAcc;
 			tape.push_back(prepare);
 		}
 	}
 
-	const bool full = u.mask == 0xFu && (isAcc || u.fd);
-	op.fn = needFlags ? PickFmac<kFlagsFull>(kind, ft, addsZero, isAcc, full) : PickFmac<kFlagsNone>(kind, ft, addsZero, isAcc, full);
 	if (needFlags)
-	{
-		fmacs.push_back({tape.size(), PickFmac<kFlagsSticky>(kind, ft, addsZero, isAcc, full),
-			(isAcc || u.fd) ? PickFmac<kFlagsNone>(kind, ft, addsZero, isAcc, full) : nullptr,
-			PickFmac<kFlagsStickySet>(kind, ft, addsZero, isAcc, full), PickFmac<kFlagsFullSet>(kind, ft, addsZero, isAcc, full), false});
-	}
+		fmacs.push_back({tape.size(), nullptr, nullptr, nullptr, nullptr, false});
+	SetFmacHandler(op, needFlags ? &fmacs.back() : nullptr, kind, ft, addsZero, isAcc);
 	tape.push_back(op);
 	if (!isAcc)
 		prepared.Wrote(u.fd);
@@ -2469,7 +2868,7 @@ public:
 
 	u32 ResetGen() const { return m_resetGen; }
 
-	void Clear(u32 addr, u32 size)
+	void Clear(u32 addr, u32 size, const u8* upload)
 	{
 		if (size == 0)
 			return;
@@ -2478,7 +2877,7 @@ public:
 			return;
 
 		addr &= (m_memSize - 1u);
-		if (size >= m_memSize)
+		if (size > m_memSize || (!upload && size == m_memSize))
 		{
 			Reset();
 			return;
@@ -2486,16 +2885,17 @@ public:
 
 		// Fold cleared range into 256-bit (64-byte line) mask matching readMask.
 		u64 clearMask[4] = {};
-		const u32 numLines = m_memSize / 64u;
-		u32 pos = addr & ~63u;
-		u32 rem = size + (addr - pos);
-		while (rem > 0)
+		// Only uploads supply the future bytes. Explicit clears still invalidate
+		// the entire range. One mask handles disjoint changes in a single scan.
+		const bool compare = upload && size > 64u - (addr & 63u);
+		for (u32 offset = 0; offset < size;)
 		{
-			const u32 line = (pos / 64u) % numLines;
-			clearMask[line >> 6] |= (UINT64_C(1) << (line & 63u));
-			const u32 step = std::min<u32>(64u, rem);
-			pos = (pos + 64u) & (m_memSize - 1u);
-			rem -= step;
+			const u32 pos = (addr + offset) & (m_memSize - 1u);
+			const u32 line = pos / 64u;
+			const u32 step = std::min(64u - (pos & 63u), size - offset);
+			if (!compare || std::memcmp(vuRegs[m_vuIndex].Micro + pos, upload + offset, step) != 0)
+				clearMask[line >> 6] |= (UINT64_C(1) << (line & 63u));
+			offset += step;
 		}
 
 		// A block the clear touches moves from its bucket to the retired list at the same slot.
@@ -2703,15 +3103,18 @@ private:
 		blk->pLane = static_cast<u8>(br.pLane & 1);
 		blk->remapMask = br.end.needExactMatch & 7u;
 
-		// Fold wordMask (1 byte per 32-bit word) into 64-byte line bitmask (16 words per line).
-		const u32 numWords = m_memSize / 4u;
-		for (u32 w = 0; w < numWords; ++w)
+		// The analyzer marks one byte per word. One vector covers a whole
+		// 64-byte microcode line, including any lookahead outside this block.
+		for (u32 line = 0; line < m_memSize / 64u; ++line)
 		{
-			if (wordMask[w])
-			{
-				const u32 line = w >> 4;
+			const u8* words = wordMask + line * 16;
+#if VU_NEON_INTERP
+			const bool used = vmaxvq_u8(vld1q_u8(words)) != 0;
+#else
+			const bool used = std::any_of(words, words + 16, [](u8 mark) { return mark != 0; });
+#endif
+			if (used)
 				blk->readMask[line >> 6] |= (UINT64_C(1) << (line & 63u));
-			}
 		}
 		u32 numReadLines = 0;
 		for (const u64 bits : blk->readMask)
@@ -2899,6 +3302,10 @@ private:
 				fallback = true;
 				blk->scalarFallback = true;
 			}
+#if VU_TAPE_DIRECT_THREADED
+			if (!fallback && prepared.HasQ())
+				FoldSingleFt(m_scratchTape, m_scratchFmacs);
+#endif
 		}
 
 		if (!fallback)
@@ -3005,10 +3412,12 @@ private:
 				}
 				blk->prepareFtCount = prepCount;
 #endif
-				FoldPrepares(m_scratchTape);
 #if VU_TAPE_DIRECT_THREADED
-				FusePairs(m_scratchTape);
+				// Match matrix and load sequences while their original handlers
+				// are recognizable, then fold the remaining standalone prepares.
+				FusePairs(m_scratchTape, m_vuIndex == 1);
 #endif
+				FoldPrepares(m_scratchTape);
 				blk->ops = m_opArena.get() + m_opCursor;
 				std::memcpy(blk->ops, m_scratchTape.data(), m_scratchTape.size() * sizeof(VuTapeOp));
 				m_opCursor += m_scratchTape.size();
@@ -3255,9 +3664,9 @@ void Reset(u32 vuIndex)
 	GetCache(vuIndex).Reset();
 }
 
-void Clear(u32 vuIndex, u32 addr, u32 size)
+void Clear(u32 vuIndex, u32 addr, u32 size, const u8* upload)
 {
-	GetCache(vuIndex).Clear(addr, size);
+	GetCache(vuIndex).Clear(addr, size, upload);
 }
 
 static bool InitCtxFromVuRegs(VuExecCtx& ctx, vuaot::PipeState& entryState, const VURegs* vu, u32 vuIndex, s64 remaining)

@@ -3022,6 +3022,24 @@ TEST(EeInterpBlockCache, TapeMmiNeonPackedAndEdgeCasesExact)
 			rec(dst);
 		}
 
+		// The second compare may share the key, but must read the first
+		// destination after it is written when the pair is dependent.
+		prog.push_back(PCEQW(reg::v0, reg::t0, reg::t1));
+		prog.push_back(PCEQW(reg::v1, reg::t2, reg::t1));
+		rec(reg::v0);
+		rec(reg::v1);
+		prog.push_back(PCEQW(reg::v0, reg::t1, reg::t1));
+		prog.push_back(PCEQW(reg::v1, reg::v0, reg::t1));
+		rec(reg::v1);
+
+		prog.push_back(PAND(reg::t4, reg::t0, reg::t1));
+		prog.push_back(PAND(reg::t5, reg::t2, reg::t3));
+		prog.push_back(PXOR(reg::t4, reg::t4, reg::t2));
+		prog.push_back(PXOR(reg::t5, reg::t5, reg::t0));
+		prog.push_back(POR(reg::v0, reg::t4, reg::t1));
+		prog.push_back(POR(reg::v1, reg::t5, reg::t3));
+		rec(reg::v0);
+		rec(reg::v1);
 		prog.push_back(PAND(reg::zero, reg::t0, reg::t1));
 		prog.push_back(PABSW(reg::zero, reg::t0));
 		prog.push_back(MFC0(reg::t9, kCp0Count));
@@ -4782,6 +4800,14 @@ TEST(EeInterpBlockCache, ChargeUnderCycleRateCycleExact)
 		const std::string label = "EECycleRate " + std::to_string(rate);
 		EXPECT_EQ(RunCountingReplays(label.c_str(), kProgPc, TwoChargesProgram()), 0u) << label;
 
+		// Repeated taken exits above the short-block threshold exercise the scaled
+		// chain, including fractional carry and event cutoffs inside the loop.
+		std::vector<u32> body{ADDIU(reg::s0, reg::zero, 65)};
+		for (int i = 0; i < 13; i++)
+			body.push_back(ADDIU(reg::s1, reg::s1, 1));
+		body.insert(body.end(), {ADDIU(reg::s0, reg::s0, -1), BNE(reg::s0, reg::zero, -15), NOP, JR(reg::ra), NOP});
+		RunSpin(label.c_str(), body, 41, 37, true);
+
 		// The countdown, the spin and a loop of short blocks keep to the step interpreter's clock at every event test.
 		for (const u64 period : {u64{1}, u64{7}, u64{1} << 30})
 		{
@@ -5033,8 +5059,247 @@ TEST(EeInterpBlockCache, TapeCop2SyncKeepsTapeExact)
 		EXPECT_EQ(ends[p].status, ends[0].status) << label << " status flag";
 		EXPECT_EQ(ends[p].clip, ends[0].clip) << label << " clip flag";
 	}
+	// A scaled mid-block sync consumes the prefix once. Compare both cached
+	// runs to the single-step interpreter, including the subsequent branch.
+	for (s8 rate = -3; rate <= 3; ++rate)
+	{
+		if (rate == 0)
+			continue;
+		SCOPED_TRACE(static_cast<int>(rate));
+		EmuConfig.Speedhacks.EECycleRate = rate;
+		EECycleRate::SyncToConfigured();
+		ends.clear();
+		pass = 0;
+		RunAndCompare(kProgPc, prog, {}, per_pass, mem_win);
+		ends.push_back(capture());
+		ASSERT_EQ(ends.size(), 3u);
+		for (size_t p = 1; p < ends.size(); ++p)
+		{
+			EXPECT_EQ(ends[p].cycle, ends[0].cycle);
+			EXPECT_EQ(std::memcmp(ends[p].vf, ends[0].vf, sizeof(ends[0].vf)), 0);
+			EXPECT_EQ(std::memcmp(ends[p].vi, ends[0].vi, sizeof(ends[0].vi)), 0);
+		}
+	}
 	vuRegs[0] = *vu0_saved;
 	EXPECT_EQ(replays, 0u) << "a COP2 sync replayed its block's prefix instead of staying on the tape";
+}
+
+TEST(EeInterpBlockCache, SharedLeafReturnAndArgumentSlotsExact)
+{
+	const ScopedInterpCacheEnv env;
+	constexpr u32 leaf = kProgPc + 13 * 4;
+	const std::vector<u32> program = {
+		DADDU(reg::s0, reg::ra, reg::zero),
+		ADDIU(reg::s1, reg::zero, 12),
+		LUI(reg::t9, leaf >> 16), ORI(reg::t9, reg::t9, leaf & 0xFFFF),
+		JAL(leaf), DADDU(reg::a0, reg::ra, reg::zero), // slot reads the new link
+		JALR(reg::ra, reg::t9), ADDU(reg::a0, reg::ra, reg::v0),
+		ADDIU(reg::s1, reg::s1, -1),
+		BNE(reg::s1, reg::zero, Off(9, 4)), NOP,
+		JR(reg::s0), ADDIU(reg::s0, reg::zero, 0), // slot overwrites the jump register
+		ADDU(reg::v0, reg::a0, reg::s1),
+		JR(reg::ra), ADDIU(reg::v0, reg::v0, -4),
+	};
+	RunAndCompare(kProgPc, program);
+	EXPECT_GE(NoJITImprovements::GetTapeFusedOpCountForTest(), 4u);
+}
+
+TEST(EeInterpBlockCache, DescendingRegisterTransfersAndLightingExact)
+{
+	const ScopedInterpCacheEnv env;
+	const std::vector<MemWindow> windows = {{kScratch, std::vector<u8>(0x1100)}};
+	const std::vector<u32> program = {
+		LUI(reg::a0, kScratch >> 16),
+		LQ(reg::t2, 35, reg::a0), LQ(reg::t1, 19, reg::a0), LQ(reg::t0, 3, reg::a0),
+		SQ(reg::t2, 0xA0, reg::a0), SQ(reg::t1, 0x90, reg::a0), SQ(reg::t0, 0x80, reg::a0),
+		LW(reg::v0, 12, reg::a0), LW(reg::v0, 8, reg::a0), // last load wins
+		LWC1(3, 12, reg::a0), LWC1(2, 8, reg::a0), LWC1(1, 4, reg::a0), LWC1(0, 0, reg::a0),
+		MUL_S(4, 1, 2), ADD_S(4, 4, 3),
+		MUL_S(5, 0, 1), SUB_S(6, 2, 5),
+		MAX_S(7, 4, 0), MIN_S(7, 7, 1),
+		ADD_S(8, 7, 6), ADD_S(9, 8, 8),
+		SWC1(9, 0x1000, reg::a0), SWC1(7, 0xFFC, reg::a0), // page boundary
+		JR(reg::ra), NOP,
+	};
+	for (const u32 edge : {0x3F000000u, 0x00000001u, 0x7FFFFFFFu})
+	{
+		RunAndCompare(kProgPc, program, [=] {
+			memWrite32(kScratch, 0xBF000000u);
+			memWrite32(kScratch + 4, 0x3F800000u);
+			memWrite32(kScratch + 8, 0x3F400000u);
+			memWrite32(kScratch + 12, edge);
+		}, {}, windows);
+		EXPECT_GE(NoJITImprovements::GetTapeRunOpCountForTest(), 5u);
+		EXPECT_GE(NoJITImprovements::GetTapeFpuOpCountForTest(), 8u);
+	}
+}
+
+TEST(EeInterpBlockCache, VertexHalfwordsScaledIndicesAndLightingExact)
+{
+	const ScopedInterpCacheEnv env;
+	const std::vector<MemWindow> windows = {{kScratch, std::vector<u8>(0x1100)}};
+	const std::vector<u32> program = {
+		LUI(reg::a0, kScratch >> 16),
+		LH(reg::t0, 0, reg::a0), LH(reg::t1, 2, reg::a0),
+		LHU(reg::t2, 0, reg::a0), LHU(reg::t3, 2, reg::a0),
+		SH(reg::t0, 0xFFE, reg::a0), SH(reg::t1, 0x1000, reg::a0),
+		SLL(reg::s0, reg::t1, 18), ADDU(reg::s0, reg::a0, reg::s0),
+		DSLL32(reg::s1, reg::t2, 4), OR(reg::s2, reg::s1, reg::t3),
+		SLL(reg::s3, reg::t0, 3), ADDU(reg::s4, reg::s3, reg::s3),
+		// F0 is writable and F4 does not alias the base register a0.
+		LWC1(0, 4, reg::a0), LWC1(4, 8, reg::a0), LWC1(5, 12, reg::a0), LWC1(6, 16, reg::a0),
+		MUL_S(7, 0, 4), MUL_S(8, 0, 5),
+		ADD_S(9, 4, 7), ADD_S(10, 5, 8),
+		MAX_S(9, 9, 0), MAX_S(10, 10, 0),
+		MIN_S(9, 9, 5), MIN_S(10, 10, 5),
+		SUB_S(11, 10, 9), SUB_S(12, 11, 0), // true dependency
+		ADD_S(7, 7, 0), ADD_S(8, 8, 6), // second operand may force a replay
+		SWC1(7, 32, reg::a0), SWC1(8, 36, reg::a0), SWC1(12, 40, reg::a0),
+		SWC1(7, 0xFFC, reg::a0), SWC1(9, 0x1000, reg::a0), SWC1(10, 0x1004, reg::a0),
+		JR(reg::ra), NOP,
+	};
+	for (const u32 edge : {0x3F800000u, 0x00000001u, 0x7FFFFFFFu})
+	{
+		RunAndCompare(kProgPc, program, [=] {
+			memWrite32(kScratch, 0xFFFF8001u);
+			memWrite32(kScratch + 4, 0x3F800000u);
+			memWrite32(kScratch + 8, 0xBF400000u);
+			memWrite32(kScratch + 12, 0x40400000u);
+			memWrite32(kScratch + 16, edge);
+		}, {}, windows);
+		EXPECT_GE(NoJITImprovements::GetTapeRunOpCountForTest(), 6u);
+		EXPECT_GE(NoJITImprovements::GetTapeFusedOpCountForTest(), 8u);
+	}
+}
+
+TEST(EeInterpBlockCache, VertexTransfersAndMatrixExact)
+{
+	const ScopedInterpCacheEnv env;
+	const auto saved = std::make_unique<VURegs>(vuRegs[0]);
+	const std::vector<MemWindow> windows = {{kScratch, std::vector<u8>(0x1200)}};
+	for (u32 edge : {0x3F800000u, 0x00800000u, 0x7FFFFFFFu})
+	{
+		const std::vector<u32> program = {
+			LUI(reg::a0, kScratch >> 16),
+			LQC2(1, reg::a0, 4), LQC2(2, reg::a0, 20), LQC2(3, reg::a0, 36),
+			LQC2(4, reg::a0, 52), LQC2(5, reg::a0, 68),
+			VMULAx_C2(15, 1, 5), VMADDAy_C2(15, 2, 5),
+			COP2_FMAC(15, 2, 3, 5, 0x3E), // VMADDAz
+			VMADDw_C2(15, 5, 4, 5), // destination aliases the broadcast source
+			CFC2(reg::t0, REG_MAC_FLAG), CFC2(reg::t1, REG_STATUS_FLAG),
+			VMADDx_C2(15, 6, 1, 0), // observe the previous ACC
+			SQC2(5, reg::a0, 0x84), SQC2(6, reg::a0, 0x94),
+			SQC2(5, reg::a0, 0xFF0), SQC2(0, reg::a0, 0x1000),
+			JR(reg::ra), NOP,
+		};
+		RunAndCompare(kProgPc, program, [&] {
+			for (u32 i = 1; i <= 20; ++i)
+				memWrite32(kScratch + i * 4, 0x3F000000u + i * 0x10000u);
+			memWrite32(kScratch + 76, edge);
+		}, [&] {
+			vuRegs[0] = *saved;
+			vuRegs[0].VI[REG_VPU_STAT].UL = 0;
+		}, windows);
+		EXPECT_GE(NoJITImprovements::GetTapeRunOpCountForTest(), 3u);
+	}
+	vuRegs[0] = *saved;
+}
+
+TEST(EeInterpBlockCache, Cop2VertexNormalsAndProjectionExact)
+{
+	const ScopedInterpCacheEnv env;
+	const auto saved = std::make_unique<VURegs>(vuRegs[0]);
+	const std::vector<MemWindow> windows = {{kScratch, std::vector<u8>(0x80)}};
+	for (const u32 mask : {12u, 14u, 15u})
+	{
+		for (const bool translate : {false, true})
+		{
+			std::vector<u32> program = {
+				LUI(reg::a0, kScratch >> 16),
+				VMULAx_C2(mask, 1, 5), VMADDAy_C2(mask, 2, 5),
+			};
+			if (translate)
+			{
+				program.push_back(COP2_FMAC(mask, 2, 3, 5, 0x3E)); // VMADDAz
+				program.push_back(VMADDw_C2(mask, 5, 4, 5));
+			}
+			else
+				program.push_back(VMADDz_C2(mask, 5, 3, 5));
+			program.insert(program.end(), {
+				CFC2(reg::t0, REG_MAC_FLAG), CFC2(reg::t1, REG_STATUS_FLAG),
+				VMADDx_C2(15, 6, 1, 0), // read ACC including the unmodified W
+				VCLIP_C2(5, 5), CFC2(reg::t2, REG_CLIP_FLAG),
+				VMAX_C2(15, 7, 5, 1), VMINI_C2(14, 7, 7, 2),
+				VFTOI4_C2(15, 8, 7), VITOF0_C2(14, 8, 8),
+				COP2_FMAC(15, 12, 8, 8, 0x3D), // VMR32, in place
+				SQC2(5, reg::a0, 0), SQC2(6, reg::a0, 16),
+				SQC2(7, reg::a0, 32), SQC2(8, reg::a0, 48),
+				JR(reg::ra), VMOVE_C2(15, 0, 5), // delay slot, must preserve VF0
+			});
+			RunAndCompare(kProgPc, program, [] {}, [&] {
+				vuRegs[0] = *saved;
+				vuRegs[0].VI[REG_VPU_STAT].UL = 0;
+				for (u32 i = 1; i <= 5; ++i)
+					for (u32 j = 0; j < 4; ++j)
+						vuRegs[0].VF[i].F[j] = (i * 4 + j) * 0.125f;
+				vuRegs[0].ACC.F[3] = -9.5f;
+			}, windows);
+		}
+	}
+	vuRegs[0] = *saved;
+}
+
+TEST(EeInterpBlockCache, SequentialQuadRunsAndAffineTransformExact)
+{
+	const ScopedInterpCacheEnv env;
+	const auto saved = std::make_unique<VURegs>(vuRegs[0]);
+	const std::vector<MemWindow> windows = {{kScratch, std::vector<u8>(0x180)}};
+	const std::vector<u32> program = {
+		LUI(reg::a0, kScratch >> 16),
+		LQ(reg::t0, 3, reg::a0), LQ(reg::t1, 19, reg::a0), LQ(reg::t2, 35, reg::a0),
+		SQ(reg::t0, 0x83, reg::a0), SQ(reg::t1, 0x93, reg::a0), SQ(reg::t2, 0xA3, reg::a0),
+		LQC2(1, reg::a0, 4), LQC2(2, reg::a0, 20), LQC2(3, reg::a0, 36),
+		LQC2(4, reg::a0, 52), LQC2(5, reg::a0, 68),
+		VMULAx_C2(14, 1, 5), VMADDAy_C2(14, 2, 5),
+		COP2_FMAC(14, 2, 3, 5, 0x3E), VMADDw_C2(14, 5, 4, 0),
+		CFC2(reg::t3, REG_MAC_FLAG), CFC2(reg::t4, REG_STATUS_FLAG),
+		SQC2(3, reg::a0, 0x104), SQC2(4, reg::a0, 0x114), SQC2(5, reg::a0, 0x124),
+		JR(reg::ra), NOP,
+	};
+	RunAndCompare(kProgPc, program, [] {
+		for (u32 i = 0; i <= 20; ++i)
+			memWrite32(kScratch + i * 4, 0x3F000000u + i * 0x10000u);
+	}, [&] {
+		vuRegs[0] = *saved;
+		vuRegs[0].VI[REG_VPU_STAT].UL = 0;
+	}, windows);
+	vuRegs[0] = *saved;
+}
+
+TEST(EeInterpBlockCache, ScalarProjectionAndAccumulationExact)
+{
+	const ScopedInterpCacheEnv env;
+	const auto saved = std::make_unique<VURegs>(vuRegs[0]);
+	const std::vector<MemWindow> windows = {{kScratch, std::vector<u8>(0x40)}};
+	const std::vector<u32> program = {
+		LUI(reg::a0, kScratch >> 16),
+		VDIV_C2(0, 1, 1, 2), VWAITQ_C2(),
+		VMULq_C2(14, 3, 1), VMULAq_C2(15, 1),
+		VMADDi_C2(14, 4, 3), VMSUBq_C2(15, 5, 2),
+		CFC2(reg::t0, REG_MAC_FLAG), CFC2(reg::t1, REG_STATUS_FLAG),
+		SQC2(3, reg::a0, 0), SQC2(4, reg::a0, 16), SQC2(5, reg::a0, 32),
+		JR(reg::ra), NOP,
+	};
+	RunAndCompare(kProgPc, program, [] {}, [&] {
+		vuRegs[0] = *saved;
+		vuRegs[0].VI[REG_VPU_STAT].UL = 0;
+		vuRegs[0].VI[REG_I].UL = 0xBF400000u;
+		vuRegs[0].VF[1].f = {2.0f, -3.5f, 0.0f, 1.5f};
+		vuRegs[0].VF[2].f = {-1.0f, 6.0f, 4.5f, -0.0f};
+		vuRegs[0].VF[3].F[3] = 7.0f;
+		vuRegs[0].VF[4].F[3] = -9.5f;
+	}, windows);
+	vuRegs[0] = *saved;
 }
 
 TEST(EeInterpBlockCache, TapeLqc2Sqc2UnalignedRtZeroAndPageEdgeSmcExact)

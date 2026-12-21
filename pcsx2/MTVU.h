@@ -30,6 +30,7 @@ class VU_Thread final {
 	int  m_reserved_end = 0; // EE thread: the ring is known free from m_write_pos up to here
 	// EE thread only: the ring holds items written since the VU thread was last notified.
 	bool m_notify_pending = false;
+	bool m_eager_unpack = false; // EE thread only, controlled by auto-tune.
 	Threading::WorkSema semaEvent;
 	std::atomic_bool m_shutdown_flag{false};
 
@@ -82,6 +83,7 @@ public:
 
 	// Get MTVU to start processing its packets if it isn't already
 	void KickStart();
+	void SetEagerUnpack(bool enabled) { m_eager_unpack = enabled; }
 
 	// Publishes the write position and notifies the VU thread if anything was written since the
 	// last notify. Data items (unpacks, micro and data memory writes, row and column writes) do
@@ -155,6 +157,7 @@ public:
 
 private:
 	void ExecuteRingBuffer();
+	void FinishUnpack(u32 size);
 
 	void WaitOnSize(s32 size, bool before_wrap = false);
 	void ReserveSpace(s32 size);

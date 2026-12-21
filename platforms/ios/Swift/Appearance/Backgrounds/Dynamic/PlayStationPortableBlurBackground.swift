@@ -7,6 +7,7 @@ import SwiftUI
 // MARK: - PlayStationPortableBlurBackground
 
 struct PlayStationPortableBlurBackground: View {
+    @Environment(\.wallpaperFrame) private var still
     let theme: DynamicBackgroundTheme
     @Environment(\.uiFrameRateConfiguration) private var frameRates
 
@@ -175,7 +176,7 @@ struct PlayStationPortableBlurBackground: View {
             time * (0.12 + Double(index) * 0.011) * direction
             + Double(index) * 0.63 * settings.phaseSpread
 
-        let sampleCount = frameRates.scaledDynamicGeometryCount(28, minimum: 10)
+        let sampleCount = still == nil ? frameRates.scaledDynamicGeometryCount(28, minimum: 10) : 224
         let points = (0...sampleCount).map { step in
             let progress = CGFloat(step) / CGFloat(sampleCount)
             let progressValue = Double(progress)

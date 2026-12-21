@@ -3,6 +3,94 @@
 
 import SwiftUI
 import UIKit
+import Metal
+import ImageIO
+
+// The capture tree gets a fixed clock and pre-rendered Metal layers. The live
+// menu never inherits the capture environment or its denser geometry.
+struct WallpaperFrame {
+    static let start = Date(timeIntervalSinceReferenceDate: 0)
+    let date: Date
+    var wave: CGImage?
+    var particles: CGImage?
+}
+
+extension EnvironmentValues {
+    @Entry var wallpaperFrame: WallpaperFrame? = nil
+}
+
+enum WallpaperCaptureError: LocalizedError {
+    case render, write
+    var errorDescription: String? {
+        switch self {
+        case .render: "Could not render the background. Try a lower resolution."
+        case .write: "Could not save the background. Check available storage."
+        }
+    }
+}
+
+@MainActor
+enum WallpaperCapture {
+    static func render(_ preferences: DynamicAppearancePreferences, pixels: CGSize,
+                       dim: Double = 0, sessionStart: Date = WallpaperFrame.start,
+                       at date: Date = WallpaperFrame.start) async throws -> CGImage {
+        let theme = DynamicBackgroundTheme(preferences: preferences)
+        let style = preferences.dynamicBackground
+        let scale = max(1, (min(pixels.width, pixels.height) / 432).rounded())
+        let size = CGSize(width: pixels.width / scale, height: pixels.height / scale)
+        var frame = WallpaperFrame(date: date)
+        func layer(_ mode: PlayStation3XMBMartRenderMode) async throws -> CGImage {
+            guard let device = MTLCreateSystemDefaultDevice(),
+                  let renderer = PlayStation3XMBMartMetalRenderer(
+                    device: device, renderMode: mode, sessionStartTime: sessionStart.timeIntervalSinceReferenceDate,
+                    geometryDetailScale: mode == .particlesOnly ? 1 : 4)
+            else { throw WallpaperCaptureError.render }
+            let controls = mode == .particlesOnly
+                ? DynamicParticleOverlay(theme: theme).martParticleControls
+                : PlayStation3XMBMartParticleControls()
+            renderer.update(settings: theme.particleSettings.playStation3XMB, theme: theme,
+                            particleControls: controls, effectDensity: 1)
+            return try await renderer.captureFrame(size: pixels, pointScale: Float(scale / 3), at: date)
+        }
+        try Task.checkCancellation()
+        if style == .playStation3XMBByMart {
+            frame.wave = try await layer(theme.usesPlayStation4PaletteBackdrop ? .foregroundOnly : .fullBackground)
+        }
+        try Task.checkCancellation()
+        if theme.particleSettings.isEnabled && theme.particleSettings.style == .xmbMart {
+            frame.particles = try await layer(.particlesOnly)
+        }
+        try Task.checkCancellation()
+        let background = style.makeBackground(theme: theme)
+            .frame(width: size.width, height: size.height)
+            .background(.black)
+            .overlay(Color.black.opacity(dim))
+            .environment(\.wallpaperFrame, frame)
+            .environment(\.menuBackgroundSessionStart, sessionStart)
+            .environment(\.colorScheme, .dark)
+            .environment(\.displayScale, scale)
+        let renderer = ImageRenderer(content: background)
+        renderer.scale = scale
+        renderer.proposedSize = ProposedViewSize(size)
+        renderer.isOpaque = true
+        guard let image = renderer.cgImage, image.width == Int(pixels.width), image.height == Int(pixels.height)
+        else { throw WallpaperCaptureError.render }
+        return image
+    }
+
+    nonisolated static func save(_ image: CGImage, to url: URL) throws {
+        let manager = FileManager.default
+        let directory = url.deletingLastPathComponent()
+        try manager.createDirectory(at: directory, withIntermediateDirectories: true)
+        let temp = directory.appendingPathComponent(".\(UUID().uuidString).png")
+        defer { try? manager.removeItem(at: temp) }
+        guard let writer = CGImageDestinationCreateWithURL(temp as CFURL, "public.png" as CFString, 1, nil)
+        else { throw WallpaperCaptureError.write }
+        CGImageDestinationAddImage(writer, image, nil)
+        guard CGImageDestinationFinalize(writer) else { throw WallpaperCaptureError.write }
+        try manager.moveItem(at: temp, to: url)
+    }
+}
 
 private struct ClearLiquidGlassUIEnvironmentKey: EnvironmentKey {
     static let defaultValue = true
@@ -284,13 +372,15 @@ private struct DynamicBackgroundStyleCrossfadeView: View {
                 )
             )
             activeLayerID = nextID
-            if layers.count > 4 {
-                layers.removeFirst(layers.count - 4)
+            let maximumLayers = 4
+            if layers.count > maximumLayers {
+                layers.removeFirst(layers.count - maximumLayers)
             }
         }
 
         Task { @MainActor in
             await Task.yield()
+            guard activeLayerID == nextID else { return }
             withAnimation(.easeInOut(duration: transitionDuration)) {
                 for index in layers.indices {
                     layers[index].opacity = layers[index].id == nextID ? 1 : 0
@@ -336,8 +426,7 @@ struct ResolutionAwareDynamicBackgroundContentView: View {
 
     var body: some View {
         let configuration = frameRates.configuration(
-            usingLightweightLiveWallpaperQuality:
-                shouldUseLightweightThermalQuality
+            usingLightweightLiveWallpaperQuality: shouldUseLightweightThermalQuality
         )
         DynamicBackgroundContentView(style: style, theme: theme)
             .environment(\.uiFrameRateConfiguration, configuration)
@@ -452,6 +541,7 @@ extension View {
 /// independent full-resolution Canvas allocation that can otherwise survive
 /// inside an outer drawing group.
 struct DynamicWallpaperCanvas: View {
+    @Environment(\.wallpaperFrame) private var still
     var opaque = false
     var colorMode: ColorRenderingMode = .nonLinear
     var rendersAsynchronously = true
@@ -493,7 +583,7 @@ struct DynamicWallpaperCanvas: View {
             Canvas(
                 opaque: opaque,
                 colorMode: colorMode,
-                rendersAsynchronously: rendersAsynchronously
+                rendersAsynchronously: still == nil && rendersAsynchronously
             ) { context, _ in
                 context.scaleBy(x: scale, y: scale)
                 renderer(&context, fullSize)
@@ -528,7 +618,7 @@ struct DynamicBackgroundContentView: View {
     }
 }
 
-private struct StaticDynamicBackgroundView: View {
+struct StaticDynamicBackgroundView: View {
     let theme: DynamicBackgroundTheme
 
     var body: some View {
@@ -560,7 +650,7 @@ private struct StaticDynamicBackgroundView: View {
     }
 }
 
-private extension DynamicBackgroundTheme {
+extension DynamicBackgroundTheme {
     init(preferences: DynamicAppearancePreferences) {
         self.init(
             sharedPalette: preferences.sharedPalette,

@@ -99,6 +99,8 @@ struct EmulationOnlyGameView: View {
     @State private var settings = SettingsStore.shared
     @State private var dynamicSettings = SettingsStore.shared.dynamicThumbsticks
     @State private var touchActionSession = VirtualPadTouchActionSession()
+    @State private var functions: GameplayShortcutCoordinator?
+    @State private var functionFeedback: GameplayFeedback?
 
     @ViewBuilder
     var body: some View {
@@ -115,6 +117,20 @@ struct EmulationOnlyGameView: View {
                 .onDisappear(perform: releasePresentation)
         } else {
             retainedGameplayView
+                .overlay {
+                    if let functionFeedback {
+                        GameplayToastOverlays(feedback: functionFeedback, livePreviewToast: nil)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .onChange(of: functions?.operationActive ?? false) { _, busy in
+                    guard session.isEmulationOnlyMode, appState.currentScreen == .playing,
+                          UIApplication.shared.applicationState == .active else { return }
+                    ARMSX2Bridge.setVMPaused(busy)
+                }
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+                    functions?.cancelPadMacro()
+                }
                 .persistentSystemOverlays(
                     settings.appearance.hideGameplayStatusBar ? .hidden : .automatic
                 )
@@ -205,7 +221,7 @@ struct EmulationOnlyGameView: View {
             skinDescriptor: session.emulationOnlyPresentation.padSkinDescriptor,
             touchActionSession: touchActionSession,
             largeLayout: usesLargeLayout(windowSize: screen),
-            fitScale: pad.scale
+            fitScale: pad.scale, onFunction: performFunction, onMacro: performMacro
         )
         .gameplayLaunchChrome(visible: session.gameplayLaunchControlsVisible)
     }
@@ -234,7 +250,27 @@ struct EmulationOnlyGameView: View {
         }
     }
 
+    // Minimal mode does not allocate the shortcut or toast coordinators.
+    private func performFunction(_ action: PadFunction) {
+        performShortcut { $0.handlePadFunction(action) }
+    }
+
+    private func performMacro(_ button: PadMacroButton, _ edge: PadMacroButtonEdge) {
+        performShortcut { $0.handlePadMacro(button, edge: edge) }
+    }
+
+    private func performShortcut(_ action: (GameplayShortcutCoordinator) -> Void) {
+        guard session.isEmulationOnlyMode, appState.currentScreen == .playing else { return }
+        if functions == nil {
+            let feedback = GameplayFeedback()
+            functionFeedback = feedback
+            functions = GameplayShortcutCoordinator(feedback: feedback)
+        }
+        if let functions { action(functions) }
+    }
+
     private func releasePresentation() {
+        functions?.cancelPadMacro()
         if case .menu = appState.currentScreen {
             appState.hideStatusBar = settings.appearance.hideMenuStatusBar
             appState.hideHomeIndicator = false

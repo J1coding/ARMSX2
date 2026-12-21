@@ -81,6 +81,7 @@ private struct ControllerAccessibilityRegisteringToggleStyle: ToggleStyle {
 }
 
 private struct ControllerAccessibilityFocusOverlay: View {
+    @Environment(\.usesStaticControllerFocus) private var staticFocus
     let session: ControllerAccessibilityNavigationSession
     let controllerInput: MenuControllerInputRouter?
     let style: ControllerNavigationOrbStyle
@@ -95,7 +96,13 @@ private struct ControllerAccessibilityFocusOverlay: View {
                 session.focusedAccessibilityLabel ?? ""
             )
             Group {
-                if !usesWindowFocusVisual {
+                if staticFocus {
+                    RoundedRectangle(cornerRadius: session.focusedNeonCornerRadius ?? 12, style: .continuous)
+                        .strokeBorder(.white, lineWidth: 2.5)
+                        .shadow(color: .black.opacity(0.6), radius: 2)
+                        .frame(width: max(1, frame.width), height: max(1, frame.height))
+                        .position(x: frame.midX, y: frame.midY)
+                } else if !usesWindowFocusVisual {
                     ControllerNavigationAnimatedOrbField(
                         targetID: session.focusedElementID ?? "focused-element",
                         targetFrame: frame,
@@ -319,6 +326,7 @@ private struct ControllerAccessibilityNavigationModifier: ViewModifier {
 
     @State private var registrationID = UUID()
     @State private var session = ControllerAccessibilityNavigationSession()
+    @Environment(\.usesStaticControllerFocus) private var staticFocus
 
     func body(content: Content) -> some View {
         ScrollViewReader { proxy in
@@ -488,7 +496,7 @@ private struct ControllerAccessibilityNavigationModifier: ViewModifier {
                         .frame(width: 0, height: 0)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
-                        if !focusNeonExclusionLabels.isEmpty {
+                        if !staticFocus && !focusNeonExclusionLabels.isEmpty {
                             ControllerAccessibilityWindowFocusOverlayInstaller(
                                 session: session,
                                 controllerInput: controllerInput,

@@ -1,4 +1,4 @@
-// GameLibraryControllerCoordinator+Menus.swift — toolbar commands, View Options and the Layout and More menus
+// GameLibraryControllerCoordinator+Menus.swift — toolbar commands, View Options and the More menu
 // SPDX-License-Identifier: GPL-3.0+
 
 import SwiftUI
@@ -51,11 +51,7 @@ extension GameLibraryControllerCoordinator {
         case .activate:
             let action = controllerToolbarFocusState.selectedAction
             performControllerToolbarAction(action)
-            controllerInput?.playFeedback(
-                action == .layout
-                    ? .contextMenu
-                    : .activate
-            )
+            controllerInput?.playFeedback(.activate)
         case .back:
             controllerInput?.setNavigationZone(.library)
             controllerInput?.playFeedback(.back)
@@ -93,7 +89,7 @@ extension GameLibraryControllerCoordinator {
         case .importGames:
             openGameImporter()
         case .layout:
-            presentControllerLayoutMenu()
+            selectAlternateLibraryLayout()
         case .more:
             presentControllerMoreMenu()
         }
@@ -101,9 +97,9 @@ extension GameLibraryControllerCoordinator {
 
     func presentGameLibraryViewOptions() {
         gameLibraryViewOptionsPreview = nil
-        gameLibraryViewOptionsBaseline = appearance.snapshot(
-            isLandscape: usesLandscapeGameCardScale
-        )
+        // Cancel should preserve live edits made before opening the full panel,
+        // even if the device rotates while the panel is visible.
+        gameLibraryViewOptionsBaseline = LibraryLayoutState()
         gameLibraryViewOptionsPresented = true
         MenuAudioPackManager.shared.playEvent(.contextMenu)
     }
@@ -118,60 +114,38 @@ extension GameLibraryControllerCoordinator {
 
     private func closeGameLibraryViewOptions(restoringBaseline: Bool) {
         guard gameLibraryViewOptionsPresented else { return }
-        if restoringBaseline, let gameLibraryViewOptionsBaseline {
-            appearance.restore(
-                gameLibraryViewOptionsBaseline,
-                isLandscape: usesLandscapeGameCardScale
-            )
-        }
+        if restoringBaseline { gameLibraryViewOptionsBaseline?.restore() }
+        else { layoutHistory.record() }
         gameLibraryViewOptionsPreview = nil
         gameLibraryViewOptionsBaseline = nil
         gameLibraryViewOptionsPresented = false
         MenuAudioPackManager.shared.playEvent(.return)
     }
 
-    var controllerLayoutMenuActions: [ControllerNavigationAlertAction] {
-        var actions = [
-            ControllerNavigationAlertAction(
-                id: "display-mode",
-                title: settings.localized(
-                    appearance.libraryLayout == "grid" ? "Show List" : "Show Grid"
-                )
-            ),
-        ]
-        if appearance.libraryLayout == "grid", usesLandscapeGameCardScale {
-            actions.append(
-                ControllerNavigationAlertAction(
-                    id: "landscape-cover-flow",
-                    title: settings.localized("Landscape Cover Flow")
-                        + (appearance.landscapeCoverFlowEnabled ? "  ✓" : "")
-                )
-            )
-        }
-        actions.append(
-            ControllerNavigationAlertAction(
-                id: "view-options",
-                title: settings.localized(
-                    "Game Library View Options"
-                )
-            )
-        )
-        return actions
-    }
-
-    private func presentControllerLayoutMenu() {
-        controllerLayoutMenuSelectedIndex = 0
-        controllerLayoutMenuPresented = true
-    }
-
     var controllerMoreMenuActions: [ControllerNavigationAlertAction] {
         var actions = [
+            ControllerNavigationAlertAction(id: "live-layout", title: settings.localized("Live Library Layout Editor"),
+                                            systemImage: "rectangle.and.pencil.and.ellipsis"),
+            ControllerNavigationAlertAction(id: "view-options", title: settings.localized("Game Library View Options"),
+                                            systemImage: "slider.horizontal.3"),
             ControllerNavigationAlertAction(
                 id: "import-local-covers",
                 title: settings.localized("Import Local Covers"),
                 systemImage: "photo.badge.plus"
             ),
         ]
+        if library.arrangement.hasUngroupedGames {
+            actions.insert(ControllerNavigationAlertAction(id: "add-folder", title: settings.localized("Add Folder"),
+                                                           systemImage: "folder.badge.plus"), at: 0)
+        }
+        if !library.games.isEmpty {
+            actions.insert(ControllerNavigationAlertAction(id: "arrange", title: settings.localized(arrangingGames ? "Apply" : "Arrange Game Library"),
+                                                           systemImage: "rectangle.3.group"), at: 0)
+        }
+        if appearance.libraryLayout == "grid", usesLandscapeGameCardScale {
+            actions.insert(ControllerNavigationAlertAction(id: "landscape-cover-flow",
+                title: settings.localized("Landscape Cover Flow") + (appearance.landscapeCoverFlowEnabled ? "  ✓" : "")), at: 1)
+        }
         if !coverStore.isDownloadingCovers && !library.games.isEmpty {
             actions.append(
                 ControllerNavigationAlertAction(
@@ -206,15 +180,6 @@ extension GameLibraryControllerCoordinator {
     private func presentControllerMoreMenu() {
         controllerMoreMenuSelectedIndex = 0
         controllerMoreMenuPresented = true
-    }
-
-    func dismissControllerLayoutMenu(playsFeedback: Bool = true) {
-        guard controllerLayoutMenuPresented else { return }
-        controllerLayoutMenuPresented = false
-        controllerLayoutMenuSelectedIndex = 0
-        if playsFeedback {
-            controllerInput?.playFeedback(.back)
-        }
     }
 
     func dismissControllerMoreMenu(playsFeedback: Bool = true) {
@@ -266,6 +231,18 @@ extension GameLibraryControllerCoordinator {
         guard actions.indices.contains(index) else { return }
         dismissControllerMoreMenu(playsFeedback: false)
         switch actions[index].id {
+        case "arrange":
+            setArranging(!arrangingGames)
+        case "add-folder":
+            editor.addFolder()
+        case "live-layout":
+            showLiveLibraryEditor()
+        case "view-options":
+            presentGameLibraryViewOptions()
+        case "landscape-cover-flow":
+            appearance.landscapeCoverFlowEnabled.toggle()
+            if arrangingGames { layoutHistory.record() }
+            controllerInput?.playFeedback(.toggle(isOn: appearance.landscapeCoverFlowEnabled))
         case "import-local-covers":
             presentMenuPanel { [self] in
                 pendingCoverGameName = nil
@@ -294,67 +271,13 @@ extension GameLibraryControllerCoordinator {
         }
     }
 
-    func handleControllerLayoutMenuCommand(
-        _ command: MenuControllerCommand
-    ) {
-        let actions = controllerLayoutMenuActions
-        switch command {
-        case .up, .upLeft, .upRight:
-            let next = max(0, controllerLayoutMenuSelectedIndex - 1)
-            guard next != controllerLayoutMenuSelectedIndex else {
-                controllerInput?.playFeedback(.boundary)
-                return
-            }
-            controllerLayoutMenuSelectedIndex = next
-            controllerInput?.playFeedback(.move(.up))
-        case .down, .downLeft, .downRight:
-            let next = min(
-                actions.count - 1,
-                controllerLayoutMenuSelectedIndex + 1
-            )
-            guard next != controllerLayoutMenuSelectedIndex else {
-                controllerInput?.playFeedback(.boundary)
-                return
-            }
-            controllerLayoutMenuSelectedIndex = next
-            controllerInput?.playFeedback(.move(.down))
-        case .activate:
-            performControllerLayoutMenuAction(
-                controllerLayoutMenuSelectedIndex
-            )
-        case .back, .showContextMenu:
-            dismissControllerLayoutMenu()
-        case .left, .right, .toggleFavorite:
-            controllerInput?.playFeedback(.boundary)
-        case .previousTab, .nextTab:
-            break
-        }
-    }
-
-    func performControllerLayoutMenuAction(_ index: Int) {
-        let actions = controllerLayoutMenuActions
-        guard actions.indices.contains(index) else {
-            return
-        }
-        switch actions[index].id {
-        case "display-mode":
-            dismissControllerLayoutMenu(playsFeedback: false)
-            selectAlternateLibraryLayout()
-            controllerInput?.playFeedback(.activate)
-        case "landscape-cover-flow":
-            appearance.landscapeCoverFlowEnabled.toggle()
-            controllerInput?.playFeedback(
-                .toggle(isOn: appearance.landscapeCoverFlowEnabled)
-            )
-        case "view-options":
-            dismissControllerLayoutMenu(playsFeedback: false)
-            presentGameLibraryViewOptions()
-        default:
-            break
-        }
-    }
-
     func selectAlternateLibraryLayout() {
         appearance.libraryLayout = appearance.libraryLayout == "grid" ? "list" : "grid"
+        if arrangingGames { layoutHistory.record() }
+    }
+
+    func showLiveLibraryEditor() {
+        setArranging(true)
+        editor.showsLayoutTools = true
     }
 }

@@ -5,6 +5,14 @@
 #import <UIKit/UIKit.h>
 #import "ARMSX2BridgeKeys.h"
 
+typedef struct {
+    uint32_t sequence;
+    float frameMs;
+    float budgetMs;
+    float gpuUsage; // negative when GPU timing is unavailable
+    float cpuUsage;
+} ARMSX2ResolutionWindow;
+
 typedef NS_ENUM(NSInteger, ARMSX2PadButton) {
     ARMSX2PadButtonUp = 0,
     ARMSX2PadButtonDown,
@@ -88,6 +96,24 @@ typedef void (^ARMSX2RetroAchievementsLeaderboardCompletion)(NSArray<NSDictionar
 
 // Pad input
 + (void)setPadButton:(ARMSX2PadButton)button pressed:(BOOL)pressed;
++ (BOOL)setTimedMacroButtons:(uint32_t)mask NS_SWIFT_NAME(setTimedMacroButtons(_:));
++ (BOOL)setTimedMacroButtons:(uint32_t)mask sticks:(uint32_t)sticks useSticks:(BOOL)useSticks
+    NS_SWIFT_NAME(setTimedMacroButtons(_:sticks:useSticks:));
++ (BOOL)startPadRapidFire:(uint32_t)mask pressMS:(double)pressMS
+                lowerGapMS:(double)lowerGapMS upperGapMS:(double)upperGapMS pulseLimit:(uint32_t)pulseLimit
+    NS_SWIFT_NAME(startPadRapidFire(_:pressMS:lowerGapMS:upperGapMS:pulseLimit:));
+/// The low 16 bits are current pressed buttons; bit 16 indicates a running pattern.
++ (uint32_t)padRapidFireStatus;
++ (void)beginMacroRecordingWithSticks:(BOOL)sticks step:(uint8_t)step maxMilliseconds:(uint32_t)limit
+    NS_SWIFT_NAME(beginMacroRecording(sticks:step:maxMilliseconds:));
++ (void)setMacroRecordingJoystick:(NSUInteger)index axes:(uint16_t)axes
+    NS_SWIFT_NAME(setMacroRecordingJoystick(_:axes:));
++ (nonnull NSData *)drainMacroRecordingStopping:(BOOL)stopping elapsedMilliseconds:(uint32_t * _Nonnull)elapsed
+    NS_SWIFT_NAME(drainMacroRecording(stopping:elapsedMilliseconds:));
+/// Replay phases are duration, button mask (bit 16 enables stick override), and packed stick axes.
++ (BOOL)armMacroRecordingReplay:(nonnull NSData *)phases NS_SWIFT_NAME(armMacroRecordingReplay(_:));
+/// Bit 31 is set while armed/playing. The remaining bits hold the last input poll's guest time in ms.
++ (uint32_t)macroRecordingReplayStatus;
 + (void)setLeftStickX:(float)x Y:(float)y;
 + (void)setRightStickX:(float)x Y:(float)y;
 + (void)configureControllerMacroInputMask:(uint32_t)inputMask
@@ -185,13 +211,15 @@ typedef void (^ARMSX2RetroAchievementsLeaderboardCompletion)(NSArray<NSDictionar
 // Accessibility: structured device stats for the VoiceOver HUD mirror.
 + (nonnull NSDictionary<NSString *, id> *)deviceStatsForAccessibility;
 
-// A thread-safe copy of PerformanceMetrics' 150-sample frame-time ring and its write
-// cursor, for the adaptive-resolution controller.
-+ (nonnull NSData *)frameTimeHistory;
-+ (NSUInteger)frameTimeHistoryPos;
+// One completed metrics window; zero sequence when suspended or unavailable.
++ (ARMSX2ResolutionWindow)resolutionWindow;
 
 // Runtime speed control
 + (int)limiterMode;
++ (void)toggleRuntimeSkipMPEG:(void (^ _Nonnull)(BOOL enabled))completion
+    NS_SWIFT_NAME(toggleRuntimeSkipMPEG(_:));
++ (void)stepRuntimeEECycleRate:(int)step completion:(void (^ _Nonnull)(int rate))completion
+    NS_SWIFT_NAME(stepRuntimeEECycleRate(_:completion:));
 + (void)setRuntimeFastForwardEnabled:(BOOL)enabled speedPercent:(int)percent
     NS_SWIFT_NAME(setRuntimeFastForward(enabled:speedPercent:));
 + (void)setRuntimeEmulationSpeedPercent:(int)percent
@@ -207,6 +235,7 @@ typedef void (^ARMSX2RetroAchievementsLeaderboardCompletion)(NSArray<NSDictionar
 // VM lifecycle for menu flow
 + (BOOL)isVMRunning;
 + (BOOL)isVMPaused;
++ (BOOL)isVMExecuting;
 + (BOOL)hasBIOS;
 + (void)requestVMBoot;
 + (void)requestVMBootLoadingLastSaveState:(BOOL)loadLastSaveState NS_SWIFT_NAME(requestVMBoot(loadLastSaveState:));
@@ -419,6 +448,19 @@ extern NSString *_Nonnull const ARMSX2ChdErrorDomain;
               keepingUndo:(BOOL)keepingUndo
                completion:(nullable void (^)(BOOL loaded, NSString *_Nullable undoPath))completion
     NS_SWIFT_NAME(loadState(fromSlot:expectedModified:keepingUndo:completion:));
+/// Loads without touching any save-state slot. Returns the private rollback checkpoint even if loading fails after capture.
++ (void)loadMacroTestStateFromSlot:(NSInteger)slot
+                  expectedModified:(nullable NSDate *)expectedModified
+                        completion:(nonnull void (^)(BOOL loaded, NSString *_Nullable checkpoint))completion
+    NS_SWIFT_NAME(loadMacroTestState(fromSlot:expectedModified:completion:));
++ (void)rewindMacroTestStateFromSlot:(NSInteger)slot
+                    expectedModified:(nullable NSDate *)expectedModified
+                          completion:(nonnull ARMSX2SaveStateCompletion)completion
+    NS_SWIFT_NAME(rewindMacroTestState(fromSlot:expectedModified:completion:));
++ (void)captureMacroRecordingCheckpointWithCompletion:(nonnull ARMSX2TemporaryStateCreationCompletion)completion
+    NS_SWIFT_NAME(captureMacroRecordingCheckpoint(completion:));
++ (void)rewindMacroRecordingCheckpoint:(nonnull NSString *)path completion:(nonnull ARMSX2SaveStateCompletion)completion
+    NS_SWIFT_NAME(rewindMacroRecordingCheckpoint(_:completion:));
 + (void)undoLoadStateFromPath:(nonnull NSString *)path completion:(nullable ARMSX2SaveStateCompletion)completion NS_SWIFT_NAME(undoLoadState(fromPath:completion:));
 + (void)discardUndoLoadStateAtPath:(nonnull NSString *)path NS_SWIFT_NAME(discardUndoLoadState(atPath:));
 /// Delete holds the state beside the slot until `finishDeletingSaveStateInSlot`, so it can be undone.
@@ -432,6 +474,9 @@ extern NSString *_Nonnull const ARMSX2ChdErrorDomain;
 @end
 
 @interface ARMSX2Bridge (MemoryCards)
+
+// Returns a single bounded PS2 save payload, never an archive-supplied path.
++ (nullable NSData *)readPSVArchive:(nonnull NSURL *)archiveURL NS_SWIFT_NAME(readPSVArchive(_:));
 
 // Extracts the first .ps2 file from a ZIP into the memory-card directory.
 + (nullable NSString *)extractMemoryCardArchiveAtURL:(nonnull NSURL *)archiveURL

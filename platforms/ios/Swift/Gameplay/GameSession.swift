@@ -29,13 +29,7 @@ struct GameplayLaunchTransition: Identifiable {
     let showsFavoriteIndicator: Bool
     let usesSingleLineGameName: Bool
     let usesClearGlass: Bool
-}
-
-struct PendingJITGameBoot {
-    let isoName: String
-    let launchTransition: GameplayLaunchTransition?
-    let requiresShutdown: Bool
-    var automaticallyLoadLastState = true
+    var onlineGame: ISOEntry? = nil
 }
 
 struct EmulationOnlyPresentation: Equatable {
@@ -66,7 +60,6 @@ final class GameSession {
     private(set) var vmShutdownPending = false
     var bootDisclaimerMessage: String?
     var bootDisclaimerTitle = "BIOS"
-    var pendingJITGameBoot: PendingJITGameBoot?
     var pendingRestartGame: String?
     private(set) var automaticGameStartupPending: Bool
     @ObservationIgnored private var automaticGameStartupStarted = false
@@ -119,7 +112,9 @@ final class GameSession {
     private init() {
         // Read only persisted boot policy here, never SettingsStore.shared:
         // singleton initialization can itself reach AppState.
-        automaticGameStartupPending = SettingsStore._automaticLoadLastGameConfig.load()
+        // A device benchmark replays the last game without changing boot preferences.
+        let slot = Int(ProcessInfo.processInfo.environment["ARMSX2_BENCH_SLOT"] ?? "") ?? 0
+        automaticGameStartupPending = (1...10).contains(slot) || SettingsStore._automaticLoadLastGameConfig.load()
         shutdownObserver = NotificationCenter.default.addObserver(
             forName: .ARMSX2iOSVMDidShutdown,
             object: nil, queue: .main
@@ -182,7 +177,7 @@ final class GameSession {
     }
 
     /// Call immediately before a library boot. The value deliberately survives
-    /// JIT and shutdown gates so the accepted skin is ready before GameScreenView
+    /// the shutdown gate so the accepted skin is ready before GameScreenView
     /// mounts; the VM's canonical serial/CRC takes over once available.
     func prepareGameplayPadSelection(
         forSerial rawSerial: String?,
@@ -215,21 +210,9 @@ final class GameSession {
             }
             return
         }
-        if !bootGame(isoName: game), pendingJITGameBoot == nil {
+        if !bootGame(isoName: game) {
             automaticGameStartupPending = false
         }
-    }
-
-    // The App Store build has no JIT to ask for.
-    private var needsJITWarning: Bool {
-        !ARMSX2Bridge.isJITAvailable() && !ARMSX2Bridge.isAppStoreBuild()
-    }
-
-    @MainActor
-    func resumeAutomaticGameAfterJITIfReady() {
-        guard automaticGameStartupPending, pendingJITGameBoot != nil,
-              ARMSX2Bridge.isJITAvailable() else { return }
-        continuePendingJITGameBoot()
     }
 
     @discardableResult
@@ -243,14 +226,6 @@ final class GameSession {
             return false
         }
         guard requireBootableBIOS() else { return false }
-        guard !needsJITWarning else {
-            pendingJITGameBoot = PendingJITGameBoot(
-                isoName: isoName,
-                launchTransition: launchTransition,
-                requiresShutdown: false
-            )
-            return false
-        }
 
         return performBootGame(
             isoName: isoName,
@@ -288,7 +263,6 @@ final class GameSession {
                 )
             }
         }
-        pendingJITGameBoot = nil
         isEmulationOnlyMode = false
         emulationOnlyPresentation = .minimal
         emulationOnlyStartupReady = false
@@ -430,55 +404,6 @@ final class GameSession {
         automaticallyLoadLastState: Bool = true
     ) {
         guard requireBootableBIOS() else { return }
-        guard !needsJITWarning else {
-            pendingJITGameBoot = PendingJITGameBoot(
-                isoName: isoName,
-                launchTransition: launchTransition,
-                requiresShutdown: true,
-                automaticallyLoadLastState: automaticallyLoadLastState
-            )
-            return
-        }
-        performShutdownAndBoot(
-            isoName: isoName,
-            launchTransition: launchTransition,
-            automaticallyLoadLastState: automaticallyLoadLastState
-        )
-    }
-
-    func continuePendingJITGameBoot() {
-        guard let request = pendingJITGameBoot else { return }
-        pendingJITGameBoot = nil
-        guard requireBootableBIOS() else {
-            automaticGameStartupPending = false
-            return
-        }
-
-        if request.requiresShutdown {
-            performShutdownAndBoot(
-                isoName: request.isoName,
-                launchTransition: request.launchTransition,
-                automaticallyLoadLastState: request.automaticallyLoadLastState
-            )
-        } else {
-            performBootGame(
-                isoName: request.isoName,
-                launchTransition: request.launchTransition,
-                automaticallyLoadLastState: request.automaticallyLoadLastState
-            )
-        }
-    }
-
-    func cancelPendingJITGameBoot() {
-        pendingJITGameBoot = nil
-        automaticGameStartupPending = false
-    }
-
-    private func performShutdownAndBoot(
-        isoName: String,
-        launchTransition: GameplayLaunchTransition?,
-        automaticallyLoadLastState: Bool = true
-    ) {
         pendingBootAction = { [weak self] in
             self?.performBootGame(
                 isoName: isoName,

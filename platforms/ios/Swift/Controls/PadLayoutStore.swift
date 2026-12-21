@@ -170,6 +170,10 @@ final class PadLayoutStore {
     nonisolated static let perButtonIDs = ["triangle", "circle", "square", "cross", "up", "down", "left", "right"]
     nonisolated static let clusterMembers = ["dpad": ["up", "down", "left", "right"], "action": ["triangle", "circle", "square", "cross"]]
     nonisolated static let groupIDs = ["dpad", "action", "l1", "l2", "r1", "r2", "lstick", "rstick", "select", "start", "l3", "r3", "pressure"]
+    // Disabled shortcuts keep their saved positions without becoming built-in pad controls.
+    private static var storedGroupIDs: [String] {
+        groupIDs + PadFunction.allCases.map(\.layoutID) + PadMacroLibrary.shared.buttons.map(\.layoutID)
+    }
     // A stick tap already clicks L3 and R3 and the pressure modifier is an extra, so all three stay hidden until shown.
     nonisolated static let hiddenByDefault: Set<String> = ["l3", "r3", "pressure"]
 
@@ -274,7 +278,7 @@ final class PadLayoutStore {
     }
 
     func save() {
-        for id in Self.groupIDs {
+        for id in Self.storedGroupIDs {
             writePosition(portrait[id], section: "ARMSX2iOS/PadLayout/Portrait", id: id)
             writePosition(landscape[id], section: "ARMSX2iOS/PadLayout/Landscape", id: id)
         }
@@ -299,10 +303,10 @@ final class PadLayoutStore {
                 writeSizeKeysSentinel(section: "ARMSX2iOS/PadLayout/PerButtonLandscape", id: id)
             }
         }
-        writePositions(book, section: "ARMSX2iOS/PadLayout/Book", ids: Self.groupIDs)
+        writePositions(book, section: "ARMSX2iOS/PadLayout/Book", ids: Self.storedGroupIDs)
         writePositions(perButtonBook, section: "ARMSX2iOS/PadLayout/PerButtonBook", ids: Self.perButtonIDs)
         // Visibility: `0` = hidden, `1` = visible. Absent means visible (default).
-        for id in Self.groupIDs {
+        for id in Self.storedGroupIDs {
             let isVisible = snapshot().isControlVisible(id)
             ARMSX2Bridge.setINIFloat("ARMSX2iOS/PadLayout/ControlVisibility", key: id, value: isVisible ? 1.0 : 0.0)
         }
@@ -386,7 +390,7 @@ final class PadLayoutStore {
     }
 
     func load() {
-        for id in Self.groupIDs {
+        for id in Self.storedGroupIDs {
             // Portrait
             let px = ARMSX2Bridge.getINIFloat("ARMSX2iOS/PadLayout/Portrait", key: "\(id)_x", defaultValue: -1)
             if px >= 0 {
@@ -458,10 +462,10 @@ final class PadLayoutStore {
                 perButtonLandscape[id] = pos
             }
         }
-        book = readPositions(section: "ARMSX2iOS/PadLayout/Book", ids: Self.groupIDs)
+        book = readPositions(section: "ARMSX2iOS/PadLayout/Book", ids: Self.storedGroupIDs)
         perButtonBook = readPositions(section: "ARMSX2iOS/PadLayout/PerButtonBook", ids: Self.perButtonIDs)
         // Visibility: `0` = hidden, `1` = visible, absent = visible, or hidden for `hiddenByDefault`.
-        for id in Self.groupIDs {
+        for id in Self.storedGroupIDs {
             let value = ARMSX2Bridge.getINIFloat("ARMSX2iOS/PadLayout/ControlVisibility", key: id, defaultValue: -1)
             if value >= 0 {
                 controlVisibility[id] = (value > 0.5)

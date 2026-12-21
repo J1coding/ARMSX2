@@ -61,6 +61,18 @@ if((PCSX2_PGO_GENERATE OR PCSX2_PGO_PROFILE) AND NOT CMAKE_CXX_COMPILER_ID MATCH
 	message(FATAL_ERROR "PCSX2_PGO_GENERATE / PCSX2_PGO_PROFILE require Clang or AppleClang.")
 endif()
 
+# Optional local Apple Silicon matrix profile. A gameplay-trained profile
+# takes precedence. VIF uses its usual flags: focused training regressed large packets.
+set(_matrix_profile "${CMAKE_CURRENT_SOURCE_DIR}/../platforms/ios/build/vu-matrix.profdata")
+if(CMAKE_SYSTEM_NAME STREQUAL "iOS" AND ARMSX2_REAL_DEVICE AND CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND
+   NOT PCSX2_PGO_GENERATE AND NOT PCSX2_PGO_PROFILE AND EXISTS "${_matrix_profile}")
+	set_property(SOURCE VuCachedInterp.cpp APPEND PROPERTY COMPILE_OPTIONS
+		"-fprofile-use=${_matrix_profile}" -mllvm -static-func-full-module-prefix=false
+		-mllvm -disable-icp -Wno-profile-instr-unprofiled)
+	set_property(SOURCE VuCachedInterp.cpp APPEND PROPERTY OBJECT_DEPENDS "${_matrix_profile}")
+	message(STATUS "Using iOS matrix profile: ${_matrix_profile}")
+endif()
+
 if(PCSX2_PGO_GENERATE)
 	target_compile_options(PCSX2_FLAGS INTERFACE -fprofile-generate)
 	target_link_options(PCSX2 PUBLIC -fprofile-generate)

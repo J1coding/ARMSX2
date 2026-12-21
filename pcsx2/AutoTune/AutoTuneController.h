@@ -118,6 +118,8 @@ struct AutoTunePolicy
 	/// The EE waiting on the GS for more than this share of its time means the EE is blocked on the GS.
 	/// Also the stand-in for "GPU-bound" where there is no GPU timer.
 	double ee_blocked_on_gs_ratio = 0.25;
+	/// Count producer stalls even when the VU worker runs in short bursts.
+	double ee_blocked_on_vu1_ratio = 0.25;
 	/// The same for the IOP thread: an EE that spends more than this share of its time waiting for the IOP
 	/// thread to catch up or to stop for a hold reads as saturated (it is spinning), but is bound by the IOP.
 	double ee_blocked_on_iop_ratio = 0.25;

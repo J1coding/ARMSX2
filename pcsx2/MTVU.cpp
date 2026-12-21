@@ -140,6 +140,7 @@ void VU_Thread::Reset()
 	m_cached_read_pos = 0;
 	m_reserved_end = 0;
 	m_notify_pending = false;
+	m_eager_unpack = false;
 	m_ato_read_pos = 0;
 	m_read_pos = 0;
 	std::memset(&vif, 0, sizeof(vif));
@@ -202,8 +203,9 @@ void VU_Thread::ExecuteRingBuffer()
 				{
 					u32 vu_micro_addr = Read();
 					u32 size = Read();
-					CpuVU1->Clear(vu_micro_addr, size);
-					Read(&VU1.Micro[vu_micro_addr], size);
+					// Compare only after earlier writes have drained, never on the EE producer.
+					CpuVU1->WriteMicro(vu_micro_addr, &buffer[m_read_pos], size);
+					m_read_pos += size_u32(size);
 					break;
 				}
 				case MTVU_VU_WRITE_DATA:
@@ -578,6 +580,16 @@ void VU_Thread::ExecuteVU(u32 vu_addr, u32 vif_top, u32 vif_itop, u32 fbrst)
 	}
 }
 
+void VU_Thread::FinishUnpack(u32 size)
+{
+	// Publish only complete packets. During sustained VU pressure overlap
+	// large transfers with EE work before the next program launch.
+	if (m_eager_unpack && size >= 1024)
+		KickStart();
+	else
+		m_notify_pending = true;
+}
+
 void VU_Thread::VifUnpack(vifStruct& _vif, VIFregisters& _vifRegs, const u8* data, u32 size)
 {
 	MTVU_LOG("MTVU - VifUnpack!");
@@ -588,7 +600,7 @@ void VU_Thread::VifUnpack(vifStruct& _vif, VIFregisters& _vifRegs, const u8* dat
 	WriteRegs(&_vifRegs);
 	Write(size);
 	Write(data, size);
-	m_notify_pending = true;
+	FinishUnpack(size);
 }
 
 void VU_Thread::VifUnpack(vifStruct& _vif, VIFregisters& _vifRegs, const u8* data, u32 size, u32 tail0, u32 tail1)
@@ -605,7 +617,7 @@ void VU_Thread::VifUnpack(vifStruct& _vif, VIFregisters& _vifRegs, const u8* dat
 	tail[0] = tail0;
 	tail[1] = tail1;
 	m_write_pos += 2;
-	m_notify_pending = true;
+	FinishUnpack(size + 8);
 }
 
 void VU_Thread::WriteMicroMem(u32 vu_micro_addr, const void* data, u32 size)

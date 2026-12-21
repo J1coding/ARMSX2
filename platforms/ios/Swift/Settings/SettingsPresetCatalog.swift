@@ -9,6 +9,7 @@ struct PresetPicture: Equatable {
     var fxaa = false
     var casMode = 0
     var upscaler = 0
+    var textureUpscale = 0
     var shaders = false
     var tvShader = 0
 
@@ -32,6 +33,10 @@ struct PresetPicture: Equatable {
         if new.upscaler != upscaler {
             lines.append(presetChange("Spatial Upscaler", title(upscaler, in: SettingsOptions.upscaler),
                                       title(new.upscaler, in: SettingsOptions.upscaler)))
+        }
+        if new.textureUpscale != textureUpscale {
+            lines.append(presetChange("Texture Super Resolution", title(textureUpscale, in: SettingsOptions.textureUpscale),
+                                      title(new.textureUpscale, in: SettingsOptions.textureUpscale)))
         }
         if new.shaders != shaders {
             lines.append(presetChange("Shaders", onOff(shaders), onOff(new.shaders)))
@@ -57,7 +62,7 @@ extension SettingsStore {
     var presetPicture: PresetPicture {
         get {
             PresetPicture(resolution: upscaleMultiplier, fxaa: fxaa, casMode: casMode, upscaler: upscaler,
-                          shaders: shaderChainEnabled, tvShader: tvShader)
+                          textureUpscale: textureUpscale, shaders: shaderChainEnabled, tvShader: tvShader)
         }
         set {
             // Only what differs: each of these writes can make the renderer reload.
@@ -66,6 +71,7 @@ extension SettingsStore {
             if newValue.fxaa != old.fxaa { fxaa = newValue.fxaa }
             if newValue.casMode != old.casMode { casMode = newValue.casMode }
             if newValue.upscaler != old.upscaler { upscaler = newValue.upscaler }
+            if newValue.textureUpscale != old.textureUpscale { textureUpscale = newValue.textureUpscale }
             if newValue.shaders != old.shaders { shaderChainEnabled = newValue.shaders }
             if newValue.tvShader != old.tvShader { tvShader = newValue.tvShader }
         }

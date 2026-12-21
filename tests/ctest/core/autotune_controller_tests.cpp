@@ -1428,6 +1428,22 @@ TEST(AutoTuneController, ClassificationTable)
 	EXPECT_EQ(ctl.Classify(w), AutoTuneBottleneck::Iop);
 }
 
+TEST(AutoTuneController, BurstVu1WaitsDoNotTriggerAnEeUnderclock)
+{
+	AutoTuneController ctl;
+	auto w = Win(80.0);
+	w.ee_pct = 97;
+	w.mtvu_pct = 55;
+	w.ee_wait_vu1_ratio = 0.35;
+	EXPECT_EQ(ctl.Classify(w), AutoTuneBottleneck::Vu1);
+	w.ee_wait_vu1_ratio = 0.05;
+	EXPECT_EQ(ctl.Classify(w), AutoTuneBottleneck::Ee);
+	w.ee_wait_vu1_ratio = 0.35;
+	w.has_gpu_timer = true;
+	w.gpu_pct = 98;
+	EXPECT_EQ(ctl.Classify(w), AutoTuneBottleneck::Gpu);
+}
+
 TEST(AutoTuneController, AnEeBlockedOnTheIopThreadIsIopBoundNotEeBound)
 {
 	AutoTuneController ctl;

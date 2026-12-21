@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 enum SettingsPane: String, CaseIterable, Identifiable {
+    case quickSettings
     case language
     case appearance
     case appIcon
@@ -38,6 +39,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     case hardwareFixes
     case virtualPadSkins
     case virtualPadButtons
+    case virtualPadFunctions
     case virtualPadDynamic
     case menuSounds
     case appearanceBackground
@@ -56,9 +58,9 @@ enum SettingsPane: String, CaseIterable, Identifiable {
 
     /// The cards of the main list, top to bottom.
     static let rootGroups: [(title: String?, panes: [SettingsPane])] = [
-        (nil, [.language]),
+        (nil, [.quickSettings, .language]),
         ("Playing", [.settingsPresets, .emulator, .graphics, .framePacing, .audio, .overlay]),
-        ("Controls", [.virtualPad, .gameController]),
+        ("Controls", [.virtualPad, .gameController, .virtualPadFunctions]),
         ("Look", [.appearance, .shaders, .texturePacks]),
         ("Games and Saves", [.memoryCards, .retroAchievements, .discord, .storage, .network]),
         ("Help", helpPanes),
@@ -94,6 +96,8 @@ enum SettingsPane: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
+        case .quickSettings:
+            return "Quick Settings"
         case .language:
             return "Language"
         case .appearance:
@@ -166,6 +170,8 @@ enum SettingsPane: String, CaseIterable, Identifiable {
             return "Skins and Layouts"
         case .virtualPadButtons:
             return "Buttons and Sticks"
+        case .virtualPadFunctions:
+            return "Macro Studio"
         case .virtualPadDynamic:
             return "Dynamic Controls"
         case .menuSounds:
@@ -185,6 +191,8 @@ enum SettingsPane: String, CaseIterable, Identifiable {
 
     var icon: String {
         switch self {
+        case .quickSettings:
+            return "slider.horizontal.3"
         case .language:
             return "globe"
         case .appearance:
@@ -257,6 +265,8 @@ enum SettingsPane: String, CaseIterable, Identifiable {
             return "paintpalette"
         case .virtualPadButtons:
             return "dpad"
+        case .virtualPadFunctions:
+            return "timeline.selection"
         case .virtualPadDynamic:
             return "hand.draw"
         case .menuSounds:

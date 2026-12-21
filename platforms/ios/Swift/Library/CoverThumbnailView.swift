@@ -12,6 +12,7 @@ struct CoverThumbnailView: View {
     let width: CGFloat
     let height: CGFloat
     var cornerRadius: CGFloat = 10
+    var placeholderTint: Color?
 
     @State private var image: UIImage?
 
@@ -32,6 +33,8 @@ struct CoverThumbnailView: View {
                     .scaledToFill()
                     .frame(width: width, height: height)
                     .clipped()
+            } else if let placeholderTint {
+                tintedPlaceholder(placeholderTint)
             } else {
                 VStack(spacing: 6) {
                     Image(systemName: gameName.lowercased().hasSuffix(".chd") ? "archivebox" : "opticaldisc")
@@ -51,6 +54,36 @@ struct CoverThumbnailView: View {
             await loadThumbnail()
         }
         .accessibilityHidden(true)
+    }
+
+    private func tintedPlaceholder(_ tint: Color) -> some View {
+        let highlight = blendPaletteEffectColor(tint, .white, amount: 0.58)
+        let shade = blendPaletteEffectColor(tint, .black, amount: 0.66)
+        let label = gameName.lowercased().hasSuffix(".chd") ? "CHD" : "PS2"
+        return ZStack {
+            LinearGradient(colors: [highlight, tint, shade], startPoint: .topLeading, endPoint: .bottomTrailing)
+            RadialGradient(colors: [highlight.opacity(0.65), .clear], center: .topTrailing,
+                           startRadius: 0, endRadius: width)
+            Circle()
+                .strokeBorder(.white.opacity(0.18), lineWidth: width * 0.035)
+                .frame(width: width * 1.32)
+                .offset(x: width * 0.32, y: -height * 0.26)
+            Circle()
+                .fill(AngularGradient(colors: [shade, highlight, .white, tint, shade, highlight, shade],
+                                      center: .center))
+                .overlay { Circle().strokeBorder(.white.opacity(0.6)) }
+                .overlay { Circle().fill(shade).stroke(.white.opacity(0.75)).frame(width: width * 0.14) }
+                .frame(width: width * 0.64, height: width * 0.64)
+                .shadow(color: shade.opacity(0.5), radius: width * 0.07, y: width * 0.04)
+                .offset(y: -height * 0.12)
+            Text(verbatim: label)
+                .font(.system(size: width * 0.12, weight: .bold, design: .rounded))
+                .tracking(width * 0.025)
+                .foregroundStyle(.white)
+                .shadow(color: shade, radius: 2)
+                .offset(y: height * 0.18)
+        }
+        .frame(width: width, height: height)
     }
 
     @MainActor

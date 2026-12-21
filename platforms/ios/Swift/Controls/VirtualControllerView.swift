@@ -2,13 +2,30 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 import SwiftUI
+
+private struct MacroPlaybackArtworkKey: EnvironmentKey {
+    static let defaultValue: GameplayShortcutCoordinator? = nil
+}
+
+extension EnvironmentValues {
+    var macroPlaybackArtwork: GameplayShortcutCoordinator? {
+        get { self[MacroPlaybackArtworkKey.self] }
+        set { self[MacroPlaybackArtworkKey.self] = newValue }
+    }
+}
 import UIKit
 
 // Posted when a dynamic input zone classifies a touch as a tap, so the game
 // screen can reveal a hidden menu button the zones would otherwise swallow.
 let gameplaySurfaceTapNotification = Notification.Name("ARMSX2iOSGameplaySurfaceTap")
 
+extension EnvironmentValues {
+    @Entry var padBridge: EmulatorBridge? = nil
+}
+
 struct VirtualControllerView: View {
+    @Environment(\.padBridge) private var padBridge
+    private var bridge: EmulatorBridge { padBridge ?? .shared }
     @State private var settings = SettingsStore.shared
     @State private var dynamicSettings = SettingsStore.shared.dynamicThumbsticks
     @State private var skinLibrary = VPadSkinLibraryStore.shared
@@ -24,6 +41,15 @@ struct VirtualControllerView: View {
     /// The scale of a layout sized for its area, which keeps skins and touch areas inside a portrait deck.
     /// Sticks get it through their layout scale, the L3/R3 badge from here.
     var fitScale: CGFloat? = nil
+    var onFunction: ((PadFunction) -> Void)? = nil
+    var onMacro: ((PadMacroButton, PadMacroButtonEdge) -> Void)? = nil
+    var testMacroButton: PadMacroButton? = nil
+    @State private var functionKnob: UIImage?
+
+    private var useFixed: Bool { dynamicSettings.legacyThumbsticks }
+    private var useFloating: Bool { dynamicSettings.dynamicThumbsticks }
+    private var useSwipe: Bool { dynamicSettings.swipeCamera }
+    private var useGyro: Bool { dynamicSettings.gyroscopeCamera }
 
     @State private var v2Layout: SkinManifestRuntimeLayout? = nil
 
@@ -60,11 +86,31 @@ struct VirtualControllerView: View {
             h: h,
             fitScale: fitScale,
             isLandscape: isLandscape,
-            legacyThumbsticks: dynamicSettings.legacyThumbsticks,
-            swipeCamera: dynamicSettings.swipeCamera,
+            legacyThumbsticks: useFixed,
+            swipeCamera: useSwipe,
             inputSessionGeneration: inputSessionGeneration,
             inputZones: dynamicInputZones(w: w, h: h, usesLayoutZones: false)
         )
+    }
+
+    private func functionObstacles(_ size: CGSize) -> [CGRect] {
+        guard let layout = v2Layout else {
+            return layoutSnapshot.controlGeometries(size: size, landscape: isLandscape,
+                                                    analogStickScale: analogStickScale).map(\.hitFrame)
+        }
+        let sx = size.width / layout.mappingWidth
+        let sy = size.height / layout.mappingHeight
+        let scale = fitScale != nil && !isLandscape ? min(sx, sy) : max(sx, sy)
+        let w = layout.mappingWidth * scale, h = layout.mappingHeight * scale
+        return layout.controls.compactMap { control in
+            if case .inert = control.placement { return nil }
+            let frame = control.visualFrame
+            let edge = control.hitInsets
+            return CGRect(x: (size.width - w) / 2 + (frame.x - edge.left) * w,
+                          y: (size.height - h) / 2 + (frame.y - edge.top) * h,
+                          width: (frame.width + edge.left + edge.right) * w,
+                          height: (frame.height + edge.top + edge.bottom) * h)
+        }
     }
 
     var body: some View {
@@ -100,7 +146,34 @@ struct VirtualControllerView: View {
                     .environment(\.padSkinDescriptor, descriptor)
                     .environment(\.padUsesFullSkin, usesFullSkin)
                 }
-
+                if let onFunction {
+                    let saved = PadMacroLibrary.shared.enabledButtons
+                    let buttons = testMacroButton.map { test in
+                        saved.contains(where: { $0.id == test.id })
+                            ? saved.map { $0.id == test.id ? test : $0 }
+                            : saved + [test]
+                    } ?? saved
+                    if settings.controller.functionButtonMask != 0 || !buttons.isEmpty {
+                        PadFunctionStrip(controller: settings.controller, size: geo.size,
+                                         landscape: isLandscape,
+                                         layout: layoutSnapshot.placingFunctionButtons(size: geo.size, landscape: isLandscape,
+                                                                                       macroIDs: buttons.map(\.layoutID)) {
+                                             functionObstacles(geo.size)
+                                         },
+                                         descriptor: descriptor, knob: functionKnob, perform: onFunction, macroEdge: onMacro,
+                                         macroButtons: buttons, testButtonID: testMacroButton?.id)
+                            .zIndex(2)
+                    }
+                }
+                MacroFloatingStickPlaybackArtwork(
+                    size: geo.size,
+                    left: (useFloating || stickFloats(true, landscape: isLandscape)) && isVisible("lstick")
+                        ? pos("lstick", landscape: isLandscape) : nil,
+                    right: (useSwipe || useFloating || stickFloats(false, landscape: isLandscape)) && isVisible("rstick")
+                        ? pos("rstick", landscape: isLandscape) : nil
+                )
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
             }
         }
         // A DualShock does not mirror in Arabic or Kurdish, and layouts and touch areas are in left-to-right points.
@@ -117,17 +190,17 @@ struct VirtualControllerView: View {
         .onChange(of: skinDescriptor) { _, _ in
             ARMSX2VirtualPadMaskImageCache.prewarm(descriptor: effectiveSkinDescriptor)
         }
-        .onChange(of: dynamicSettings.swipeCamera) { _, _ in
+        .onChange(of: useSwipe) { _, _ in
             resetDynamicInputs()
             configureAuxiliaryInputs()
         }
-        .onChange(of: dynamicSettings.gyroscopeCamera) { _, _ in
+        .onChange(of: useGyro) { _, _ in
             configureAuxiliaryInputs()
         }
-        .onChange(of: dynamicSettings.legacyThumbsticks) { _, _ in
+        .onChange(of: useFixed) { _, _ in
             resetDynamicInputs()
         }
-        .onChange(of: dynamicSettings.dynamicThumbsticks) { _, _ in
+        .onChange(of: useFloating) { _, _ in
             resetDynamicInputs()
         }
         .onChange(of: dynamicSettings.convertSwipeToDynamicJoystick) { _, _ in
@@ -163,6 +236,15 @@ struct VirtualControllerView: View {
                 device: largeLayout ? .ipad : .iphone,
                 screenClass: SkinManifestRuntimeLayout.currentScreenClass()
             )
+            functionKnob = nil
+            if onFunction != nil, let directory = v2AssetsDirectory,
+               let stick = v2Layout?.controls.first(where: {
+                   if case .thumbstick(.left, _) = $0.placement { return true }
+                   return false
+               }) {
+                functionKnob = SkinManifestRuntimeLayout.image(
+                    forRelativePath: stick.knobAssetPath ?? stick.normalAssetPath, in: directory)
+            }
         }
         // A fold moves the pad to the other screen and its touches never end.
         .onChange(of: largeLayout) { resetDynamicInputs() }
@@ -348,7 +430,7 @@ struct VirtualControllerView: View {
         areaH: CGFloat
     ) -> some View {
         let p = pos(id, landscape: landscape)
-        if (p.floating.map { !$0 } ?? dynamicSettings.legacyThumbsticks) && !(!isLeft && dynamicSettings.swipeCamera) {
+        if ((p.floating.map { !$0 } ?? useFixed)) && !(!isLeft && useSwipe) {
             let center = CGPoint(x: p.x * areaW, y: p.y * areaH)
             StickView(
                 isLeft: isLeft,
@@ -365,7 +447,7 @@ struct VirtualControllerView: View {
 
     /// A stick's stored mode wins; an unset stick follows the global Dynamic Thumbsticks setting.
     private func stickFloats(_ isLeft: Bool, landscape: Bool) -> Bool {
-        pos(isLeft ? "lstick" : "rstick", landscape: landscape).floating ?? dynamicSettings.dynamicThumbsticks
+        pos(isLeft ? "lstick" : "rstick", landscape: landscape).floating ?? useFloating
     }
 
     private func floatingZone(_ isLeft: Bool, landscape: Bool, w: CGFloat, h: CGFloat) -> CGRect {
@@ -382,7 +464,7 @@ struct VirtualControllerView: View {
             min(max(dynamicSettings.rightThumbstickAreaScale, 1), 5)
         )
         let floats = { (isLeft: Bool) in
-            usesLayoutZones ? stickFloats(isLeft, landscape: isLandscape) : dynamicSettings.dynamicThumbsticks
+            usesLayoutZones ? stickFloats(isLeft, landscape: isLandscape) : useFloating
         }
         let zone = { (isLeft: Bool) in
             usesLayoutZones
@@ -395,7 +477,7 @@ struct VirtualControllerView: View {
                 floatingStick(isLeft: true, zone: leftZone, w: w, h: h, usesLayout: usesLayoutZones)
             }
 
-            if dynamicSettings.swipeCamera && isVisible("rstick") {
+            if useSwipe && isVisible("rstick") {
                 VirtualPadCameraSwipeView(
                     maximumTapDuration: dynamicSettings.tapMaximumDuration,
                     tapTravelTolerance: CGFloat(dynamicSettings.tapTravelTolerance),
@@ -440,7 +522,7 @@ struct VirtualControllerView: View {
                     },
                     onReleased: {
                         if let button = dynamicSettings.swipeReleaseActionButton {
-                            pulseVirtualPadActionButton(
+                            activeTouchActionSession.pulse(
                                 button,
                                 source: "cameraSwipe.release"
                             )
@@ -509,11 +591,11 @@ struct VirtualControllerView: View {
             home: home,
             onVector: { vector in
                 if isLeft {
-                    EmulatorBridge.shared.setLeftStick(x: Float(vector.x), y: Float(vector.y))
+                    bridge.setLeftStick(x: Float(vector.x), y: Float(vector.y))
                 } else {
                     activeTouchActionSession.left.updateCameraMotion(vector, source: .thumbstick)
                     activeTouchActionSession.right.updateCameraMotion(vector, source: .thumbstick)
-                    EmulatorBridge.shared.setRightStick(x: Float(vector.x), y: Float(vector.y))
+                    bridge.setRightStick(x: Float(vector.x), y: Float(vector.y))
                 }
             },
             onInteractionBegan: { actionController.interactionBegan() },
@@ -525,6 +607,8 @@ struct VirtualControllerView: View {
     }
 
     private func configureAuxiliaryInputs() {
+        swipeInput.bridge = bridge
+        gyroscopeInput.bridge = bridge
         swipeInput.onCameraMotion = { motion in
             activeTouchActionSession.left.updateCameraMotion(motion, source: .swipe)
             activeTouchActionSession.right.updateCameraMotion(motion, source: .swipe)
@@ -533,12 +617,12 @@ struct VirtualControllerView: View {
             activeTouchActionSession.left.updateCameraMotion(motion, source: .gyroscope)
             activeTouchActionSession.right.updateCameraMotion(motion, source: .gyroscope)
         }
-        if dynamicSettings.swipeCamera {
+        if useSwipe {
             swipeInput.start()
         } else {
             swipeInput.stop()
         }
-        gyroscopeInput.setEnabled(dynamicSettings.gyroscopeCamera)
+        gyroscopeInput.setEnabled(useGyro)
     }
 
     private func stopAuxiliaryInputs() {
@@ -547,12 +631,12 @@ struct VirtualControllerView: View {
         swipeInput.onCameraMotion = nil
         gyroscopeInput.onCameraMotion = nil
         activeTouchActionSession.reset()
-        EmulatorBridge.shared.resetVirtualPadAnalogInput()
+        bridge.resetVirtualPadAnalogInput()
     }
 
     private func resetDynamicInputs() {
         activeTouchActionSession.reset()
-        EmulatorBridge.shared.resetVirtualPadAnalogInput()
+        bridge.resetVirtualPadAnalogInput()
         inputSessionGeneration &+= 1
     }
 
@@ -717,5 +801,183 @@ struct VirtualControllerView: View {
                 }
             }
         }
+    }
+}
+
+/// A floating stick has no knob at rest, so replay draws its position at the configured home.
+private struct MacroFloatingStickPlaybackArtwork: View {
+    @Environment(\.macroPlaybackArtwork) private var playback
+    let size: CGSize
+    let left: PadGroupPosition?
+    let right: PadGroupPosition?
+
+    var body: some View {
+        if let axes = playback?.displayedMacroSticks {
+            ForEach(PadMacroJoystick.allCases) { joystick in
+                if let position = joystick == .left ? left : right {
+                    let axis = joystick.axes(in: axes)
+                    if axis != 0x7f7f {
+                        ZStack {
+                            Circle().strokeBorder(.white.opacity(0.48), lineWidth: 1)
+                                .frame(width: 55, height: 55)
+                            Circle().fill(.cyan.opacity(0.70))
+                                .frame(width: 22, height: 22)
+                                .offset(x: CGFloat(Int(axis & 255) - 127) / 128 * 16,
+                                        y: CGFloat(Int(axis >> 8) - 127) / 128 * 16)
+                        }
+                        .position(x: position.x * size.width, y: position.y * size.height)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Use the actual left knob, even when a floating stick replaces it on screen.
+struct PadFunctionIcon: View {
+    var function: PadFunction? = nil
+    var customSymbol: String? = nil
+    let descriptor: VPadSkinDescriptor
+    var knob: UIImage?
+    @State private var appearance = SettingsStore.shared.controller
+
+    private var usesText: Bool { function == .eePlus || function == .eeMinus || function == .turbo }
+
+    var body: some View {
+        let image = knob ?? ControllerAsset.image(
+            named: ControllerAsset.analogStickFileName(isLeft: true, descriptor: descriptor),
+            descriptor: descriptor
+        )
+        ZStack {
+            Group {
+                if let image { Image(uiImage: image).resizable().scaledToFit() }
+                else { Circle().fill(.thinMaterial).overlay { Circle().strokeBorder(.primary.opacity(0.35)) } }
+            }
+            .opacity(1 - Double(min(max(appearance.functionIconTransparency, 0), 1)))
+            Group {
+                switch function {
+                case .eePlus, .eeMinus: Text(verbatim: function?.label ?? "")
+                case .turbo: Text(verbatim: "10×")
+                default: Image(systemName: customSymbol ?? function?.icon ?? "play.fill")
+                }
+            }
+                .font(.system(size: 15, weight: .bold, design: .rounded))
+                .foregroundStyle(.white)
+                .shadow(color: .black.opacity(Double(min(max(appearance.functionShadow, 0), 1))), radius: 1.5, y: 0.5)
+                .shadow(color: .black.opacity(Double(min(max(appearance.functionShadow, 0), 1)) * 0.6), radius: 1)
+                .opacity(1 - Double(min(max(usesText ? appearance.functionTextTransparency : appearance.functionIconTransparency, 0), 1)))
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+private struct PadFunctionStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    let opacity: Double
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduced ? 0.88 : 1)
+            .brightness(configuration.isPressed ? 0.22 : 0)
+            .opacity(configuration.isPressed ? 1 : opacity)
+            .animation(reduced ? nil : .snappy(duration: 0.16), value: configuration.isPressed)
+    }
+}
+
+private struct PadFunctionStrip: View {
+    let controller: SettingsStore.Controller
+    let size: CGSize
+    let landscape: Bool
+    let layout: PadLayoutSnapshot
+    let descriptor: VPadSkinDescriptor
+    let knob: UIImage?
+    let perform: (PadFunction) -> Void
+    let macroEdge: ((PadMacroButton, PadMacroButtonEdge) -> Void)?
+    let macroButtons: [PadMacroButton]
+    let testButtonID: UUID?
+
+    var body: some View {
+        ZStack {
+            ForEach(PadFunction.selected(controller.functionButtonMask)) { function in
+                shortcut(id: function.layoutID, title: SettingsStore.shared.localized(function.label),
+                         artwork: PadFunctionIcon(function: function, descriptor: descriptor, knob: knob)) {
+                    perform(function)
+                }
+            }
+            if let macroEdge {
+                ForEach(macroButtons) { button in
+                    if layout.isControlVisible(button.layoutID) || button.id == testButtonID {
+                        let p = layout.position(for: button.layoutID, landscape: landscape)
+                        PadMacroTouchButton(button: button, position: p, descriptor: descriptor, knob: knob,
+                                            opacity: Double(controller.padOpacity) * Double(p.opacity),
+                                            isTest: button.id == testButtonID, haptics: controller.hapticFeedback,
+                                            send: macroEdge)
+                            .position(x: p.x * size.width, y: p.y * size.height)
+                            .zIndex(button.id == testButtonID ? 1 : 0)
+                    }
+                }
+            }
+        }
+        .frame(width: size.width, height: size.height)
+    }
+
+    @ViewBuilder
+    private func shortcut(id: String, title: String, artwork: PadFunctionIcon, action: @escaping () -> Void) -> some View {
+        if layout.isControlVisible(id) {
+            let p = layout.position(for: id, landscape: landscape)
+            Button {
+                if controller.hapticFeedback { GameEventHaptics.shared.light.impactOccurred() }
+                action()
+            } label: {
+                artwork
+                    .frame(width: 39, height: 39)
+                    .scaleEffect(x: p.scaleX, y: p.scaleY)
+                    .frame(width: PadLayoutMetrics.touchLength(baseLength: 39, hitScale: p.hitScaleX),
+                           height: PadLayoutMetrics.touchLength(baseLength: 39, hitScale: p.hitScaleY))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PadFunctionStyle(opacity: Double(controller.padOpacity) * Double(p.opacity)))
+            .accessibilityLabel(title)
+            .position(x: p.x * size.width, y: p.y * size.height)
+        }
+    }
+}
+
+private struct PadMacroTouchButton: View {
+    let button: PadMacroButton
+    let position: PadGroupPosition
+    let descriptor: VPadSkinDescriptor
+    let knob: UIImage?
+    let opacity: Double
+    let isTest: Bool
+    let haptics: Bool
+    let send: (PadMacroButton, PadMacroButtonEdge) -> Void
+    @State private var pressed = false
+
+    var body: some View {
+        UIKitPadPressSurface(onPress: { down in
+            pressed = down
+            if down && haptics { GameEventHaptics.shared.light.impactOccurred() }
+            send(button, down ? .down : .up)
+        }, onCancel: {
+            pressed = false
+            send(button, .cancel)
+        }) {
+            PadFunctionIcon(customSymbol: button.symbol, descriptor: descriptor, knob: knob)
+                .frame(width: 39, height: 39)
+                .overlay {
+                    if isTest { Circle().strokeBorder(.cyan, lineWidth: 2) }
+                }
+                .scaleEffect(x: position.scaleX * (pressed ? 0.88 : 1), y: position.scaleY * (pressed ? 0.88 : 1))
+                .opacity(pressed || isTest ? 1 : opacity)
+                .allowsHitTesting(false)
+        }
+        .frame(width: PadLayoutMetrics.touchLength(baseLength: 39, hitScale: position.hitScaleX),
+               height: PadLayoutMetrics.touchLength(baseLength: 39, hitScale: position.hitScaleY))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(isTest ? "Test Button: \(button.title)" : button.title)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { send(button, .activate) }
+        .onDisappear { send(button, .cancel) }
     }
 }

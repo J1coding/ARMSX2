@@ -111,17 +111,20 @@ func ARMSX2UsesUIKitPadPressSurface() -> Bool {
 struct UIKitPadPressSurface<Content: View>: UIViewRepresentable {
     let content: Content
     let onPress: (Bool) -> Void
+    let onCancel: (() -> Void)?
 
     init(
         onPress: @escaping (Bool) -> Void,
+        onCancel: (() -> Void)? = nil,
         @ViewBuilder content: () -> Content
     ) {
         self.content = content()
         self.onPress = onPress
+        self.onCancel = onCancel
     }
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(content: content, onPress: onPress)
+        Coordinator(content: content, onPress: onPress, onCancel: onCancel)
     }
 
     func makeUIView(context: Context) -> UIButton {
@@ -129,8 +132,11 @@ struct UIKitPadPressSurface<Content: View>: UIViewRepresentable {
         button.backgroundColor = .clear
         button.isExclusiveTouch = false
 
-        button.addTarget(context.coordinator, action: #selector(Coordinator.touchDown), for: [.touchDown, .touchDragEnter])
-        button.addTarget(context.coordinator, action: #selector(Coordinator.touchUp), for: [.touchUpInside, .touchUpOutside, .touchCancel, .touchDragExit])
+        button.addTarget(context.coordinator, action: #selector(Coordinator.touchDown),
+                         for: onCancel == nil ? [.touchDown, .touchDragEnter] : .touchDown)
+        button.addTarget(context.coordinator, action: #selector(Coordinator.touchUp), for: .touchUpInside)
+        button.addTarget(context.coordinator, action: #selector(Coordinator.touchCancelled),
+                         for: [.touchUpOutside, .touchCancel, .touchDragExit])
 
         let hostedView = context.coordinator.hostingController.view!
         hostedView.backgroundColor = .clear
@@ -149,6 +155,7 @@ struct UIKitPadPressSurface<Content: View>: UIViewRepresentable {
 
     func updateUIView(_ uiView: UIButton, context: Context) {
         context.coordinator.onPress = onPress
+        context.coordinator.onCancel = onCancel
         context.coordinator.hostingController.rootView = content
     }
 
@@ -161,20 +168,22 @@ struct UIKitPadPressSurface<Content: View>: UIViewRepresentable {
         coordinator.hostingController.willMove(toParent: nil)
         coordinator.hostingController.view?.removeFromSuperview()
         coordinator.hostingController.removeFromParent()
-        coordinator.releasePress()
+        coordinator.touchCancelled()
     }
 
     @MainActor
     final class Coordinator: NSObject {
         let hostingController: UIHostingController<Content>
         var onPress: (Bool) -> Void
+        var onCancel: (() -> Void)?
         private var isPressed = false
 
-        init(content: Content, onPress: @escaping (Bool) -> Void) {
+        init(content: Content, onPress: @escaping (Bool) -> Void, onCancel: (() -> Void)?) {
             self.hostingController = UIHostingController(rootView: content)
             // Else a button by the camera or home indicator is drawn off its touch area.
             hostingController.safeAreaRegions = []
             self.onPress = onPress
+            self.onCancel = onCancel
         }
 
         @objc func touchDown() {
@@ -188,6 +197,16 @@ struct UIKitPadPressSurface<Content: View>: UIViewRepresentable {
 
         @objc func touchUp() {
             releasePress()
+        }
+
+        @objc func touchCancelled() {
+            guard isPressed else { return }
+            if let onCancel {
+                isPressed = false
+                onCancel()
+            } else {
+                releasePress()
+            }
         }
 
         func releasePress() {

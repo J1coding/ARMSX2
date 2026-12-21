@@ -137,7 +137,10 @@ namespace PadScript
 	void SetPad(u8 pad, const std::optional<PadFrame>& state);
 
 	/// Replaces any running script. With `at_load` the script waits for the next savestate load.
-	void StartScript(std::vector<Event> events, bool at_load);
+	// Optional EE-thread observer for scripted benchmarks. It runs under the
+	// script lock; keep it read-only and do not call back into PadScript.
+	using FrameObserver = void (*)(u32 frame);
+	void StartScript(std::vector<Event> events, bool at_load, FrameObserver observer = nullptr);
 	void StopScript();
 
 	/// Records the pads in `pad_mask` (0: every DualShock 2 connected at the start) to `path`, which is opened

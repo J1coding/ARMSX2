@@ -286,8 +286,8 @@ struct PlayStation3XMBMartMetalSurface: UIViewRepresentable {
         @MainActor
         func attach(to view: MTKView) {
             guard renderer == nil else { return }
-            guard let renderer = PlayStation3XMBMartMetalRenderer(
-                view: view,
+            guard let device = view.device, let renderer = PlayStation3XMBMartMetalRenderer(
+                device: device,
                 renderMode: renderMode,
                 sessionStartTime: sessionStartTime,
                 geometryDetailScale: geometryDetailScale
@@ -319,6 +319,7 @@ struct PlayStation3XMBMartMetalSurface: UIViewRepresentable {
 // Native SwiftUI adaptation of Mart's MIT-licensed PlayStation 3 XMB recreation.
 struct PlayStation3XMBByMartBackground: View {
     let theme: DynamicBackgroundTheme
+    @Environment(\.wallpaperFrame) private var still
     @Environment(\.menuBackgroundSessionStart) private var menuBackgroundSessionStart
 
     @ViewBuilder
@@ -328,28 +329,26 @@ struct PlayStation3XMBByMartBackground: View {
                 PlayStation4WavesBackground(theme: theme, showsWaves: false)
                     .dynamicWallpaperSwiftUIRenderSurface(opaque: true)
 
-                PlayStation3XMBMartMetalSurface(
-                    settings: settings,
-                    theme: theme,
-                    sessionStartTime: menuBackgroundSessionStart.timeIntervalSinceReferenceDate,
-                    renderMode: .foregroundOnly
-                )
+                wave(.foregroundOnly)
             }
             .ignoresSafeArea()
             .accessibilityHidden(true)
         } else {
-            PlayStation3XMBMartMetalSurface(
-                settings: settings,
-                theme: theme,
-                sessionStartTime: menuBackgroundSessionStart.timeIntervalSinceReferenceDate
-            )
+            wave(.fullBackground)
             .ignoresSafeArea()
             .accessibilityHidden(true)
         }
     }
 
-    private var settings: PlayStation3XMBSettings {
-        theme.particleSettings.playStation3XMB
+    @ViewBuilder private func wave(_ mode: PlayStation3XMBMartRenderMode) -> some View {
+        if let image = still?.wave {
+            Image(decorative: image, scale: 1).resizable()
+        } else {
+            PlayStation3XMBMartMetalSurface(
+                settings: theme.particleSettings.playStation3XMB,
+                theme: theme, sessionStartTime: menuBackgroundSessionStart.timeIntervalSinceReferenceDate,
+                renderMode: mode)
+        }
     }
 }
 

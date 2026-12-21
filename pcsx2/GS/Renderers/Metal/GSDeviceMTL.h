@@ -82,7 +82,7 @@ struct PipelineSelectorExtrasMTL
 		this->blend_op = static_cast<GSDevice::BlendOp>(blend.op);
 		this->src_factor_alpha = static_cast<GSDevice::BlendFactor>(blend.src_factor_alpha);
 		this->dst_factor_alpha = static_cast<GSDevice::BlendFactor>(blend.dst_factor_alpha);
-		this->blend_enable = blend.enable;
+		this->blend_enable = blend.IsEffective(cms);
 		this->has_depth   = has_depth;
 		this->has_stencil = has_stencil;
 		this->has_rt1     = has_rt1;
@@ -316,6 +316,11 @@ public:
 	MRCOwned<id<MTLFunction>> m_hw_vs[6 << 3];
 	std::unordered_map<PSSelector, MRCOwned<id<MTLFunction>>> m_hw_ps;
 	std::unordered_map<PipelineSelectorMTL, MRCOwned<id<MTLRenderPipelineState>>> m_hw_pipeline;
+	struct PipelineWarmup;
+	std::unique_ptr<PipelineWarmup> m_warmup;
+	MRCOwned<id<MTLRenderPipelineState>> BuildHWPipeline(const PipelineSelectorMTL& key, MTLFunctionConstantValues* constants, bool warm);
+	void SetGameIdentity(const std::string& serial, u32 crc) override;
+	void PrepareShaderCacheClear() override;
 
 	MRCOwned<MTLRenderPassDescriptor*> m_render_pass_desc[16];
 	MRCOwned<MTLRenderPassDescriptor*> m_full_rov_render_pass_desc;

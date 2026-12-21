@@ -58,7 +58,13 @@ enum PadEditorSaveScope {
 @MainActor
 @Observable
 final class PadEditor {
-    static let pieceIDs = PadLayoutStore.perButtonIDs + PadLayoutStore.groupIDs.filter { $0 != "action" && $0 != "dpad" }
+    private static var functionIDs: [String] {
+        PadFunction.selected(SettingsStore.shared.controller.functionButtonMask).map(\.layoutID)
+            + PadMacroLibrary.shared.enabledButtons.map(\.layoutID)
+    }
+    static var pieceIDs: [String] {
+        PadLayoutStore.perButtonIDs + PadLayoutStore.groupIDs.filter { $0 != "action" && $0 != "dpad" } + functionIDs
+    }
     static let snapReach = 6 as CGFloat
     static let margin = 16 as CGFloat
     static let undoDepth = 100
@@ -116,7 +122,17 @@ final class PadEditor {
 
     /// The draft as this slot stores it, with no rows while it follows the built-in pad.
     var stored: PadLayoutSnapshot { slot == .book ? draft.inBook() : draft }
-    var renderSnapshot: PadLayoutSnapshot { stored.filled(area.defaults, landscape: slot.isLandscape) }
+    var renderSnapshot: PadLayoutSnapshot {
+        let base = stored.filled(area.defaults, landscape: slot.isLandscape)
+        guard !Self.functionIDs.isEmpty else { return base }
+        return base.placingFunctionButtons(size: area.size, landscape: slot.isLandscape) {
+            let displayed = area.fit.map {
+                base.fittedToPortraitDeck($0, size: area.size, analogStickScale: area.analogStickScale)
+            } ?? base
+            return displayed.controlGeometries(size: area.size, landscape: slot.isLandscape,
+                                              analogStickScale: area.analogStickScale).map(\.hitFrame)
+        }
+    }
 
     /// The snapshot as play lays it out in the area, fitted on the Duo's portrait deck.
     func shownSnapshot() -> PadLayoutSnapshot {
@@ -149,7 +165,7 @@ final class PadEditor {
         guard area.size.width > 0, area.size.height > 0 else { return [] }
         return shownSnapshot().controlGeometries(
             size: area.size, landscape: slot.isLandscape, analogStickScale: area.analogStickScale, includeHidden: true,
-            joined: joined ?? joinedClusters
+            joined: joined ?? joinedClusters, functionIDs: Self.functionIDs
         )
     }
 
@@ -392,7 +408,8 @@ final class PadEditor {
     private func positioned(_ id: String, at centre: CGPoint) -> PadGroupPosition {
         var p = resolved(id)
         p.x = min(max(centre.x / area.size.width, 0), 1)
-        p.y = area.fit?.storedY(centre.y / area.size.height) ?? min(max(centre.y / area.size.height, 0), 1)
+        let fit = isExtraPadButton(id) ? nil : area.fit
+        p.y = fit?.storedY(centre.y / area.size.height) ?? min(max(centre.y / area.size.height, 0), 1)
         return p
     }
 

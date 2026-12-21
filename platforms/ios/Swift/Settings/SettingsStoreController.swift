@@ -12,6 +12,12 @@ extension SettingsStore {
 
         // ── Gamepad / UI ──
         var padOpacity: Float = 0.6 { didSet { commit(Self._padOpacityConfig, padOpacity) } }
+        var functionButtonMask = 0 { didSet { commit(Self._functionButtonMaskConfig, functionButtonMask) } }
+        var functionButtonsBelow = false { didSet { commit(Self._functionButtonsBelowConfig, functionButtonsBelow) } }
+        var functionIconTransparency: Float = 0 { didSet { commit(Self._functionIconTransparencyConfig, functionIconTransparency) } }
+        var functionTextTransparency: Float = 0 { didSet { commit(Self._functionTextTransparencyConfig, functionTextTransparency) } }
+        var functionShadow: Float = 1 { didSet { commit(Self._functionShadowConfig, functionShadow) } }
+        var macroRecordJoysticks = true { didSet { commit(Self._macroRecordJoysticksConfig, macroRecordJoysticks) } }
         var phoneRumbleStrength: Float = 0.25 { didSet { commit(Self._phoneRumbleStrengthConfig, phoneRumbleStrength) } }
         var increaseRumbleDurationAndInterpolation: Bool = true {
             didSet { commit(Self._increaseRumbleDurationAndInterpolationConfig, increaseRumbleDurationAndInterpolation) }
@@ -187,6 +193,12 @@ extension SettingsStore {
             suppressINIWrites = true
             defer { suppressINIWrites = false }
             padOpacity = Self._padOpacityConfig.load()
+            functionButtonMask = Self._functionButtonMaskConfig.load()
+            functionButtonsBelow = Self._functionButtonsBelowConfig.load()
+            functionIconTransparency = Self._functionIconTransparencyConfig.load()
+            functionTextTransparency = Self._functionTextTransparencyConfig.load()
+            functionShadow = Self._functionShadowConfig.load()
+            macroRecordJoysticks = Self._macroRecordJoysticksConfig.load()
             hapticFeedback = Self._hapticFeedbackConfig.load()
             gameRumbleStrength = Self._gameRumbleStrengthConfig.load()
             pressureModifier = Self._pressureModifierConfig.load()

@@ -14,6 +14,7 @@ enum PlayStationRibbonSizing {
 struct PlayStation3SplinesBackground: View {
     let theme: DynamicBackgroundTheme
     let ribbonSizing: PlayStationRibbonSizing
+    @Environment(\.wallpaperFrame) private var still
     @Environment(\.uiFrameRateConfiguration) private var frameRates
 
     var body: some View {
@@ -251,7 +252,7 @@ struct PlayStation3SplinesBackground: View {
             * (0.09 + CGFloat(index % 4) * 0.008)
             * CGFloat(settings.waveAmplitude)
 
-        let sampleCount = frameRates.scaledDynamicGeometryCount(32, minimum: 12)
+        let sampleCount = still == nil ? frameRates.scaledDynamicGeometryCount(32, minimum: 12) : 256
         let points = (0...sampleCount).map { step in
             let progress = CGFloat(step) / CGFloat(sampleCount)
             let progressValue = Double(progress)

@@ -53,7 +53,7 @@ struct GameLibraryCoverFlowCard: View {
             + metadataHeight
 
         return Button {
-            actions.open(game)
+            actions.activateLibraryCard(game)
         } label: {
             ZStack(alignment: .top) {
                 VStack(spacing: interTextSpacing) {
@@ -68,6 +68,11 @@ struct GameLibraryCoverFlowCard: View {
                             glowAllowed: glowAllowed,
                             visualEffectsEnabled: visualEffectsEnabled
                         )
+                        .overlay(alignment: .bottom) {
+                            if actions.arrangingGames {
+                                GameDownloadBadge(game: game, addOns: actions.editor.catalog.addOns).padding(4)
+                            }
+                        }
                         .overlay(alignment: .topTrailing) {
                             if !style.hideFavoriteButton {
                                 GameLibraryFavoriteButton(
@@ -216,7 +221,7 @@ struct GameLibraryCoverFlowCard: View {
         .observeGameLibraryCardLongPress(
             onTouchBegan: actions.suppressThemeShortcutForGameCardTouch
         ) {
-            actions.handleGameContextMenuLongPress(for: game)
+            actions.handleGameCardHold(game)
         }
         .accessibilityLabel(game.displayName)
         .accessibilityValue(game.hasOwnSettings ? style.ownSettingsLabel : "")

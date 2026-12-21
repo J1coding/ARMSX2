@@ -338,6 +338,7 @@ namespace PadScript
 			Phase script_phase = Phase::Idle;
 			Sequencer script;
 			u32 script_frame = 0;
+			FrameObserver observer = nullptr;
 
 			Phase rec_phase = Phase::Idle;
 			std::string rec_path;
@@ -510,10 +511,11 @@ namespace PadScript
 		s.client[pad] = state;
 	}
 
-	void StartScript(std::vector<Event> events, bool at_load)
+	void StartScript(std::vector<Event> events, bool at_load, FrameObserver observer)
 	{
 		std::lock_guard lock(s.lock);
 		s.script = Sequencer(std::move(events));
+		s.observer = observer;
 		s.script_frame = 0;
 		s.script_phase = at_load ? Phase::Armed : Phase::Pending;
 	}
@@ -588,6 +590,8 @@ namespace PadScript
 		else if (s.script_phase == Phase::Running)
 		{
 			s.script.Advance(++s.script_frame);
+			if (s.observer)
+				s.observer(s.script_frame);
 		}
 		if (s.script_phase == Phase::Running && s.script.Finished())
 			s.script_phase = Phase::Idle;

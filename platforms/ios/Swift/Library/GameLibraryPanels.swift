@@ -11,6 +11,7 @@ struct LibraryPerGameSettingsOverlay: View {
     let game: ISOEntry
     let preloadedSettings: [ARMSX2PerGameKey: Any]?
     let initiallySelectsShaders: Bool
+    let initiallySelectsGraphics: Bool
     let controllerInput: MenuControllerInputRouter?
     let onDone: () -> Void
 
@@ -23,6 +24,7 @@ struct LibraryPerGameSettingsOverlay: View {
                 game: game,
                 preloadedSettings: preloadedSettings,
                 initiallySelectsShaders: initiallySelectsShaders,
+                initiallySelectsGraphics: initiallySelectsGraphics,
                 controllerInput: controllerInput,
                 onDone: onDone
             )
@@ -97,6 +99,7 @@ struct GameLibraryForegroundPanel<Content: View>: View {
 }
 
 struct GameInfoPanel: View {
+    @State private var launchLinkCopied = false
     @Environment(\.dismiss) private var dismiss
     @State private var settings = SettingsStore.shared
 
@@ -160,6 +163,16 @@ struct GameInfoPanel: View {
                                 ProgressView()
                             }
                         }
+                    }
+                }
+
+                Section {
+                    Button {
+                        UIPasteboard.general.string = ARMSX2DeepLinkHandler.launchURL(forISO: game.name)
+                        launchLinkCopied = true
+                    } label: {
+                        Label(settings.localized(launchLinkCopied ? "Launch Link Copied" : "Copy Launch Link"),
+                              systemImage: launchLinkCopied ? "checkmark" : "doc.on.doc")
                     }
                 }
 

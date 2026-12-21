@@ -219,6 +219,7 @@ struct QuickMenuView: View {
         case .cheats: ControllerTargetID.cheats
         case .retroAchievements: ControllerTargetID.retroAchievements
         case .padLayout: ControllerTargetID.editPadLayout
+        case .functionButtons: ControllerTargetID.functionButtons
         case .resetROM: ControllerTargetID.resetROM
         case .clearCache: ControllerTargetID.clearCache
         case .changeDisc: ControllerTargetID.changeDisc
@@ -289,6 +290,8 @@ struct QuickMenuView: View {
             onOpen(.gameController)
         } else if matches("Controller Skin") {
             onOpen(.controllerSkin)
+        } else if matches("Macro Studio") {
+            onOpen(.functionButtons)
         } else if matches("Edit Virtual Pad Layout") {
             onOpen(.padLayout)
         } else if matches("Save / Load States") {
@@ -673,6 +676,13 @@ struct QuickMenuView: View {
             ) {
                 onOpen(.padLayout)
             }
+        }
+        OverlayActionRow(
+            controllerNavigationID: ControllerTargetID.functionButtons,
+            label: settings.localized("Macro Studio"),
+            systemImage: "plus.circle"
+        ) {
+            onOpen(.functionButtons)
         }
     }
 

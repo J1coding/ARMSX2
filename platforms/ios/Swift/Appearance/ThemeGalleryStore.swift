@@ -207,7 +207,8 @@ struct AppearanceThemeSnapshot: Codable {
         gameLibraryViewOptions = GameLibraryViewOptionsSnapshot()
     }
 
-    @MainActor func restore(to settings: SettingsStore.Appearance) {
+    @MainActor func restore(to settings: SettingsStore.Appearance, preservingStill: Bool = false) {
+        let keepStill = preservingStill && settings.usesThemeStill
         var transaction = Transaction(animation: nil)
         transaction.disablesAnimations = true
         withTransaction(transaction) {
@@ -241,7 +242,7 @@ struct AppearanceThemeSnapshot: Codable {
             settings.controllerFocusBoxAnimationSpeed = controllerFocusBoxAnimationSpeed
             settings.controllerFocusBoxGlowIntensity = controllerFocusBoxGlowIntensity
             settings.focusOrbsEnabled = focusOrbsEnabled
-            settings.dynamicBackgroundsEnabled = dynamicBackgroundsEnabled
+            settings.dynamicBackgroundsEnabled = dynamicBackgroundsEnabled && !keepStill
             settings.dynamicAppearancePreferences = dynamicAppearancePreferences
             settings.backgroundPrimaryAsset = backgroundPrimaryAsset
             settings.backgroundLandscapeAsset = backgroundLandscapeAsset
@@ -458,7 +459,7 @@ final class ThemeGalleryStore {
             if preservingCustomTheme {
                 preserveCustomTheme(settings)
             }
-            theme.snapshot.restore(to: settings)
+            theme.snapshot.restore(to: settings, preservingStill: true)
             setActiveSavedTheme(id)
         }
     }
@@ -488,6 +489,20 @@ final class ThemeGalleryStore {
         _ preset: ControllerUIThemePreset,
         to settings: SettingsStore.Appearance
     ) -> Bool {
+        guard var bundledSnapshot = bundledSnapshot(for: preset) else { return false }
+        bundledSnapshot.focusOrbsEnabled = settings.focusOrbsEnabled
+        if preset == .enderPearlPul {
+            bundledSnapshot.restoreColoursAndDynamicBackground(to: settings)
+            settings.controllerFocusBoxStyle = .glowingCorners
+        } else {
+            bundledSnapshot.restore(to: settings)
+        }
+        settings.controllerCustomThemeBase = preset
+        settings.controllerUIThemePreset = preset
+        return true
+    }
+
+    func bundledSnapshot(for preset: ControllerUIThemePreset) -> AppearanceThemeSnapshot? {
         let resourceName: String
         switch preset {
         case .purpleMilk:
@@ -495,7 +510,7 @@ final class ThemeGalleryStore {
         case .enderPearlPul:
             resourceName = "Ender-Pearl-Pul.armsx2-theme"
         default:
-            return false
+            return nil
         }
 
         guard let url = Bundle.main.url(
@@ -509,12 +524,10 @@ final class ThemeGalleryStore {
               ),
               document.format == AppearanceThemeTransferDocument.format,
               document.version == 1 else {
-            return false
+            return nil
         }
-        let preservesOrbVisibility = settings.focusOrbsEnabled
+
         var bundledSnapshot = document.snapshot
-        // Orb visibility is an explicit user preference, not part of a theme.
-        bundledSnapshot.focusOrbsEnabled = preservesOrbVisibility
         if preset == .enderPearlPul {
             // This bundled preset must remain self-contained. The original
             // imported document referenced a machine-local video and enabled
@@ -522,15 +535,7 @@ final class ThemeGalleryStore {
             bundledSnapshot.backgroundPrimaryAsset = nil
             bundledSnapshot.backgroundLandscapeAsset = nil
         }
-        if preset == .enderPearlPul {
-            bundledSnapshot.restoreColoursAndDynamicBackground(to: settings)
-            settings.controllerFocusBoxStyle = .glowingCorners
-        } else {
-            bundledSnapshot.restore(to: settings)
-        }
-        settings.controllerCustomThemeBase = preset
-        settings.controllerUIThemePreset = preset
-        return true
+        return bundledSnapshot
     }
 
     func preserveCustomTheme(_ settings: SettingsStore.Appearance) {
@@ -558,7 +563,7 @@ final class ThemeGalleryStore {
 
     func restoreCustomTheme(_ settings: SettingsStore.Appearance) {
         clearActiveSavedTheme()
-        if let customDraft { customDraft.restore(to: settings) }
+        if let customDraft { customDraft.restore(to: settings, preservingStill: true) }
         settings.beginCustomThemeEditing()
     }
 
@@ -683,7 +688,7 @@ final class ThemeGalleryStore {
         }
         themes = updated
         settings.markAppearanceUserModified()
-        imported.snapshot.restore(to: settings)
+        imported.snapshot.restore(to: settings, preservingStill: true)
         setActiveSavedTheme(imported.id)
         return imported
     }

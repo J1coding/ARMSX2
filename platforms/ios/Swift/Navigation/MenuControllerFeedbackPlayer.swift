@@ -62,9 +62,18 @@ final class MenuControllerFeedbackPlayer {
         playHaptics(feedback)
     }
 
+    private var lastButtonImpact = -Double.infinity
+
+    func playWobble(_ strength: Double) {
+        guard SettingsStore.shared.controller.hapticFeedback, uiRumbleGain > 0,
+              ProcessInfo.processInfo.systemUptime - lastButtonImpact > 0.12 else { return }
+        impact(.medium, intensity: CGFloat(strength))
+    }
+
     func playHaptics(_ feedback: MenuControllerFeedback) {
         guard SettingsStore.shared.controller.hapticFeedback, uiRumbleGain > 0,
               shouldEmitHaptic(feedback) else { return }
+        lastButtonImpact = ProcessInfo.processInfo.systemUptime
         refreshControllerPatternsForCurrentStrength()
         playDeviceFeedback(feedback)
         playControllerFeedback(feedback)

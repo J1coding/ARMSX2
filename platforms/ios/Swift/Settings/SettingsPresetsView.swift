@@ -46,7 +46,7 @@ private struct SettingsPresetsMessage: Identifiable {
 
 /// Plain system folder picker. The selected URL is forwarded unchanged so its
 /// provider-granted access token remains attached.
-private struct ARMSX2FolderPicker: UIViewControllerRepresentable {
+struct ARMSX2FolderPicker: UIViewControllerRepresentable {
     let onComplete: (Result<URL, Error>) -> Void
 
     func makeCoordinator() -> Coordinator {
