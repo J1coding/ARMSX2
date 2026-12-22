@@ -126,6 +126,9 @@ void ARMSX2ApplyPendingGamepadRumble(unsigned int gamepad_index);
 struct PadBase;
 void ARMSX2ApplyIOSGamepadInput(unsigned int gamepad_index, struct SDL_Gamepad* gamepad,
                                 PadBase* pad, bool preserve_touch);
+// Around the gamepads: the first lets go of what the last poll held, the second presses the new buttons.
+u32 ARMSX2PollPadMacros(PadBase* pad);
+void ARMSX2PressPadMacroButtons(PadBase* pad, u32 buttons);
 void ARMSX2InstallNativeGamepadDpadObserversOnMain();
 void ARMSX2ConfigureControllerMacroInput(u32 input_mask, u32 modifier_mask);
 void ARMSX2ConsumeControllerMacroInput(u32 input_mask);

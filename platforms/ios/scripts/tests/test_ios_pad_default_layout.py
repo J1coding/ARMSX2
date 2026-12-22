@@ -6,7 +6,7 @@ from pathlib import Path
 from ios_source import swift
 
 
-SOURCES = ["PadShortcut.swift", "PadDefaultLayout.swift", "PadLayoutStore.swift", "PadLayoutSnapshot.swift", "PadLayoutImportExport.swift"]
+SOURCES = ["PadShortcut.swift", "PadRapidFire.swift", "PadDefaultLayout.swift", "PadLayoutStore.swift", "PadLayoutSnapshot.swift", "PadLayoutImportExport.swift"]
 
 STUBS = """
 import Foundation
@@ -15,6 +15,9 @@ enum ARMSX2Bridge {
     nonisolated(unsafe) static var ini: [String: Float] = [:]
     static func setINIFloat(_ section: String, key: String, value: Float) { ini[section + "/" + key] = value }
     static func getINIFloat(_ section: String, key: String, defaultValue: Float) -> Float { ini[section + "/" + key] ?? defaultValue }
+    nonisolated(unsafe) static var text: [String: String] = [:]
+    static func setINIString(_ section: String, key: String, value: String) { text[section + "/" + key] = value }
+    static func getINIString(_ section: String, key: String, defaultValue: String) -> String { text[section + "/" + key] ?? defaultValue }
 }
 @MainActor enum AppState { static let shared = (hingePresent: false, 0) }
 enum Idiom { case pad, phone }
@@ -128,6 +131,16 @@ MainActor.assumeIsolated {
     store.apply(snapshot: kept)
     store.save()
     report(PadLayoutStore().portrait["l1"]!.matches(kept.portrait["l1"]!), "an edited layout in the INI changed")
+    var fire = PadRapidFire()
+    fire.buttons = ["cross"]
+    var firing = old
+    firing.rapidFire = [fire]
+    firing.portrait[fire.id] = PadGroupPosition(x: 0.5, y: 0.5)
+    store.apply(snapshot: firing)
+    store.save()
+    let loaded = PadLayoutStore().snapshot()
+    report(loaded.rapidFire == [fire] && loaded.portrait[fire.id]?.x == 0.5, "a rapid fire button in the INI got lost")
+    report(loaded.isDefault(landscape: false) && loaded.isDefault(landscape: true), "a rapid fire button froze the default pad")
     store.resetAll()
     store.save()
     report(ARMSX2Bridge.ini.allSatisfy { $0.key.contains("ControlVisibility") || $0.value == -1 }, "a reset writes the default's numbers")

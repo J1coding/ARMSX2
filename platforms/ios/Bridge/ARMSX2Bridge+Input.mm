@@ -10,40 +10,98 @@
 
 #include <SDL3/SDL.h>
 
+#include <algorithm>
+#include <iterator>
+#include <mutex>
+
 #include "SIO/Pad/Pad.h"
 #include "SIO/Pad/PadDualshock2.h"
 #include "VMManager.h"
 
 #include "IOSRuntime.h"
+#include "PadMacroPlayer.h"
+
+static const u32 s_padButtonMap[] = {
+    PadDualshock2::Inputs::PAD_UP,       // Up
+    PadDualshock2::Inputs::PAD_DOWN,     // Down
+    PadDualshock2::Inputs::PAD_LEFT,     // Left
+    PadDualshock2::Inputs::PAD_RIGHT,    // Right
+    PadDualshock2::Inputs::PAD_CROSS,    // Cross
+    PadDualshock2::Inputs::PAD_CIRCLE,   // Circle
+    PadDualshock2::Inputs::PAD_SQUARE,   // Square
+    PadDualshock2::Inputs::PAD_TRIANGLE, // Triangle
+    PadDualshock2::Inputs::PAD_L1,       // L1
+    PadDualshock2::Inputs::PAD_R1,       // R1
+    PadDualshock2::Inputs::PAD_L2,       // L2
+    PadDualshock2::Inputs::PAD_R2,       // R2
+    PadDualshock2::Inputs::PAD_START,    // Start
+    PadDualshock2::Inputs::PAD_SELECT,   // Select
+    PadDualshock2::Inputs::PAD_L3,       // L3
+    PadDualshock2::Inputs::PAD_R3,       // R3
+    PadDualshock2::Inputs::PAD_PRESSURE, // Pressure
+};
+
+static std::mutex s_padMacroLock;
+static PadMacroPlayer s_padMacros;
+static std::atomic<bool> s_padMacrosPlaying{false};
+static u32 s_padMacroButtons = 0; // CPU thread
+
+u32 ARMSX2PollPadMacros(PadBase* pad)
+{
+    u32 buttons = 0;
+    if (s_padMacrosPlaying.load(std::memory_order_relaxed)) {
+        std::lock_guard lock(s_padMacroLock);
+        if (VMManager::GetState() == VMState::Running && !ARMSX2RetroAchievementsHardcoreActive())
+            buttons = s_padMacros.Poll(1000.0 / std::clamp(VMManager::GetFrameRate(), 1.0f, 240.0f));
+        else
+            s_padMacros.StopAll();
+        s_padMacrosPlaying.store(s_padMacros.IsPlaying(), std::memory_order_relaxed);
+    }
+    for (u32 i = 0; i < 16; i++) {
+        if (s_padMacroButtons & ~buttons & (1u << i))
+            pad->Set(s_padButtonMap[i], g_touchPadState[s_padButtonMap[i]] ? 1.0f : 0.0f);
+    }
+    s_padMacroButtons = buttons;
+    return buttons;
+}
+
+void ARMSX2PressPadMacroButtons(PadBase* pad, u32 buttons)
+{
+    for (u32 i = 0; i < 16; i++) {
+        if (buttons & (1u << i))
+            pad->Set(s_padButtonMap[i], 1.0f);
+    }
+}
 
 @implementation ARMSX2Bridge (Input)
+
++ (BOOL)startPadMacro:(NSString *)name phases:(const ARMSX2PadMacroPhase *)phases count:(NSUInteger)count repeats:(NSUInteger)repeats {
+    if (VMManager::GetState() != VMState::Running || ARMSX2RetroAchievementsHardcoreActive()) return NO;
+    std::vector<PadMacroPlayer::Phase> steps;
+    for (NSUInteger i = 0; i < count; i++)
+        steps.push_back({phases[i].buttons, phases[i].minMS, phases[i].maxMS});
+    std::lock_guard lock(s_padMacroLock);
+    s_padMacros.Start(name.UTF8String, std::move(steps), static_cast<u32>(repeats));
+    s_padMacrosPlaying.store(true, std::memory_order_relaxed);
+    return YES;
+}
+
++ (void)stopPadMacro:(NSString *)name {
+    std::lock_guard lock(s_padMacroLock);
+    s_padMacros.Stop(name.UTF8String);
+}
+
++ (BOOL)isPadMacroPlaying:(NSString *)name {
+    std::lock_guard lock(s_padMacroLock);
+    return s_padMacros.IsPlaying(name.UTF8String);
+}
 
 + (void)setPadButton:(ARMSX2PadButton)button pressed:(BOOL)pressed {
     auto* pad = static_cast<PadDualshock2*>(Pad::GetPad(0, 0));
     if (!pad) return;
 
-    static const u32 buttonMap[] = {
-        PadDualshock2::Inputs::PAD_UP,       // Up
-        PadDualshock2::Inputs::PAD_DOWN,     // Down
-        PadDualshock2::Inputs::PAD_LEFT,     // Left
-        PadDualshock2::Inputs::PAD_RIGHT,    // Right
-        PadDualshock2::Inputs::PAD_CROSS,    // Cross
-        PadDualshock2::Inputs::PAD_CIRCLE,   // Circle
-        PadDualshock2::Inputs::PAD_SQUARE,   // Square
-        PadDualshock2::Inputs::PAD_TRIANGLE, // Triangle
-        PadDualshock2::Inputs::PAD_L1,       // L1
-        PadDualshock2::Inputs::PAD_R1,       // R1
-        PadDualshock2::Inputs::PAD_L2,       // L2
-        PadDualshock2::Inputs::PAD_R2,       // R2
-        PadDualshock2::Inputs::PAD_START,    // Start
-        PadDualshock2::Inputs::PAD_SELECT,   // Select
-        PadDualshock2::Inputs::PAD_L3,       // L3
-        PadDualshock2::Inputs::PAD_R3,       // R3
-        PadDualshock2::Inputs::PAD_PRESSURE, // Pressure
-    };
-
-    if ((int)button < (int)(sizeof(buttonMap)/sizeof(buttonMap[0]))) {
-        u32 idx = buttonMap[(int)button];
+    if ((int)button < (int)std::size(s_padButtonMap)) {
+        u32 idx = s_padButtonMap[(int)button];
         if (idx != PadDualshock2::Inputs::PAD_PRESSURE || (pad->GetRawInput(idx) != 0) != pressed)
             pad->Set(idx, pressed ? 1.0f : 0.0f);
         // Update touch state so PumpMessagesOnCPUThread doesn't override

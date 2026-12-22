@@ -54,6 +54,7 @@ enum PadLayoutImportExport {
         s.perButtonLandscape = clampPositions(snapshot.perButtonLandscape)
         s.book = snapshot.book.map(clampPositions)
         s.perButtonBook = snapshot.perButtonBook.map(clampPositions)
+        s.rapidFire = PadRapidFire.cleaned(snapshot.rapidFire)
         return s.upgraded()
     }
 
@@ -118,6 +119,7 @@ private struct PadLayoutExportPayload: Codable {
     var controlVisibility: [String: Bool]
     var book: [String: PadGroupPosition]?
     var perButtonBook: [String: PadGroupPosition]?
+    var rapidFire: [PadRapidFire]?
     var classSnapshots: [String: PadLayoutSnapshot]?
 
     var snapshot: PadLayoutSnapshot {
@@ -128,7 +130,8 @@ private struct PadLayoutExportPayload: Codable {
             perButtonLandscape: perButtonLandscape,
             controlVisibility: controlVisibility,
             book: book,
-            perButtonBook: perButtonBook
+            perButtonBook: perButtonBook,
+            rapidFire: rapidFire ?? []
         )
     }
 
@@ -143,5 +146,6 @@ private struct PadLayoutExportPayload: Codable {
         self.controlVisibility = snapshot.controlVisibility
         self.book = snapshot.book
         self.perButtonBook = snapshot.perButtonBook
+        self.rapidFire = snapshot.rapidFire
     }
 }

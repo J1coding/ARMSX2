@@ -139,8 +139,8 @@ final class PadEditor {
                 if landscape { s.landscape[id] = p } else { s.portrait[id] = p }
             }
         }
-        s.controlVisibility = Dictionary(uniqueKeysWithValues: PadLayoutStore.hiddenByDefault.map {
-            ($0, PadShortcut(rawValue: $0) == nil || !isHidden($0))
+        s.controlVisibility = Dictionary(uniqueKeysWithValues: (PadLayoutStore.hiddenByDefault + draft.rapidFire.map(\.id)).map {
+            ($0, !PadLayoutStore.isExtra($0) || !isHidden($0))
         })
         return s
     }
@@ -195,19 +195,20 @@ final class PadEditor {
     /// Nil drops a button's entry, so it follows its group again.
     func write(_ id: String, _ p: PadGroupPosition?) {
         let perButton = Self.isPerButton(id)
-        // The first edit stores every piece as drawn, and book's starts as a copy of landscape.
+        let extra = PadLayoutStore.isExtra(id)
+        // The first edit of a DualShock's own piece stores every piece as drawn, and book's starts as a copy of landscape.
         let drawn = renderSnapshot
         // A step that changes nothing is no edit.
         guard perButton || p != (slot.isLandscape ? drawn.landscape : drawn.portrait)[id] else { return }
         switch slot {
         case .portrait:
-            draft.portrait = drawn.portrait
+            if !extra { draft.portrait = drawn.portrait }
             if perButton { draft.perButtonPortrait[id] = p } else { draft.portrait[id] = p }
         case .landscape:
-            draft.landscape = drawn.landscape
+            if !extra { draft.landscape = drawn.landscape }
             if perButton { draft.perButtonLandscape[id] = p } else { draft.landscape[id] = p }
         case .book:
-            draft.book = drawn.landscape
+            draft.book = extra ? stored.landscape : drawn.landscape
             draft.perButtonBook = drawn.perButtonLandscape
             if perButton { draft.perButtonBook?[id] = p } else { draft.book?[id] = p }
         }
@@ -547,32 +548,61 @@ final class PadEditor {
             let show = isHidden(id)
             for target in members ?? [id] { draft.controlVisibility[target] = show }
         }
-        // A removed shortcut button is not drawn faded, so nothing is left to select.
-        if PadShortcut(rawValue: id) != nil { selection = nil }
+        // A removed extra button is not drawn faded, so nothing is left to select.
+        if PadLayoutStore.isExtra(id) { selection = nil }
     }
 
-    /// Puts a shortcut button on the pad and selects it, moved to the nearest free spot where another piece has its place.
-    func add(_ shortcut: PadShortcut) {
-        let id = shortcut.id
+    func name(of id: String) -> String {
+        draft.rapidFire.first { $0.id == id }?.name ?? padPieceName(id)
+    }
+
+    /// Adds a new button to the pad.
+    func save(_ button: PadRapidFire) {
+        if let index = draft.rapidFire.firstIndex(where: { $0.id == button.id }) {
+            draft.rapidFire[index] = button
+        } else {
+            draft.rapidFire.append(button)
+            add(button.id)
+        }
+    }
+
+    func delete(_ button: PadRapidFire) {
+        selection = nil
+        draft.rapidFire.removeAll { $0.id == button.id }
+        draft.controlVisibility[button.id] = nil
+        draft.portrait[button.id] = nil
+        draft.landscape[button.id] = nil
+        draft.book?[button.id] = nil
+    }
+
+    /// Puts an extra button on the pad and selects it, moved to the nearest free spot where another piece has its place.
+    func add(_ id: String) {
         recordingVisibility { draft.controlVisibility[id] = true }
         selection = id
         let pieces = geometries()
         guard let own = pieces.first(where: { $0.id == id }) else { return }
-        var taken = pieces.filter { $0.id != id && !isHidden($0.id) }.map(\.hitFrame)
-        // The menu button and the No JIT label.
-        if slot.isLandscape { taken.append(CGRect(x: area.size.width - 114, y: 0, width: 114, height: 56)) }
-        let half = CGSize(width: own.hitSize.width / 2, height: own.hitSize.height / 2)
-        func isFree(_ p: CGPoint) -> Bool {
-            let frame = CGRect(x: p.x - half.width, y: p.y - half.height, width: own.hitSize.width, height: own.hitSize.height).insetBy(dx: 1, dy: 1)
+        // The editor's bar, the menu button and the No JIT label.
+        let bar = slot.isLandscape ? [CGRect(x: 0, y: 0, width: area.size.width, height: 114)] : []
+        let all = bar + pieces.filter { $0.id != id }.map(\.hitFrame)
+        let visible = bar + pieces.filter { $0.id != id && !isHidden($0.id) }.map(\.hitFrame)
+        func isFree(_ p: CGPoint, _ size: CGSize, _ taken: [CGRect]) -> Bool {
+            let frame = CGRect(x: p.x - size.width / 2, y: p.y - size.height / 2, width: size.width, height: size.height).insetBy(dx: 1, dy: 1)
             return !taken.contains(where: frame.intersects)
         }
-        guard !isFree(own.center) else { return }
-        let spots = stride(from: half.width, through: area.size.width - half.width, by: 8).flatMap { x in
-            stride(from: half.height, through: area.size.height - half.height, by: 8).map { CGPoint(x: x, y: $0) }
-        }
+        guard !isFree(own.center, own.hitSize, all) else { return }
         func distance(_ p: CGPoint) -> CGFloat { hypot(p.x - own.center.x, p.y - own.center.y) }
-        guard let spot = spots.filter(isFree).min(by: { distance($0) < distance($1) }) else { return }
-        write(id, positioned(id, at: spot))
+        // On a full pad it may cover a faint hidden piece, then its touch area gives way, down to the drawn size.
+        let small = CGSize(width: min(own.hitSize.width, max(own.visibleFrame.width, 44)), height: min(own.hitSize.height, max(own.visibleFrame.height, 44)))
+        for (size, taken) in [(own.hitSize, all), (own.hitSize, visible), (small, visible)] {
+            let spots = stride(from: size.width / 2, through: area.size.width - size.width / 2, by: 4).flatMap { x in
+                stride(from: size.height / 2, through: area.size.height - size.height / 2, by: 4).map { CGPoint(x: x, y: $0) }
+            }
+            guard let spot = spots.filter({ isFree($0, size, taken) }).min(by: { distance($0) < distance($1) }) else { continue }
+            var p = positioned(id, at: spot)
+            p.hitScaleX *= size.width / own.hitSize.width
+            p.hitScaleY *= size.height / own.hitSize.height
+            return write(id, p)
+        }
     }
 
     /// True while `id` sits at its built-in place and size, or follows its group.
@@ -599,7 +629,7 @@ final class PadEditor {
     var hasHidden: Bool { Self.pieceIDs.contains { isHidden($0) && !PadLayoutStore.hiddenByDefault.contains($0) } }
 
     private var visibilityChanged: Bool {
-        Self.pieceIDs.contains { isHidden($0) != PadLayoutStore.hiddenByDefault.contains($0) }
+        Self.pieceIDs.contains { isHidden($0) != PadLayoutStore.hiddenByDefault.contains($0) } || draft.rapidFire.contains { !isHidden($0.id) }
     }
 
     func showHidden() {
@@ -639,7 +669,7 @@ final class PadEditor {
     func resetAll() {
         let shown = visibilityChanged ? visibilityChange {
             var visibility = shownAll
-            for id in PadLayoutStore.hiddenByDefault { visibility[id] = nil }
+            for id in PadLayoutStore.hiddenByDefault + draft.rapidFire.map(\.id) { visibility[id] = nil }
             draft.controlVisibility = visibility
         } : nil
         for s in PadEditorSlot.allCases where shown != nil || !isDefault(s) {

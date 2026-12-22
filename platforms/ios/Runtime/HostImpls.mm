@@ -323,6 +323,8 @@ namespace Host
         }
 #endif // TARGET_OS_SIMULATOR — keyboard mapping
 
+        const u32 macro_buttons = ARMSX2PollPadMacros(pad);
+
         // MFi / External gamepad support via SDL3
         {
             ARMSX2RefreshIOSGamepads();
@@ -348,6 +350,7 @@ namespace Host
                 ARMSX2ApplyIOSGamepadInput(gamepad_index, gamepad, gamepad_pad, gamepad_index == 0);
             }
         }
+        ARMSX2PressPadMacroButtons(pad, macro_buttons);
     }
     std::string TranslatePluralToString(const char*, const char* msg, const char*, int count)
     {

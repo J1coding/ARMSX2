@@ -36,6 +36,7 @@ struct PadEditorView: View {
     @State private var saveAsNew = false
     @State private var nameRequest: PadEditorNameRequest?
     @State private var nameDraft = ""
+    @State private var editedButton: PadRapidFire?
     @State private var barFrame: CGRect = .zero
     @State private var padFrame: CGRect = .zero
     @State private var panelSize: CGSize = .zero
@@ -182,6 +183,9 @@ struct PadEditorView: View {
             Button(request.confirm) { named(request.purpose) }
                 .disabled(nameDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             Button(request.cancel, role: .cancel) {}
+        }
+        .sheet(item: $editedButton) { button in
+            PadRapidFireEditor(editor: editor, button: button)
         }
         .fullScreenCover(item: $keyboardRequest, onDismiss: {
             // After the keyboard has gone, since saving can close the editor's own cover.
@@ -378,8 +382,9 @@ struct PadEditorView: View {
             if let id = shown {
                 let room = dockRoom(id, width: width, geo)
                 PadPiecePanel(
-                    editor: editor, id: id, controllerInput: controllerInput, focused: panelFocused, maxHeight: room
-                ) { panelFocused = false }
+                    editor: editor, id: id, controllerInput: controllerInput, focused: panelFocused, maxHeight: room,
+                    onLeave: { panelFocused = false }, onEdit: { editedButton = $0 }
+                )
                     .frame(width: width)
                     .onGeometryChange(for: CGSize.self) { $0.size } action: { panelSize = $0 }
                     .position(dock(id, geo, size: CGSize(width: width, height: min(panelSize == .zero ? 300 : panelSize.height, room))))
@@ -477,7 +482,11 @@ struct PadEditorView: View {
                 onReset: { drop = .reset },
                 onTry: startTrying
             )
-        case .add: PadEditorAddCard(editor: editor, maxHeight: room) { drop = nil }
+        case .add:
+            PadEditorAddCard(editor: editor, maxHeight: room, onNew: {
+                drop = nil
+                editedButton = PadRapidFire(name: settings.localized("Rapid Fire"))
+            }, onClose: { drop = nil })
         case .reset: PadEditorResetCard(editor: editor, maxHeight: room) { drop = nil }
         case .layouts:
             PadEditorLayoutsCard(

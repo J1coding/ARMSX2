@@ -102,15 +102,22 @@ struct VirtualControllerView: View {
                     .environment(\.padSkinDescriptor, descriptor)
                     .environment(\.padUsesFullSkin, usesFullSkin)
                 }
-                if let onShortcut {
-                    ForEach(PadShortcut.allCases.filter { isVisible($0.id) }) { shortcut in
-                        let p = pos(shortcut.id, landscape: isLandscape)
-                        PadShortcutButton(shortcut: shortcut, position: p, run: onShortcut)
+                Group {
+                    if let onShortcut {
+                        ForEach(PadShortcut.allCases.filter { isVisible($0.id) }) { shortcut in
+                            let p = pos(shortcut.id, landscape: isLandscape)
+                            PadShortcutButton(shortcut: shortcut, position: p, run: onShortcut)
+                                .position(x: p.x * geo.size.width, y: p.y * geo.size.height)
+                        }
+                    }
+                    ForEach(layoutSnapshot.rapidFire.filter { isVisible($0.id) }) { button in
+                        let p = pos(button.id, landscape: isLandscape)
+                        PadRapidFireButton(button: button, position: p)
                             .position(x: p.x * geo.size.width, y: p.y * geo.size.height)
                     }
-                    .environment(\.padOpacity, Double(settings.controller.padOpacity))
-                    .environment(\.padSkinDescriptor, descriptor)
                 }
+                .environment(\.padOpacity, Double(settings.controller.padOpacity))
+                .environment(\.padSkinDescriptor, descriptor)
             }
         }
         // A DualShock does not mirror in Arabic or Kurdish, and layouts and touch areas are in left-to-right points.

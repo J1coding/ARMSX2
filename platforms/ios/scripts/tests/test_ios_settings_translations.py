@@ -7,6 +7,10 @@ import settings_texts
 
 # Rows that explain themselves or open their own explanation.
 ROWS_WITHOUT_INFO = {
+    ("Controls/PadRapidFireEditor.swift", "Delete Button"),
+    ("Controls/PadRapidFireEditor.swift", "Longest Pause"),
+    ("Controls/PadRapidFireEditor.swift", "Number of Presses"),
+    ("Controls/PadRapidFireEditor.swift", "When to Fire"),
     ("Settings/RetroAchievementsSettingsView.swift", "Why is RetroAchievements unavailable?"),
 }
 

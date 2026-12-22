@@ -5,6 +5,13 @@
 #import <UIKit/UIKit.h>
 #import "ARMSX2BridgeKeys.h"
 
+/// Buttons held for a random time between the two. Bit n is ARMSX2PadButton n, up to R3.
+typedef struct {
+    uint32_t buttons;
+    double minMS;
+    double maxMS;
+} ARMSX2PadMacroPhase;
+
 typedef NS_ENUM(NSInteger, ARMSX2PadButton) {
     ARMSX2PadButtonUp = 0,
     ARMSX2PadButtonDown,
@@ -88,6 +95,11 @@ typedef void (^ARMSX2RetroAchievementsLeaderboardCompletion)(NSArray<NSDictionar
 
 // Pad input
 + (void)setPadButton:(ARMSX2PadButton)button pressed:(BOOL)pressed;
+/// Plays the phases on the first pad in game time, 0 `repeats` until stopped. Pausing stops it, and Hardcore refuses it.
++ (BOOL)startPadMacro:(nonnull NSString *)name phases:(nonnull const ARMSX2PadMacroPhase *)phases
+                count:(NSUInteger)count repeats:(NSUInteger)repeats NS_SWIFT_NAME(startPadMacro(_:phases:count:repeats:));
++ (void)stopPadMacro:(nonnull NSString *)name NS_SWIFT_NAME(stopPadMacro(_:));
++ (BOOL)isPadMacroPlaying:(nonnull NSString *)name NS_SWIFT_NAME(isPadMacroPlaying(_:));
 + (void)setLeftStickX:(float)x Y:(float)y;
 + (void)setRightStickX:(float)x Y:(float)y;
 + (void)configureControllerMacroInputMask:(uint32_t)inputMask

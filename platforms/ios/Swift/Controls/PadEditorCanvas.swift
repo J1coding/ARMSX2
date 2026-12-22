@@ -101,7 +101,7 @@ struct PadPieceEditOverlay: View {
                 }
             }
             .accessibilityElement()
-            .accessibilityLabel(Text(isHidden ? String(format: settings.localized("%@, hidden"), padPieceName(id)) : padPieceName(id)))
+            .accessibilityLabel(Text(isHidden ? String(format: settings.localized("%@, hidden"), editor.name(of: id)) : editor.name(of: id)))
             .accessibilityValue(Text(spokenValue))
             .accessibilityHint(Text(settings.localized("Double-tap to select.")))
             .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
@@ -387,13 +387,7 @@ struct PadEditorGameArea: View {
 
 extension PadEditor {
     /// The arrows share one hit test, and so do the face buttons, which settle by nearness; the rest stand alone.
-    func hitGroup(_ id: String) -> Int {
-        switch PadLayoutStore.groupID(for: id) {
-        case "dpad": return 0
-        case "action": return 1
-        default: return 2 + (Self.pieceIDs.firstIndex(of: id) ?? Self.pieceIDs.count)
-        }
-    }
+    func hitGroup(_ id: String) -> String { PadLayoutStore.groupID(for: id) }
 
     /// Pairs of pieces in play from different hit groups whose touch areas share some area.
     func overlaps() -> [(String, String)] {

@@ -145,7 +145,6 @@ struct PadEditorMoreCard: View {
             }
             OverlaySectionCard {
                 OverlayActionRow(label: settings.localized("Add Button…"), systemImage: "plus.circle", action: onAdd)
-                    .disabled(!PadShortcut.allCases.contains { editor.isHidden($0.id) })
                 OverlayActionRow(label: settings.localized("Show Hidden Buttons"), systemImage: "eye") { editor.showHidden() }
                     .disabled(!editor.hasHidden)
             }
@@ -157,22 +156,36 @@ struct PadEditorMoreCard: View {
     }
 }
 
-/// The shortcut buttons that are not on the pad yet.
+/// The extra buttons that are not on the pad yet, and a new rapid fire button.
 struct PadEditorAddCard: View {
     let editor: PadEditor
     let maxHeight: CGFloat
+    let onNew: () -> Void
     let onClose: () -> Void
     private let settings = SettingsStore.shared
 
     var body: some View {
         PadEditorDropCard(maxHeight: maxHeight) {
-            OverlaySectionCard {
-                ForEach(PadShortcut.allCases.filter { editor.isHidden($0.id) }) { shortcut in
-                    OverlayActionRow(label: settings.localized(shortcut.title), systemImage: shortcut.symbol) {
-                        editor.add(shortcut)
+            let shortcuts = PadShortcut.allCases.filter { editor.isHidden($0.id) }
+            if !shortcuts.isEmpty {
+                OverlaySectionCard {
+                    ForEach(shortcuts) { shortcut in
+                        OverlayActionRow(label: settings.localized(shortcut.title), systemImage: shortcut.symbol) {
+                            editor.add(shortcut.id)
+                            onClose()
+                        }
+                    }
+                }
+            }
+            OverlaySectionCard(title: settings.localized("Rapid Fire")) {
+                ForEach(editor.draft.rapidFire.filter { editor.isHidden($0.id) }) { button in
+                    OverlayActionRow(controllerNavigationID: button.id, label: button.name, systemImage: button.symbol) {
+                        editor.add(button.id)
                         onClose()
                     }
                 }
+                OverlayActionRow(label: settings.localized("New Rapid Fire Button…"), systemImage: "plus", action: onNew)
+                    .disabled(editor.draft.rapidFire.count >= PadRapidFire.limit)
             }
         }
     }
@@ -261,7 +274,7 @@ struct PadEditorResetCard: View {
             OverlaySectionCard {
                 if let id = editor.selection {
                     OverlayActionRow(
-                        label: String(format: settings.localized("Reset %@"), padPieceName(id)),
+                        label: String(format: settings.localized("Reset %@"), editor.name(of: id)),
                         systemImage: "arrow.counterclockwise"
                     ) { editor.resetPiece(id) }
                         .disabled(editor.isDefault(id))

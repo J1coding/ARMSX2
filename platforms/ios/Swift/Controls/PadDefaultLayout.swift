@@ -110,15 +110,19 @@ struct PadDefaultLayout {
 }
 
 extension PadLayoutSnapshot {
-    /// True while the orientation has no rows, so it plays the built-in pad for the area it is drawn in.
+    /// True while the orientation has no rows but those of extra buttons, so it plays the built-in pad for the area it is drawn in.
     func isDefault(landscape isLandscape: Bool) -> Bool {
-        isLandscape ? landscape.isEmpty && perButtonLandscape.isEmpty : portrait.isEmpty && perButtonPortrait.isEmpty
+        (isLandscape ? landscape : portrait).keys.allSatisfy(PadLayoutStore.isExtra) && (isLandscape ? perButtonLandscape : perButtonPortrait).isEmpty
     }
 
     func filled(_ rows: [String: PadGroupPosition], landscape isLandscape: Bool) -> PadLayoutSnapshot {
         guard isDefault(landscape: isLandscape) else { return self }
         var s = self
-        if isLandscape { s.landscape = rows } else { s.portrait = rows }
+        if isLandscape {
+            s.landscape = rows.merging(landscape) { _, own in own }
+        } else {
+            s.portrait = rows.merging(portrait) { _, own in own }
+        }
         return s
     }
 
@@ -126,19 +130,27 @@ extension PadLayoutSnapshot {
     func upgraded() -> PadLayoutSnapshot {
         let portraitRows = PadLayoutStore.oldPortrait, landscapeRows = PadLayoutStore.oldLandscape
         func untouched(_ rows: [String: PadGroupPosition]?, _ old: [String: PadGroupPosition]) -> Bool {
-            (rows ?? [:]).allSatisfy { row in old[row.key].map(row.value.isNear) ?? false }
+            (rows ?? [:]).allSatisfy { row in PadLayoutStore.isExtra(row.key) || old[row.key].map(row.value.isNear) ?? false }
+        }
+        func extras(_ rows: [String: PadGroupPosition], _ old: [String: PadGroupPosition]) -> [String: PadGroupPosition] {
+            rows.filter { PadLayoutStore.isExtra($0.key) && !(old[$0.key].map($0.value.isNear) ?? false) }
         }
         if untouched(portrait, portraitRows), untouched(landscape, landscapeRows), untouched(book, landscapeRows),
            perButtonPortrait.isEmpty, perButtonLandscape.isEmpty, perButtonBook?.isEmpty ?? true,
-           (PadLayoutStore.perButtonIDs + PadLayoutStore.groupIDs).allSatisfy({ isControlVisible($0) != PadLayoutStore.hiddenByDefault.contains($0) }) {
-            return PadLayoutSnapshot(
-                portrait: [:], landscape: [:], perButtonPortrait: [:], perButtonLandscape: [:], controlVisibility: controlVisibility
-            )
+           (PadLayoutStore.perButtonIDs + PadLayoutStore.groupIDs).allSatisfy({
+               PadLayoutStore.isExtra($0) || isControlVisible($0) != PadLayoutStore.hiddenByDefault.contains($0)
+           }) {
+            var s = self
+            s.portrait = extras(portrait, portraitRows)
+            s.landscape = extras(landscape, landscapeRows)
+            s.book = book.map { extras($0, landscapeRows) }.flatMap { $0.isEmpty ? nil : $0 }
+            s.perButtonBook = nil
+            return s
         }
         var s = self
         if !isDefault(landscape: false) { s.portrait.merge(portraitRows) { row, _ in row } }
         if !isDefault(landscape: true) { s.landscape.merge(landscapeRows) { row, _ in row } }
-        if !(book ?? [:]).isEmpty || !(perButtonBook ?? [:]).isEmpty { s.book = (book ?? landscape).merging(landscapeRows) { row, _ in row } }
+        if !(book ?? [:]).keys.allSatisfy(PadLayoutStore.isExtra) || !(perButtonBook ?? [:]).isEmpty { s.book = (book ?? landscape).merging(landscapeRows) { row, _ in row } }
         return s
     }
 }
