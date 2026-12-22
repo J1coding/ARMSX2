@@ -231,7 +231,7 @@ extension SettingsStore {
         appearance.gameMenuCoverColoursEnabled = true
         appearance.hideGameplayStatusBar = true
         appearance.hideIntroStatusBar = true
-        appearance.hideMenuStatusBar = false
+        appearance.hideMenuStatusBar = true
         appearance.controllerNavigationDepthEffectEnabled = true
         appearance.focusOrbsEnabled = false
 
