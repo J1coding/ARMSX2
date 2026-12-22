@@ -640,7 +640,7 @@ final class ThemeGalleryStore {
     }
 
     /// Imports, persists, and activates a complete JSON theme as one saved
-    /// saved theme. The new UUID prevents an imported file from
+    /// theme. The new UUID prevents an imported file from
     /// overwriting an existing user theme with the same name.
     @discardableResult
     func importTheme(

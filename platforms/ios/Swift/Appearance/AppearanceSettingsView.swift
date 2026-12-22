@@ -54,8 +54,6 @@ struct AppearanceSettingsView: View {
             }
 
             SettingsGroup("More") {
-                SettingsLink(.appearanceBackground, id: "settings.appearance.background-options",
-                             line: "Pictures, fit, quality, particles")
                 SettingsLink(.appearanceThemes, id: "settings.appearance.my-themes",
                              line: "Save, share, import")
                 SettingsLink(.appearanceColours, id: "settings.appearance.colours")
@@ -210,8 +208,9 @@ extension AppearanceSettingsView {
         "settings.appearance.primary-background",
         "settings.appearance.dynamic-background",
         "settings.appearance.background-style",
-        "settings.appearance.background-dim",
+        "settings.appearance.colours-effects",
         "settings.appearance.background-options",
+        "settings.appearance.background-dim",
         "settings.appearance.my-themes",
         "settings.appearance.colours",
         "settings.appearance.glass",
@@ -233,7 +232,6 @@ extension AppearanceSettingsView {
         "settings.appearance.dynamic-face-button-resolution",
         "settings.appearance.dynamic-face-button-amount",
         "settings.appearance.dynamic-particle-amount",
-        "settings.appearance.colours-effects",
     ]
 
     static let themesOrder = [
