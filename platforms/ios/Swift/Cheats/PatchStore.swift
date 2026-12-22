@@ -70,6 +70,8 @@ final class PatchStore {
     private(set) var lastMessageKind: PatchFeedbackKind = .information
     private(set) var showMessage = false
     var isDownloading = false
+    /// What the database has for this game, while the player picks from it.
+    var offers: [PatchOffer] = []
 
     var currentSerial = ""
     var currentCRC = ""
@@ -144,6 +146,7 @@ final class PatchStore {
         lastMessageKind = .information
         showMessage = false
         isDownloading = false
+        offers = []
         currentSerial = ""
         currentCRC = ""
         currentTitle = ""

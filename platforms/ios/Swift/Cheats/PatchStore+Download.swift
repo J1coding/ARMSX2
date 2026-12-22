@@ -7,6 +7,45 @@ extension PatchStore {
     // MARK: - Database download
 
     func downloadFromDatabase(forISO iso: String, asCheat: Bool) async {
+        await queryDatabase(forISO: iso, asCheat: asCheat) { text, source in
+            writePatch(text: text, forISO: iso, asCheat: asCheat, autoEnable: false, source: .database, sourceDetail: source)
+        } finish: { sources in
+            // Refresh so newly installed entries show up without reopening the manager.
+            loadInstalled(forISO: iso, launchContext: launchContext)
+            let list = sources.joined(separator: ", ")
+            applyFeedback("\(asCheat ? "Cheat" : "Patch") downloaded from \(list). Enable the entries you want.", kind: .success)
+        }
+    }
+
+    func findOffers(forISO iso: String, asCheat: Bool) async {
+        var found: [PatchOffer] = []
+        await queryDatabase(forISO: iso, asCheat: asCheat) { text, source in
+            found += PnachParser.offers(text, source: source, isCheat: asCheat)
+            return .success
+        } finish: { _ in
+            var seen = Set<String>()
+            offers = found.filter { seen.insert($0.id).inserted }
+            if offers.isEmpty {
+                applyFeedback(SettingsStore.shared.localized("The database has no separate entries for this game. Download the whole file instead."), kind: .information)
+            }
+        }
+    }
+
+    /// Adds one entry to the game's file and switches it on.
+    func install(_ offer: PatchOffer) {
+        let outcome = writePatch(text: offer.text, forISO: isoName, asCheat: offer.isCheat, autoEnable: true,
+                                 source: .database, sourceDetail: offer.source)
+        guard outcome.isSuccess else { return applyFeedback(outcome.message, kind: .error) }
+        loadInstalled(forISO: isoName, launchContext: launchContext)
+        let settings = SettingsStore.shared
+        let isOn = installed.contains { offer.matches($0) && $0.enabled }
+        applyFeedback(String(format: settings.localized(isOn ? "%@ is on. Some changes apply after you restart the game." : "%@ was added. Hardcore Mode keeps it off."), offer.name),
+                      kind: .success)
+    }
+
+    /// Calls `use` for every database that has a file for this game, then `finish` with the ones it worked for.
+    private func queryDatabase(forISO iso: String, asCheat: Bool, use: (_ text: String, _ source: String) -> InstallOutcome,
+                               finish: (_ sources: [String]) -> Void) async {
         let requestGeneration = presentationGeneration
         let crc = iso == isoName ? currentCRC : Self.formattedCRC(ARMSX2Bridge.gameSettings(forISO: iso)[.crc] as? String)
         guard !crc.isEmpty else {
@@ -74,14 +113,7 @@ extension PatchStore {
                     continue
                 }
                 guard !Task.isCancelled, requestGeneration == presentationGeneration else { return }
-                let outcome = writePatch(
-                    text: text,
-                    forISO: iso,
-                    asCheat: asCheat,
-                    autoEnable: false,
-                    source: .database,
-                    sourceDetail: sourceName
-                )
+                let outcome = use(text, sourceName)
                 if outcome.isSuccess {
                     succeededSources.append(sourceName)
                 } else {
@@ -95,12 +127,8 @@ extension PatchStore {
 
         guard !Task.isCancelled, requestGeneration == presentationGeneration else { return }
 
-        let kindWord = asCheat ? "Cheat" : "Patch"
         if !succeededSources.isEmpty {
-            // Refresh so newly installed entries show up without reopening the manager.
-            loadInstalled(forISO: iso, launchContext: launchContext)
-            let list = succeededSources.joined(separator: ", ")
-            applyFeedback("\(kindWord) downloaded from \(list). Enable the entries you want.", kind: .success)
+            finish(succeededSources)
         } else if notFoundCount == templates.count {
             applyFeedback(
                 asCheat
