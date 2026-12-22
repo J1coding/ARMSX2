@@ -448,7 +448,6 @@ final class GameLibraryControllerToolbarFocusState {
 }
 
 enum GameLibraryControllerAlertKind: String, Equatable {
-    case automaticCustomSkin
     case restart
     case stop
     case deleteGameData

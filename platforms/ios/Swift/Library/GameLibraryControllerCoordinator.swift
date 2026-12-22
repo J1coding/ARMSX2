@@ -325,7 +325,6 @@ final class GameLibraryControllerCoordinator {
 
 
     var activeControllerAlertKind: GameLibraryControllerAlertKind? {
-        if pendingAutomaticCustomSkinLaunch != nil { return .automaticCustomSkin }
         if showRestartAlert { return .restart }
         if showStopAlert { return .stop }
         if pendingDeleteDataGame != nil { return .deleteGameData }
@@ -473,7 +472,9 @@ final class GameLibraryControllerCoordinator {
         // presentation so one button press cannot trigger two actions.
         if gameSettingsTarget != nil
             || padLayoutEditorTarget != nil
-            || cheatsManagerTarget != nil {
+            || cheatsManagerTarget != nil
+            || texturePacks != nil
+            || pendingAutomaticCustomSkinLaunch != nil {
             return
         }
 

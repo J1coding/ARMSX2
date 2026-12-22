@@ -274,8 +274,6 @@ struct GameListView: View {
                         title: settings.localized("More"),
                         titleColour: settings.appearance.controllerContextMenuColor,
                         contentColour: settings.appearance.controllerContextMenuColor,
-                        secondaryContentColour:
-                            settings.appearance.controllerContextMenuSecondaryColor,
                         usesClearGlass: false,
                         showsActionButtonBackgrounds: true,
                         dimsBackground: false,
@@ -300,26 +298,10 @@ struct GameListView: View {
                         onSelect: { controller.performControllerAlertAction($0, for: .stop) },
                         onDismiss: { controller.dismissControllerAlert(.stop) }
                     )
-                } else if let kind = controller.activeControllerAlertKind,
-                   kind != .automaticCustomSkin {
+                } else if let kind = controller.activeControllerAlertKind {
                     ControllerNavigationAlert(
                         title: controller.controllerAlertTitle(for: kind),
-                        titleColour:
-                            kind == .restart || kind == .automaticCustomSkin
-                                ? .white
-                                : nil,
-                        contentColour:
-                            kind == .automaticCustomSkin ? .white : nil,
-                        previewImageURL:
-                            controller.controllerAlertPreviewImageURL(for: kind),
-                        previewSkinDescriptor:
-                            controller.controllerAlertPreviewSkinDescriptor(for: kind),
-                        previewAccessibilityLabel:
-                            controller.controllerAlertPreviewAccessibilityLabel(for: kind),
-                        details: controller.controllerAlertDetails(for: kind),
-                        emphasizesPreview: kind == .automaticCustomSkin,
-                        prefersTopPlacement:
-                            kind == .automaticCustomSkin,
+                        titleColour: kind == .restart ? .white : nil,
                         dimsBackground: false,
                         message: controller.controllerAlertMessage(for: kind),
                         actions: controller.controllerAlertActions(for: kind),
@@ -328,13 +310,7 @@ struct GameListView: View {
                             controller.performControllerAlertAction(index, for: kind)
                         },
                         onDismiss: {
-                            if kind == .automaticCustomSkin {
-                                controller.cancelAutomaticCustomSkinLaunch(
-                                    playsReturnSound: true
-                                )
-                            } else {
-                                controller.dismissControllerAlert(kind)
-                            }
+                            controller.dismissControllerAlert(kind)
                         }
                     )
                     .zIndex(20_000)
@@ -503,16 +479,9 @@ struct GameListView: View {
                     }
                 )
             ) {
-                if let kind = controller.activeControllerAlertKind,
-                   kind == .automaticCustomSkin {
-                    GameLibraryAutomaticSkinCover(
-                        controller: controller,
-                        settings: settings,
-                        kind: kind
-                    )
+                GameLibrarySkinPickerCover(controller: controller, controllerInput: controllerInput)
                     .presentationBackground(.clear)
                     .appStatusBarHidden()
-                }
             }
             .fullScreenCover(
                 item: $controller.gameSettingsTarget,
