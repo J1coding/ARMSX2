@@ -18569,9 +18569,7 @@
         }
       }
     },
-    "%@ MB" : {
-
-    },
+    "%@ MB" : {},
     "%@ needs %@ of free space and %@ is available." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -19303,12 +19301,8 @@
         }
       }
     },
-    "4:3" : {
-
-    },
-    "10:7" : {
-
-    },
+    "4:3" : {},
+    "10:7" : {},
     "60 FPS" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -35023,9 +35017,7 @@
         }
       }
     },
-    "IOP" : {
-
-    },
+    "IOP" : {},
     "It appears in My Presets. It stops working if you delete or move the shader it came from." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -42412,9 +42404,7 @@
         }
       }
     },
-    "PS2" : {
-
-    },
+    "PS2" : {},
     "PS2 HDD" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -55531,9 +55521,7 @@
         }
       }
     },
-    "Use ${serial}, ${title}, or ${filetitle}. Default: %@" : {
-
-    },
+    "Use ${serial}, ${title}, or ${filetitle}. Default: %@" : {},
     "Use Default HDD Image" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -56510,12 +56498,8 @@
         }
       }
     },
-    "VU0" : {
-
-    },
-    "VU1" : {
-
-    },
+    "VU0" : {},
+    "VU1" : {},
     "Wait Loop Detection" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -198602,6 +198586,201 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ئەم یارییە ژمارەی زنجیرەی گونجاوی نییە بۆ دیاریکردنی پێستێکی تایبەت."
+          }
+        }
+      }
+    },
+    "Not a supported game image. Try a PS2 game file such as %@:" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kein unterstütztes Spielabbild. Versuche es mit einer PS2-Spieldatei wie %@:"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Image de jeu non prise en charge. Essaie un fichier de jeu PS2 comme %@ :"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Immagine di gioco non supportata. Prova un file di gioco PS2 come %@:"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Imagen de juego no compatible. Prueba con un archivo de juego de PS2 como %@:"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Imagem de jogo não suportada. Experimente um ficheiro de jogo PS2 como %@:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不支持的游戏镜像。请尝试 PS2 游戏文件，例如 %@："
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "صورة لعبة غير مدعومة. جرّب ملف لعبة PS2 مثل %@:"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "対応していないゲームイメージです。%@ などの PS2 ゲームファイルをお試しください:"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "지원되지 않는 게임 이미지입니다. %@ 같은 PS2 게임 파일을 사용해 보세요:"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "وێنەی یاری پشتگیری نەکراوە. پەڕگەیەکی یاری PS2 تاقی بکەرەوە وەک %@:"
+          }
+        }
+      }
+    },
+    "Not a PS2 BIOS file. Try a BIOS dump such as %@:" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine PS2-BIOS-Datei. Versuche es mit einem BIOS-Abbild wie %@:"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce n'est pas un fichier BIOS PS2. Essaie un BIOS extrait comme %@ :"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non è un file BIOS PS2. Prova un dump del BIOS come %@:"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No es un archivo de BIOS de PS2. Prueba con un volcado de BIOS como %@:"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não é um ficheiro de BIOS PS2. Experimente um dump de BIOS como %@:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不是 PS2 BIOS 文件。请尝试 BIOS 转储文件，例如 %@："
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ليس ملف BIOS لجهاز PS2. جرّب نسخة BIOS مثل %@:"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PS2 の BIOS ファイルではありません。%@ などの BIOS ダンプをお試しください:"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PS2 BIOS 파일이 아닙니다. %@ 같은 BIOS 덤프를 사용해 보세요:"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "پەڕگەی BIOSی PS2 نییە. کۆپییەکی BIOS تاقی بکەرەوە وەک %@:"
+          }
+        }
+      }
+    },
+    "Could not import. Try the matching Games, BIOS, or PNACH patch option:" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Import nicht möglich. Nutze die passende Option für Spiele, BIOS oder PNACH-Patches:"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importation impossible. Essaie l'option qui convient : jeux, BIOS ou correctif PNACH :"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importazione non riuscita. Prova l'opzione giusta per giochi, BIOS o patch PNACH:"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo importar. Prueba la opción correspondiente de juegos, BIOS o parche PNACH:"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível importar. Experimente a opção certa para jogos, BIOS ou patch PNACH:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法导入。请使用对应的游戏、BIOS 或 PNACH 补丁选项："
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تعذر الاستيراد. جرّب الخيار المناسب للألعاب أو BIOS أو تصحيح PNACH:"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "読み込めませんでした。ゲーム、BIOS、PNACH パッチのうち合う項目をお試しください:"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "가져올 수 없습니다. 게임, BIOS 또는 PNACH 패치 중 맞는 항목을 사용해 보세요:"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هاوردە نەکرا. هەڵبژاردەی گونجاو بۆ یاری، BIOS یان پاچی PNACH تاقی بکەرەوە:"
           }
         }
       }
