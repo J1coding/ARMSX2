@@ -94525,71 +94525,6 @@
         }
       }
     },
-    "An animated background drawn live. Uses a little more battery than a picture." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "خلفية متحركة تُرسم مباشرة. تستهلك بطارية أكثر قليلًا من الصورة."
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "باکگراوندێکی جووڵاو کە ڕاستەوخۆ دەکێشرێت. کەمێک پاتری زیاتر لە وێنەیەک بەکاردەهێنێت."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ein live gezeichneter, animierter Hintergrund. Braucht etwas mehr Akku als ein Bild."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Un fondo animado dibujado en vivo. Gasta un poco más de batería que una imagen."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Un arrière-plan animé dessiné en direct. Consomme un peu plus de batterie qu'une image."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Uno sfondo animato disegnato dal vivo. Consuma un po' più batteria di un'immagine."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "リアルタイムで描画されるアニメーション背景です。画像よりバッテリーを少し多く使います。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "실시간으로 그려지는 움직이는 배경입니다. 이미지보다 배터리를 조금 더 씁니다."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Um fundo animado desenhado ao vivo. Gasta um pouco mais de bateria que uma imagem."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "实时绘制的动态背景。比图片略耗电。"
-          }
-        }
-      }
-    },
     "Darkens the background so text on top is easier to read." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -198781,6 +198716,71 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "هاوردە نەکرا. هەڵبژاردەی گونجاو بۆ یاری، BIOS یان پاچی PNACH تاقی بکەرەوە:"
+          }
+        }
+      }
+    },
+    "An animated background drawn live. Uses a little more battery than a picture. When off, your theme stays as a still picture." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein live gezeichneter, animierter Hintergrund. Braucht etwas mehr Akku als ein Bild. Ausgeschaltet bleibt dein Thema als Standbild stehen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un arrière-plan animé dessiné en direct. Consomme un peu plus de batterie qu'une image. Désactivé, votre thème reste affiché en image fixe."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uno sfondo animato disegnato dal vivo. Consuma un po' più batteria di un'immagine. Se disattivato, il tuo tema resta come immagine fissa."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un fondo animado dibujado en vivo. Gasta un poco más de batería que una imagen. Si lo desactivas, tu tema se queda como imagen fija."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Um fundo animado desenhado ao vivo. Gasta um pouco mais de bateria que uma imagem. Quando desligado, seu tema fica como imagem parada."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "实时绘制的动态背景。比图片略耗电。关闭后，主题会显示为静止画面。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "خلفية متحركة تُرسم مباشرة. تستهلك بطارية أكثر قليلًا من الصورة. عند إيقافه تبقى سمتك صورة ثابتة."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リアルタイムで描画されるアニメーション背景です。画像よりバッテリーを少し多く使います。オフにするとテーマは静止画として表示されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "실시간으로 그려지는 움직이는 배경입니다. 이미지보다 배터리를 조금 더 씁니다. 끄면 테마가 정지 화면으로 표시됩니다."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "باکگراوندێکی جووڵاو کە ڕاستەوخۆ دەکێشرێت. کەمێک پاتری زیاتر لە وێنەیەک بەکاردەهێنێت. کاتێک کوژاوەیە، ڕووکارەکەت وەک وێنەیەکی وەستاو دەمێنێتەوە."
           }
         }
       }

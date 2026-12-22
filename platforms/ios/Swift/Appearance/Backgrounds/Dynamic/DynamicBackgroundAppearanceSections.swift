@@ -19,7 +19,7 @@ struct DynamicBackgroundAppearanceSections: View {
                     settings.appearance.dynamicBackgroundsEnabled = enabled
                 }
             ), line: "Moving background.",
-                           info: "An animated background drawn live. Uses a little more battery than a picture.",
+                           info: "An animated background drawn live. Uses a little more battery than a picture. When off, your theme stays as a still picture.",
                            default: true)
 
             HStack(spacing: 8) {
