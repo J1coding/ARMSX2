@@ -28,7 +28,7 @@ struct CheatsAvailableSection: View {
                     )
                     .modifier(controllerFocus(.downloadPatches))
                 }
-                .disabled(!store.identityState.canUseDatabase || !store.canManageInstalledFiles || store.isDownloading)
+                .disabled(!canDownload)
                 .accessibilityHint(settings.localized(store.identityState.canUseDatabase ? "Downloads matching patches from every configured source" : "Requires an identified game CRC"))
                 .id(ControllerTarget.downloadPatches)
                 choose("Choose Single Patches…", asCheat: false)
@@ -49,7 +49,7 @@ struct CheatsAvailableSection: View {
                     )
                     .modifier(controllerFocus(.downloadCheats))
                 }
-                .disabled(!store.identityState.canUseDatabase || !store.canManageInstalledFiles || store.isDownloading)
+                .disabled(!canDownload)
                 .id(ControllerTarget.downloadCheats)
                 choose("Choose Single Cheats…", asCheat: true)
             }
@@ -78,7 +78,7 @@ struct CheatsAvailableSection: View {
             Label(settings.localized(title), systemImage: "checklist")
                 .modifier(controllerFocus(.choose(asCheat: asCheat)))
         }
-        .disabled(!store.identityState.canUseDatabase || !store.canManageInstalledFiles || store.isDownloading)
+        .disabled(!canDownload)
         .id(ControllerTarget.choose(asCheat: asCheat))
 
         ForEach(store.offers.filter { $0.isCheat == asCheat }) { offer in
@@ -104,6 +104,10 @@ struct CheatsAvailableSection: View {
             .padding(.leading, 10)
             .id(ControllerTarget.offer(offer.id))
         }
+    }
+
+    private var canDownload: Bool {
+        store.identityState.canUseDatabase && store.canManageInstalledFiles && !store.isDownloading
     }
 
     private var hasDatabasePatch: Bool {

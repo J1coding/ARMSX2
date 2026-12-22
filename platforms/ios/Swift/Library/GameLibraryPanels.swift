@@ -181,6 +181,7 @@ struct GameInfoPanel: View {
                 }
             }
         }
+        .clipShape(.rect(cornerRadius: 26, style: .continuous))
         .glassSurface(clear: false, cornerRadius: 26)
         .task {
             guard achievementsEnabled, let path = game.fileURL?.path else { return }
@@ -257,6 +258,7 @@ struct DiscLinkPicker: View {
                 }
             }
         }
+        .clipShape(.rect(cornerRadius: 26, style: .continuous))
         .glassSurface(clear: false, cornerRadius: 26)
     }
 }

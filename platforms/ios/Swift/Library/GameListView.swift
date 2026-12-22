@@ -654,6 +654,7 @@ struct GameListView: View {
                         launchContext: .library,
                         controllerInput: controllerInput
                     )
+                    .glassSurface(clear: false, cornerRadius: 26)
                 }
                 .presentationBackground(.clear)
                 .appStatusBarHidden()

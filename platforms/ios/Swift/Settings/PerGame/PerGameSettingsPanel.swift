@@ -301,6 +301,7 @@ struct PerGameSettingsPanel: View {
                 launchContext: draft.savesToRunningGame ? .inGame : .library,
                 controllerInput: controllerInput
             )
+            .glassSurface(clear: false, cornerRadius: 26)
             .appStatusBarHidden()
         }
     }

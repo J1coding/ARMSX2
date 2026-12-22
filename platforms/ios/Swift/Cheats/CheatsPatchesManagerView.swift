@@ -225,8 +225,6 @@ struct CheatsPatchesManagerView: View {
             }
             .accessibilityHidden(controllerConfirmationActive)
         }
-        .background(Color.clear)
-        .glassSurface(clear: false, cornerRadius: 26)
         .controllerNavigationOrbOverlay(controllerInput: controllerInput)
         .overlay {
             if controllerConfirmationActive {
@@ -769,7 +767,7 @@ struct CheatsPatchesManagerView: View {
             store.cheatDatabaseURLTemplates = cheatSourcesDraft
             patchSourcesDraft = store.patchDatabaseURLTemplates
             cheatSourcesDraft = store.cheatDatabaseURLTemplates
-            store.applyFeedback("Source URLs saved.", kind: .success)
+            store.applyFeedback(settings.localized("Source URLs saved."), kind: .success)
         }
         controllerInput?.playFeedback(.activate)
     }
