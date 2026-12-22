@@ -55,7 +55,9 @@ struct ControllerGameContextMenu: View {
     let onSelect: (GameLibraryControllerMenuAction) -> Void
     let onDismiss: () -> Void
 
+    @State private var dragOffset: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.uiContextMenuColour) private var contentTextColour
     @Environment(\.uiContextMenuSecondaryColour) private var secondaryTextColour
@@ -90,6 +92,7 @@ struct ControllerGameContextMenu: View {
                 proxy.size.height - (isCompact ? 132 : 230)
             )
             let menuHeight = min(estimatedItemsHeight, availableItemsHeight)
+            let listScrolls = estimatedItemsHeight > availableItemsHeight || dynamicTypeSize.isAccessibilitySize
 
             ZStack {
                 // Keep the modal hit shield, but do not tint the library. The
@@ -101,17 +104,23 @@ struct ControllerGameContextMenu: View {
                         feedbackInput?.playFeedback(.back)
                         onDismiss()
                     }
+                    .gesture(swipeToDismiss)
 
                 OverlayPanelScaffold(usesRegularGlass: true) {
                     VStack(alignment: .leading, spacing: isCompact ? 7 : 14) {
                         header(isCompact: isCompact)
+                            .contentShape(Rectangle())
+                            .highPriorityGesture(swipeToDismiss)
                         Divider()
                         menuItems(maxHeight: menuHeight, isCompact: isCompact)
+                            .scrollBounceBehavior(.basedOnSize)
+                            .highPriorityGesture(swipeToDismiss, including: listScrolls ? .subviews : .all)
                     }
                     .padding(isCompact ? 11 : 18)
                 }
                 .frame(width: panelWidth)
                 .frame(maxHeight: bandHeight)
+                .offset(y: dragOffset)
                 .environment(\.clearLiquidGlassUIEnabled, false)
                 .padding(.vertical, tabletopFold == nil ? (isCompact ? 6 : 21) : 0)
                 .padding(.top, tabletopFold.map { $0.maxY + 8 } ?? 0)
@@ -147,6 +156,20 @@ struct ControllerGameContextMenu: View {
             // transition so the menu cannot play twice.
             feedbackInput?.playTouchHaptics(.contextMenu)
         }
+    }
+
+    /// The menu follows the finger and closes on a flick or a longer pull, up or down.
+    private var swipeToDismiss: some Gesture {
+        DragGesture(minimumDistance: 12, coordinateSpace: .global)
+            .onChanged { dragOffset = $0.translation.height }
+            .onEnded { drag in
+                guard max(abs(drag.translation.height), abs(drag.predictedEndTranslation.height) / 2) > 76 else {
+                    withAnimation(.snappy) { dragOffset = 0 }
+                    return
+                }
+                feedbackInput?.playFeedback(.back)
+                onDismiss()
+            }
     }
 
     private func header(isCompact: Bool) -> some View {
