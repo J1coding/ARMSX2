@@ -89,6 +89,7 @@ final class GameLibraryModel {
         didSet { arrangement.update(games) }
     }
     let arrangement = LibraryArrangement()
+    private(set) var hasLoaded = false
     @ObservationIgnored var externalCoverAutoDownloadAttemptedIDs = Set<String>()
     @ObservationIgnored var coverWorkTask: Task<Void, Never>?
     let gameLibraryActivity = GameLibraryActivityState()
@@ -221,6 +222,7 @@ final class GameLibraryModel {
             if loadedGames != games {
                 games = loadedGames
             }
+            hasLoaded = true
             // Also repair/retry serial matches created by older builds. This is
             // asynchronous and the manager coalesces serials, so it never blocks
             // library rendering or rescans the game files.

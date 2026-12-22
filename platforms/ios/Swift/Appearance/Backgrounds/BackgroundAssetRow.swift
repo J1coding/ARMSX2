@@ -41,7 +41,7 @@ struct BackgroundAssetRow: View {
                 .multilineTextAlignment(.leading)
 
                 Spacer()
-                Image(systemName: "chevron.right").foregroundStyle(.secondary).font(.caption)
+                Image(systemName: "chevron.forward").foregroundStyle(.secondary).font(.caption)
             }
             .frame(minHeight: 56, alignment: .leading)
             .contentShape(Rectangle())

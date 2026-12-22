@@ -456,7 +456,7 @@ struct PerGameSettingsPanel: View {
         Button {
             navigateBack(playsSemanticAudio: true)
         } label: {
-            Label(settings.localized("Back"), systemImage: "chevron.left")
+            Label(settings.localized("Back"), systemImage: "chevron.backward")
                 .font(.callout.weight(.semibold))
                 .padding(.horizontal, 10)
                 .frame(minHeight: 34)

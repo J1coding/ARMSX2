@@ -313,7 +313,7 @@ struct RootView: View {
         .statusBarHidden(
             showBootSplash
                 ? settings.appearance.hideIntroStatusBar
-                : (menuScreenActive && settings.appearance.hideMenuStatusBar)
+                : ((menuScreenActive || session.gameplayLaunchTransition != nil) && settings.appearance.hideMenuStatusBar)
         )
     }
 

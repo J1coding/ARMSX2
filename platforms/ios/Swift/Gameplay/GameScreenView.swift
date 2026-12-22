@@ -550,9 +550,9 @@ struct GameScreenView: View {
     }
 
     private func updateGameplayStatusBar(forFullscreen isFullscreen: Bool) {
-        let shouldHide = settings.appearance.hideGameplayStatusBar
-            && isFullscreen
-            && session.gameplayLaunchTransition == nil
+        let shouldHide = session.gameplayLaunchTransition == nil
+            ? settings.appearance.hideGameplayStatusBar && isFullscreen
+            : settings.appearance.hideMenuStatusBar
         if appState.hideStatusBar != shouldHide {
             appState.hideStatusBar = shouldHide
         }

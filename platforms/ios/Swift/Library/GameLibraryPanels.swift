@@ -110,7 +110,7 @@ struct GameInfoPanel: View {
                         )
 
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(game.displayName)
+                            Text(game.displayName.keepingDashes)
                                 .font(.headline)
                             Text(game.name)
                                 .font(.caption)
