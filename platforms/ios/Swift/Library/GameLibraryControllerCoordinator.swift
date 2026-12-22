@@ -38,6 +38,7 @@ final class GameLibraryControllerCoordinator {
     var discLinkTarget: ISOEntry?
     var compressGamesTarget: ISOEntry?
     var cheatsManagerTarget: ISOEntry?
+    var texturePacks: TextureCatalogModel?
     var pendingDeleteGame: ISOEntry?
     var pendingDeleteDataGame: ISOEntry?
     var gameActionTitle = ""
@@ -355,6 +356,7 @@ final class GameLibraryControllerCoordinator {
             || discLinkTarget != nil
             || compressGamesTarget != nil
             || cheatsManagerTarget != nil
+            || texturePacks != nil
             || pendingDeleteGame != nil
             || pendingDeleteDataGame != nil
             || gameActionMessage != nil

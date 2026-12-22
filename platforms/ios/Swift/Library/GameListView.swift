@@ -455,6 +455,9 @@ struct GameListView: View {
                 .presentationBackground(.clear)
                 .appStatusBarHidden()
             }
+            .sheet(item: $controller.texturePacks) { model in
+                TextureBrowserView(model: model, controllerInput: controllerInput, search: model.context ?? model.title ?? "")
+            }
             .fullScreenCover(isPresented: $controller.gameLibraryViewOptionsPresented) {
                 GameLibraryViewOptionsCover(
                     controller: controller,

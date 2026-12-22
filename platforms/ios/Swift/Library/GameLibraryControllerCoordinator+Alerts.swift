@@ -512,6 +512,8 @@ extension GameLibraryControllerCoordinator {
             compressGamesTarget = nil
         } else if cheatsManagerTarget != nil {
             cheatsManagerTarget = nil
+        } else if let packs = texturePacks {
+            if packs.active == nil { texturePacks = nil }
         } else if showRestartAlert {
             showRestartAlert = false
             pendingGameplayLaunchTransition = nil

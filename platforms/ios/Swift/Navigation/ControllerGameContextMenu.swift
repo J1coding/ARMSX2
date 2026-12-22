@@ -19,6 +19,7 @@ enum GameLibraryControllerMenuAction: String, Identifiable, Equatable {
     case editTouchLayout
     case discPath
     case cheatsAndPatches
+    case texturePacks
     case covers
     case gameData
     case downloadCover

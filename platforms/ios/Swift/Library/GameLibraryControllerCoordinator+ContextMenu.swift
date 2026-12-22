@@ -67,6 +67,11 @@ extension GameLibraryControllerCoordinator {
                         systemImage: "rectangle.stack.badge.plus"
                     ),
                     GameLibraryControllerMenuItem(
+                        action: .texturePacks,
+                        title: settings.localized("Texture Packs"),
+                        systemImage: "square.grid.2x2"
+                    ),
+                    GameLibraryControllerMenuItem(
                         action: .covers,
                         title: settings.localized("Covers"),
                         systemImage: "photo.stack",
@@ -420,7 +425,7 @@ extension GameLibraryControllerCoordinator {
         case .discPath:
             deferControllerContextMenuSelection(action, for: game)
 
-        case .cheatsAndPatches:
+        case .cheatsAndPatches, .texturePacks:
             deferControllerContextMenuSelection(action, for: game)
 
         case .downloadCover:
@@ -523,6 +528,10 @@ extension GameLibraryControllerCoordinator {
             controllerInput?.playFeedback(.destination)
         case .cheatsAndPatches:
             cheatsManagerTarget = game
+            MenuAudioPackManager.shared.playEvent(.uiToast)
+            controllerInput?.playFeedback(.destination)
+        case .texturePacks:
+            texturePacks = TextureCatalogModel(serial: game.metadata[.serial] ?? "", title: displayTitle(forRunningName: game.name))
             MenuAudioPackManager.shared.playEvent(.uiToast)
             controllerInput?.playFeedback(.destination)
         case .downloadCover:
