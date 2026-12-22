@@ -61,6 +61,17 @@ struct AppearanceBackgroundSections: View, AppearanceSettingsEditing {
                            default: true)
         }
 
+        SettingsGroup {
+            SettingsToggle("Tilt With the Device", id: "settings.appearance.background-tilt",
+                           isOn: Bindable(settings.appearance).backgroundTilts,
+                           info: "Moves the background a little as you tilt the device, which gives it depth. Reduce Motion and Low Power Mode turn it off.",
+                           default: false)
+            if settings.appearance.backgroundTilts {
+                NumberRow(.backgroundTiltStrength, value: Bindable(settings.appearance).backgroundTiltStrength, settings: settings)
+                    .settingsRow("settings.appearance.background-tilt-strength", info: "How far the background moves.")
+            }
+        }
+
         SettingsGroup("Show Background In") {
             SettingsToggle("BIOS", id: "settings.appearance.show-in-bios",
                            isOn: manualBinding(for: \.appearance.backgroundEnabledInBIOS),
