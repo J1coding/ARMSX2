@@ -55,6 +55,9 @@ extension GameLibraryControllerCoordinator {
         case .back where arrangement.openFolderID == nil:
             arrangement.endEditing(keepingChanges: true)
             controllerInput?.playFeedback(.back)
+        case .showContextMenu where controllerSelectedGame != nil && arrangement.isEditing:
+            arrangement.showsViewOptions = true
+            controllerInput?.playFeedback(.contextMenu)
         case .back,
              .activate where controllerSelectedGame == nil,
              .showContextMenu where controllerSelectedGame == nil && arrangement.newFolder == nil:

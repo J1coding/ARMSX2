@@ -43,7 +43,6 @@ struct GameListView: View {
     @Environment(\.menuTabBarContentMargin) private var tabBarMargin
     @Environment(\.uiAccentColour) private var accentColour
     @State private var stopConfirmationAnchor: StopConfirmationAnchor?
-    @State private var tabBar = MenuTabBarAppearance.shared
     @State private var appearance = GameLibraryAppearance.shared
     @State private var library = GameLibraryModel.shared
     @State private var controller = GameLibraryControllerCoordinator()
@@ -282,6 +281,15 @@ struct GameListView: View {
                     }
                     // One persistent glass sampling group for the cards, outside the orb field.
                     .stableMenuContentGlassContainer()
+                    .overlay {
+                        if library.arrangement.isEditing {
+                            LibraryViewOptionsPanel(
+                                controller: controller, controllerInput: controllerInput, logoAvailable: logoStore.hasLogo
+                            )
+                            .padding(.bottom, tabBarMargin + (library.arrangement.openFolder == nil || isShort ? 0 : 52))
+                            .transition(.opacity)
+                        }
+                    }
                     .zIndex(10)
                 }
 
@@ -471,18 +479,6 @@ struct GameListView: View {
             }
             .sheet(item: $controller.texturePacks) { model in
                 TextureBrowserView(model: model, controllerInput: controllerInput, search: model.context ?? model.title ?? "")
-            }
-            .fullScreenCover(isPresented: $controller.gameLibraryViewOptionsPresented) {
-                GameLibraryViewOptionsCover(
-                    controller: controller,
-                    appearance: appearance,
-                    tabBar: tabBar,
-                    settings: settings,
-                    logoStore: logoStore,
-                    controllerInput: controllerInput
-                )
-                .presentationBackground(.clear)
-                .appStatusBarHidden()
             }
             // Scene level, since a page overlay cannot outrank the navigation chrome or tab bar.
             .fullScreenCover(

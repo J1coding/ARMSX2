@@ -49,6 +49,7 @@ struct LibraryTileEditing: ViewModifier {
         }
             .opacity(arrangement.dragged == item.key ? 0.3 : picking && item.game == nil ? 0.35 : 1)
             .allowsHitTesting(!picking && !arrangement.isEditing)
+            .accessibilityHidden(picking)
             .overlay {
                 if let folder = arrangement.newFolder {
                     if let game = item.game { tick(game, in: folder) }
@@ -116,6 +117,10 @@ struct LibraryTileEditing: ViewModifier {
         }
         .overlay(alignment: .topLeading) {
             LibraryTileMenu(item: item, arrangement: arrangement, row: row)
+        }
+        .overlay(alignment: .bottomTrailing) {
+            // On the corner, clear of a long title.
+            if !row { LibraryResizeHandle(controller: controller).padding([.trailing, .bottom], -12) }
         }
     }
 

@@ -99,37 +99,6 @@ extension GameLibraryControllerCoordinator {
         }
     }
 
-    func presentGameLibraryViewOptions() {
-        gameLibraryViewOptionsPreview = nil
-        gameLibraryViewOptionsBaseline = appearance.snapshot(
-            isLandscape: usesLandscapeGameCardScale
-        )
-        gameLibraryViewOptionsPresented = true
-        MenuAudioPackManager.shared.playEvent(.contextMenu)
-    }
-
-    func cancelGameLibraryViewOptions() {
-        closeGameLibraryViewOptions(restoringBaseline: true)
-    }
-
-    func applyGameLibraryViewOptions() {
-        closeGameLibraryViewOptions(restoringBaseline: false)
-    }
-
-    private func closeGameLibraryViewOptions(restoringBaseline: Bool) {
-        guard gameLibraryViewOptionsPresented else { return }
-        if restoringBaseline, let gameLibraryViewOptionsBaseline {
-            appearance.restore(
-                gameLibraryViewOptionsBaseline,
-                isLandscape: usesLandscapeGameCardScale
-            )
-        }
-        gameLibraryViewOptionsPreview = nil
-        gameLibraryViewOptionsBaseline = nil
-        gameLibraryViewOptionsPresented = false
-        MenuAudioPackManager.shared.playEvent(.return)
-    }
-
     var controllerLayoutMenuActions: [ControllerNavigationAlertAction] {
         var actions = [
             ControllerNavigationAlertAction(
@@ -285,7 +254,7 @@ extension GameLibraryControllerCoordinator {
             library.arrangement.styledFolder = LibraryLayout.Folder()
             controllerInput?.playFeedback(.destination)
         case "edit-library":
-            library.arrangement.beginEditing()
+            library.arrangement.beginEditing(showingViewOptions: true)
             controllerInput?.playFeedback(.destination)
         case "import-local-covers":
             presentMenuPanel { [self] in
@@ -369,7 +338,8 @@ extension GameLibraryControllerCoordinator {
             )
         case "view-options":
             dismissControllerLayoutMenu(playsFeedback: false)
-            presentGameLibraryViewOptions()
+            library.arrangement.beginEditing(showingViewOptions: true)
+            controllerInput?.playFeedback(.destination)
         default:
             break
         }

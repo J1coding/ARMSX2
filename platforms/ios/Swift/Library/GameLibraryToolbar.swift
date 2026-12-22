@@ -103,7 +103,7 @@ struct GameLibraryToolbar: ToolbarContent {
                 Divider()
 
                 Button {
-                    coordinator.presentGameLibraryViewOptions()
+                    library.arrangement.beginEditing(showingViewOptions: true)
                 } label: {
                     Label(
                         settings.localized(

@@ -71,9 +71,6 @@ final class GameLibraryControllerCoordinator {
     var controllerAlertSelectedIndex = 0
     var controllerLayoutMenuPresented = false
     var controllerLayoutMenuSelectedIndex = 0
-    var gameLibraryViewOptionsPresented = false
-    var gameLibraryViewOptionsPreview: GameLibraryViewOptionsPreview?
-    var gameLibraryViewOptionsBaseline: GameLibraryViewOptionsValues?
     var controllerMoreMenuPresented = false
     var controllerMoreMenuSelectedIndex = 0
     var controllerFocusReleased = false
@@ -381,7 +378,7 @@ final class GameLibraryControllerCoordinator {
 
     var controllerNavigationPresentationActive: Bool {
         controllerContextMenuState.gameID != nil
-            || gameLibraryViewOptionsPresented
+            || library.arrangement.showsViewOptions
             || nonContextControllerNavigationPresentationActive
     }
 
@@ -759,7 +756,7 @@ final class GameLibraryControllerCoordinator {
 
     func handleLibraryDisappear() {
         controllerLayoutMenuPresented = false
-        gameLibraryViewOptionsPresented = false
+        library.arrangement.showsViewOptions = false
         controllerMoreMenuPresented = false
         landscapeControllerAutofocusTask?.cancel()
         landscapeControllerAutofocusTask = nil

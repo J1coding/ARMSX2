@@ -52,12 +52,23 @@ enum LibraryFolderPhotos {
 @MainActor
 @Observable
 final class LibraryArrangement {
+    static let cardSizes = 0.72...1.32
     private static let layoutKey = "ARMSX2iOSLibraryLayout"
+
+    /// What Undo and Cancel bring back.
+    private struct Snapshot: Equatable {
+        let layout: LibraryLayout
+        let portrait: GameLibraryViewOptionsValues
+        let landscape: GameLibraryViewOptionsValues
+        let display: String
+        let coverFlow: Bool
+    }
 
     private(set) var layout: LibraryLayout
     private(set) var items: [LibraryItem] = []
     private(set) var openFolderID: String?
     private(set) var isEditing = false
+    var showsViewOptions = false
     /// The folder in the style panel, and the new folder whose games are being ticked.
     var styledFolder: LibraryLayout.Folder?
     var newFolder: LibraryLayout.Folder?
@@ -74,8 +85,10 @@ final class LibraryArrangement {
 
     @ObservationIgnored private(set) var games: [String: ISOEntry] = [:]
     @ObservationIgnored private var gameKeys: [String] = []
-    @ObservationIgnored private var undoSteps: [LibraryLayout] = []
-    @ObservationIgnored private var redoSteps: [LibraryLayout] = []
+    @ObservationIgnored private var current: Snapshot?
+    @ObservationIgnored private var undoSteps: [Snapshot] = []
+    @ObservationIgnored private var redoSteps: [Snapshot] = []
+    @ObservationIgnored private var repeatedChange: String?
     private(set) var canUndo = false
     private(set) var canRedo = false
 
@@ -87,6 +100,7 @@ final class LibraryArrangement {
     }
 
     var openFolder: LibraryLayout.Folder? { layout.folders.first { $0.id == openFolderID } }
+    var hasOwnOrder: Bool { layout.order != nil }
     var sortsByName: Bool { layout.order == nil && openFolderID == nil }
     var hasLooseGames: Bool {
         let filed = Set(layout.folders.flatMap(\.members))
@@ -121,18 +135,13 @@ final class LibraryArrangement {
     }
 
     private func change(_ next: LibraryLayout) {
-        if next != layout, isEditing {
-            undoSteps.append(layout)
-            redoSteps.removeAll()
-        }
         show(next)
+        recordChange()
     }
 
     private func show(_ next: LibraryLayout) {
         layout = next
         preview = nil
-        canUndo = !undoSteps.isEmpty
-        canRedo = !redoSteps.isEmpty
         UserDefaults.standard.set(try? JSONEncoder().encode(layout), forKey: Self.layoutKey)
         withAnimation(Self.animation) { rebuild() }
     }
@@ -187,30 +196,74 @@ final class LibraryArrangement {
 
     // MARK: Editing
 
-    func beginEditing() {
+    func beginEditing(showingViewOptions: Bool = false) {
         undoSteps.removeAll()
         redoSteps.removeAll()
-        show(layout)
+        restore(snapshot())
+        showsViewOptions = showingViewOptions
         isEditing = true
     }
 
     func endEditing(keepingChanges: Bool) {
         lifted = nil
         endDrag()
+        recordChange()
         isEditing = false
-        if !keepingChanges, let first = undoSteps.first { show(first) }
+        showsViewOptions = false
+        if !keepingChanges, let first = undoSteps.first { restore(first) }
+    }
+
+    /// Changes in a row with the same name are undone together.
+    func recordChange(repeating name: String? = nil) {
+        guard isEditing, let current else { return }
+        let next = snapshot()
+        guard next != current else { return }
+        if name == nil || name != repeatedChange || undoSteps.isEmpty { undoSteps.append(current) }
+        redoSteps.removeAll()
+        restore(next)
+        repeatedChange = name
     }
 
     func undo() {
-        guard let last = undoSteps.popLast() else { return }
-        redoSteps.append(layout)
-        show(last)
+        guard let current, let last = undoSteps.popLast() else { return }
+        redoSteps.append(current)
+        restore(last)
     }
 
     func redo() {
-        guard let next = redoSteps.popLast() else { return }
-        undoSteps.append(layout)
-        show(next)
+        guard let current, let next = redoSteps.popLast() else { return }
+        undoSteps.append(current)
+        restore(next)
+    }
+
+    func sortByName() {
+        var next = layout
+        next.order = nil
+        change(next)
+    }
+
+    private func snapshot() -> Snapshot {
+        let appearance = GameLibraryAppearance.shared
+        return Snapshot(
+            layout: layout,
+            portrait: appearance.snapshot(isLandscape: false),
+            landscape: appearance.snapshot(isLandscape: true),
+            display: appearance.libraryLayout,
+            coverFlow: appearance.landscapeCoverFlowEnabled
+        )
+    }
+
+    private func restore(_ next: Snapshot) {
+        let appearance = GameLibraryAppearance.shared, now = snapshot()
+        if next.portrait != now.portrait { appearance.restore(next.portrait, isLandscape: false) }
+        if next.landscape != now.landscape { appearance.restore(next.landscape, isLandscape: true) }
+        if next.display != now.display { appearance.libraryLayout = next.display }
+        if next.coverFlow != now.coverFlow { appearance.landscapeCoverFlowEnabled = next.coverFlow }
+        if next.layout != layout { show(next.layout) }
+        current = next
+        repeatedChange = nil
+        canUndo = !undoSteps.isEmpty
+        canRedo = !redoSteps.isEmpty
     }
 
     // MARK: Dragging

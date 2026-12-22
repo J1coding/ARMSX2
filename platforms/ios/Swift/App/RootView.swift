@@ -300,6 +300,8 @@ struct RootView: View {
                     menuControllerInput.playTouchHaptics(.contextMenu)
                 },
                 onEmptySpaceLongPress: { step in
+                    let library = GameLibraryModel.shared.arrangement
+                    guard !library.isEditing, library.newFolder == nil else { return }
                     menuControllerInput.requestThemePresetChangeFromTouch(
                         step: step
                     )

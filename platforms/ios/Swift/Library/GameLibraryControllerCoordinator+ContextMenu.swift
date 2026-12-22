@@ -572,7 +572,7 @@ extension GameLibraryControllerCoordinator {
             beginRenaming(game)
             controllerInput?.playFeedback(.destination)
         case .editLibrary:
-            library.arrangement.beginEditing()
+            library.arrangement.beginEditing(showingViewOptions: controllerInput != nil)
             controllerInput?.playFeedback(.destination)
         case .covers, .gameData:
             break

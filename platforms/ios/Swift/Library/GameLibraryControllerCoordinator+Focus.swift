@@ -531,7 +531,7 @@ extension GameLibraryControllerCoordinator {
             action: action,
             controllerInput: controllerInput,
             menuTabIsActive: menuTabIsActive,
-            isCovered: nonContextControllerNavigationPresentationActive || gameLibraryViewOptionsPresented,
+            isCovered: nonContextControllerNavigationPresentationActive || library.arrangement.showsViewOptions,
             baseHorizontalPadding: baseHorizontalPadding,
             minimumWidth: minimumWidth
         )
