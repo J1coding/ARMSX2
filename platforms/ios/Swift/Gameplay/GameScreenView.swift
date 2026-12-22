@@ -93,7 +93,8 @@ struct GameScreenView: View {
                                 skinDescriptor: effectivePadSkinDescriptor,
                                 touchActionSession: touchActionSession,
                                 largeLayout: usesLargeLayout(windowSize: screen),
-                                fitScale: pad.scale
+                                fitScale: pad.scale,
+                                onShortcut: shortcuts.run
                             )
                             .padding(padInsets)
                             .id(padRebuildToken)
@@ -153,7 +154,8 @@ struct GameScreenView: View {
                                     skinDescriptor: effectivePadSkinDescriptor,
                                     touchActionSession: touchActionSession,
                                     largeLayout: usesLargeLayout(windowSize: screen),
-                                    fitScale: pad.scale
+                                    fitScale: pad.scale,
+                                    onShortcut: shortcuts.run
                                 )
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                                 .gameplayLaunchChrome(visible: session.gameplayLaunchControlsVisible)

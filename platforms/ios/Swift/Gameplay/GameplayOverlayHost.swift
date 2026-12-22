@@ -109,7 +109,7 @@ struct GameplayOverlayHost: View {
                         effectivePadSkinDescriptor.displayName,
                     capture: overlay.pauseCapture,
                     captureFinishing: overlay.pauseCaptureResumeRefused,
-                    onCycleOSD: { cycleOsdPreset() },
+                    onCycleOSD: { overlay.shortcuts.cycleOsdPreset() },
                     onOpen: { destination in
                         overlay.openPauseMenuChild(destination, gameMenuAvailable: gameMenuAvailable)
                     },
@@ -423,22 +423,5 @@ struct GameplayOverlayHost: View {
                 }
             }
         }
-    }
-
-    private func cycleOsdPreset() {
-        let allPresets: [OsdPreset] = OsdPreset.allCases
-        guard let currentIndex = allPresets.firstIndex(of: settings.osdPreset) else {
-            return
-        }
-        let nextIndex = (currentIndex + 1) % allPresets.count
-        let nextPreset = allPresets[nextIndex]
-
-        settings.osdPreset = nextPreset
-        ARMSX2Bridge.setPerformanceOverlayVisible(nextPreset != .off)
-
-        let label = nextPreset != .off
-            ? settings.localized(nextPreset.label)
-            : settings.localized("OFF")
-        feedback.presentStatusMessage("OSD: \(label)")
     }
 }

@@ -58,7 +58,7 @@ final class GameplayOverlayModel {
     var reportCaptureFiles: GSCaptureFiles?
 
     private let feedback: GameplayFeedback
-    private let shortcuts: GameplayShortcutCoordinator
+    let shortcuts: GameplayShortcutCoordinator
     private let session = GameSession.shared
     private let settings = SettingsStore.shared
     private let appState = AppState.shared

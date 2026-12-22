@@ -64,7 +64,7 @@ struct PadLayoutSnapshot: Codable, Equatable {
         includeHidden: Bool = false,
         joined: Set<String> = []
     ) -> [PadEditorControlGeometry] {
-        let shown = { (id: String) in includeHidden || isControlVisible(id) }
+        let shown = { (id: String) in isControlVisible(id) || includeHidden && PadShortcut(rawValue: id) == nil }
         func geometry(_ id: String, _ p: PadGroupPosition) -> PadEditorControlGeometry {
             let isStick = id == "lstick" || id == "rstick"
             let base = padEditorBaseSize(for: id, isLandscape: isLandscape, analogStickScale: analogStickScale)
@@ -292,6 +292,6 @@ func padEditorBaseSize(for id: String, isLandscape: Bool, analogStickScale: CGFl
     case "l3", "r3", "pressure":
         return CGSize(width: 36, height: 36)
     default:
-        return CGSize(width: 60, height: 40)
+        return PadShortcut(rawValue: id) == nil ? CGSize(width: 60, height: 40) : CGSize(width: 36, height: 36)
     }
 }

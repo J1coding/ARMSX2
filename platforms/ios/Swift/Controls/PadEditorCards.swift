@@ -49,7 +49,7 @@ struct PadEditorDropCard<Content: View>: View {
         PadEditorHeightCap(cap: maxHeight) {
             ViewThatFits(in: .vertical) {
                 stack
-                ScrollView { stack }
+                ScrollView { stack }.scrollIndicatorsFlash(onAppear: true)
             }
         }
         .modifier(PadEditorSurface())
@@ -115,6 +115,7 @@ struct PadEditorMoreCard: View {
     @Binding var mirror: Bool
     /// Per session, off when the editor opens.
     @Binding var touchAreas: Bool
+    let onAdd: () -> Void
     let onLayouts: () -> Void
     let onReset: () -> Void
     let onTry: () -> Void
@@ -143,12 +144,35 @@ struct PadEditorMoreCard: View {
                 OverlayToggleRow(label: settings.localized("Show Touch Areas"), systemImage: "square.dashed", isOn: $touchAreas)
             }
             OverlaySectionCard {
+                OverlayActionRow(label: settings.localized("Add Button…"), systemImage: "plus.circle", action: onAdd)
+                    .disabled(!PadShortcut.allCases.contains { editor.isHidden($0.id) })
                 OverlayActionRow(label: settings.localized("Show Hidden Buttons"), systemImage: "eye") { editor.showHidden() }
                     .disabled(!editor.hasHidden)
             }
             OverlaySectionCard {
                 OverlayActionRow(label: settings.localized("Layouts…"), systemImage: "list.bullet", action: onLayouts)
                 OverlayActionRow(label: settings.localized("Reset…"), systemImage: "arrow.counterclockwise", action: onReset)
+            }
+        }
+    }
+}
+
+/// The shortcut buttons that are not on the pad yet.
+struct PadEditorAddCard: View {
+    let editor: PadEditor
+    let maxHeight: CGFloat
+    let onClose: () -> Void
+    private let settings = SettingsStore.shared
+
+    var body: some View {
+        PadEditorDropCard(maxHeight: maxHeight) {
+            OverlaySectionCard {
+                ForEach(PadShortcut.allCases.filter { editor.isHidden($0.id) }) { shortcut in
+                    OverlayActionRow(label: settings.localized(shortcut.title), systemImage: shortcut.symbol) {
+                        editor.add(shortcut)
+                        onClose()
+                    }
+                }
             }
         }
     }

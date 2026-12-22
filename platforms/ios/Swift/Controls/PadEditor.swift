@@ -139,7 +139,9 @@ final class PadEditor {
                 if landscape { s.landscape[id] = p } else { s.portrait[id] = p }
             }
         }
-        s.controlVisibility = Dictionary(uniqueKeysWithValues: PadLayoutStore.hiddenByDefault.map { ($0, true) })
+        s.controlVisibility = Dictionary(uniqueKeysWithValues: PadLayoutStore.hiddenByDefault.map {
+            ($0, PadShortcut(rawValue: $0) == nil || !isHidden($0))
+        })
         return s
     }
 
@@ -545,6 +547,32 @@ final class PadEditor {
             let show = isHidden(id)
             for target in members ?? [id] { draft.controlVisibility[target] = show }
         }
+        // A removed shortcut button is not drawn faded, so nothing is left to select.
+        if PadShortcut(rawValue: id) != nil { selection = nil }
+    }
+
+    /// Puts a shortcut button on the pad and selects it, moved to the nearest free spot where another piece has its place.
+    func add(_ shortcut: PadShortcut) {
+        let id = shortcut.id
+        recordingVisibility { draft.controlVisibility[id] = true }
+        selection = id
+        let pieces = geometries()
+        guard let own = pieces.first(where: { $0.id == id }) else { return }
+        var taken = pieces.filter { $0.id != id && !isHidden($0.id) }.map(\.hitFrame)
+        // The menu button and the No JIT label.
+        if slot.isLandscape { taken.append(CGRect(x: area.size.width - 114, y: 0, width: 114, height: 56)) }
+        let half = CGSize(width: own.hitSize.width / 2, height: own.hitSize.height / 2)
+        func isFree(_ p: CGPoint) -> Bool {
+            let frame = CGRect(x: p.x - half.width, y: p.y - half.height, width: own.hitSize.width, height: own.hitSize.height).insetBy(dx: 1, dy: 1)
+            return !taken.contains(where: frame.intersects)
+        }
+        guard !isFree(own.center) else { return }
+        let spots = stride(from: half.width, through: area.size.width - half.width, by: 8).flatMap { x in
+            stride(from: half.height, through: area.size.height - half.height, by: 8).map { CGPoint(x: x, y: $0) }
+        }
+        func distance(_ p: CGPoint) -> CGFloat { hypot(p.x - own.center.x, p.y - own.center.y) }
+        guard let spot = spots.filter(isFree).min(by: { distance($0) < distance($1) }) else { return }
+        write(id, positioned(id, at: spot))
     }
 
     /// True while `id` sits at its built-in place and size, or follows its group.

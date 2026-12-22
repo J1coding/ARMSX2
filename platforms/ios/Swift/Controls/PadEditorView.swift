@@ -54,7 +54,7 @@ struct PadEditorView: View {
     // The Duo portrait split, held so a drop at a deck edge does not refit the pad under the finger.
     @State private var heldSplit: (key: [CGFloat?], gameHeight: CGFloat, fit: PadPortraitFit?)?
 
-    private enum Drop { case save, more, reset, layouts }
+    private enum Drop { case save, more, add, reset, layouts }
 
     init(context: PadLayoutEditorContext, backdrop: PadEditorBackdrop = .cover(nil), onDismiss: @escaping () -> Void) {
         _context = State(initialValue: context)
@@ -346,7 +346,8 @@ struct PadEditorView: View {
                     layoutSnapshot: editor.trying ? editor.shownSnapshot() : editor.drawnSnapshot(),
                     skinDescriptor: shownSkin,
                     largeLayout: largeLayout,
-                    fitScale: fit?.scale ?? (isBuiltIn ? builtIn.scale : nil)
+                    fitScale: fit?.scale ?? (isBuiltIn ? builtIn.scale : nil),
+                    onShortcut: { _ in }
                 )
                 .allowsHitTesting(editor.trying)
                 .accessibilityHidden(!editor.trying)
@@ -471,10 +472,12 @@ struct PadEditorView: View {
                 grid: preferences.$grid,
                 mirror: preferences.$mirror,
                 touchAreas: $touchAreas,
+                onAdd: { drop = .add },
                 onLayouts: { drop = .layouts },
                 onReset: { drop = .reset },
                 onTry: startTrying
             )
+        case .add: PadEditorAddCard(editor: editor, maxHeight: room) { drop = nil }
         case .reset: PadEditorResetCard(editor: editor, maxHeight: room) { drop = nil }
         case .layouts:
             PadEditorLayoutsCard(

@@ -12,7 +12,7 @@ import SwiftUI
         "pressure": "Pressure Modifier",
         "dpad": "D-Pad", "action": "Face Buttons",
     ]
-    return SettingsStore.shared.localized(names[id] ?? id)
+    return SettingsStore.shared.localized(names[id] ?? PadShortcut(rawValue: id)?.title ?? id)
 }
 
 struct PadPiecePanel: View {
@@ -223,7 +223,9 @@ struct PadPiecePanel: View {
                 }
                 .accessibilityValue(Text(settings.localized(floating ? "On" : "Off")))
             }
-            if hidden {
+            if PadShortcut(rawValue: id) != nil {
+                tile("Remove", spoken: "Remove", "minus.circle") { editor.toggleHidden(id) }
+            } else if hidden {
                 tile("Show", spoken: "Show", "eye.slash", on: true) { editor.toggleHidden(id) }
                     .accessibilityValue(Text(settings.localized("Off")))
             } else {

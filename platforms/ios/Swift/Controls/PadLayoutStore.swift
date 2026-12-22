@@ -170,8 +170,9 @@ final class PadLayoutStore {
     nonisolated static let perButtonIDs = ["triangle", "circle", "square", "cross", "up", "down", "left", "right"]
     nonisolated static let clusterMembers = ["dpad": ["up", "down", "left", "right"], "action": ["triangle", "circle", "square", "cross"]]
     nonisolated static let groupIDs = ["dpad", "action", "l1", "l2", "r1", "r2", "lstick", "rstick", "select", "start", "l3", "r3", "pressure"]
+        + PadShortcut.allCases.map(\.rawValue)
     // A stick tap already clicks L3 and R3 and the pressure modifier is an extra, so all three stay hidden until shown.
-    nonisolated static let hiddenByDefault: Set<String> = ["l3", "r3", "pressure"]
+    nonisolated static let hiddenByDefault = Set(["l3", "r3", "pressure"] + PadShortcut.allCases.map(\.rawValue))
 
     // An orientation with no rows plays `PadDefaultLayout`.
     var portrait: [String: PadGroupPosition] = [:]
@@ -206,6 +207,12 @@ final class PadLayoutStore {
         "l3":     PadGroupPosition(x: 0.10, y: 0.78, scale: 1.0),
         "r3":     PadGroupPosition(x: 0.90, y: 0.78, scale: 1.0),
         "pressure": PadGroupPosition(x: 0.55, y: 0.44, scale: 1.0),
+        "fastforward": PadGroupPosition(x: 0.38, y: 0.07, scale: 1.0),
+        "savestate":   PadGroupPosition(x: 0.50, y: 0.07, scale: 1.0),
+        "loadstate":   PadGroupPosition(x: 0.62, y: 0.07, scale: 1.0),
+        "undostate":   PadGroupPosition(x: 0.38, y: 0.33, scale: 1.0),
+        "screenshot":  PadGroupPosition(x: 0.50, y: 0.33, scale: 1.0),
+        "performance": PadGroupPosition(x: 0.62, y: 0.33, scale: 1.0),
     ]
 
     // Landscape: relative to full screen — positions kept well inside safe area
@@ -224,6 +231,12 @@ final class PadLayoutStore {
         "l3":     PadGroupPosition(x: 0.26, y: 0.69, scale: 1.0),
         "r3":     PadGroupPosition(x: 0.68, y: 0.69, scale: 1.0),
         "pressure": PadGroupPosition(x: 0.68, y: 0.50, scale: 1.0),
+        "fastforward": PadGroupPosition(x: 0.325, y: 0.08, scale: 1.0),
+        "savestate":   PadGroupPosition(x: 0.395, y: 0.08, scale: 1.0),
+        "loadstate":   PadGroupPosition(x: 0.465, y: 0.08, scale: 1.0),
+        "undostate":   PadGroupPosition(x: 0.535, y: 0.08, scale: 1.0),
+        "screenshot":  PadGroupPosition(x: 0.605, y: 0.08, scale: 1.0),
+        "performance": PadGroupPosition(x: 0.675, y: 0.08, scale: 1.0),
     ]
 
     init() {

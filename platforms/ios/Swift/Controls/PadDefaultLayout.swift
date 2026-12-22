@@ -47,7 +47,7 @@ struct PadDefaultLayout {
                 let button = padEditorBaseSize(for: PadLayoutStore.clusterMembers[id]?.first ?? id, isLandscape: landscape, analogStickScale: 1)
                 let inset = (margin + x * u) / size.width
                 positions[id] = PadGroupPosition(
-                    x: ["dpad", "l1", "l2", "l3", "lstick", "select"].contains(id) ? inset : 1 - inset,
+                    x: ["dpad", "l1", "l2", "l3", "lstick", "select"].contains(id) || PadShortcut(rawValue: id) != nil ? inset : 1 - inset,
                     y: (foot - y * u) / size.height,
                     scaleX: drawn.width * u / base.width,
                     scaleY: drawn.height * u / base.height,
@@ -92,6 +92,20 @@ struct PadDefaultLayout {
             ? [("l3", 183, 82), ("r3", 183, 82), ("pressure", 183, 138)]
             : [("l3", middle, 162), ("r3", middle, 106), ("pressure", middle, 50)]
         for extra in extras { put(extra.id, x: extra.x, y: extra.y, square(36), touch: square(55)) }
+
+        // Shortcut buttons go in a row between the shoulders, on a narrow pad three there and three up the middle.
+        // In landscape the row stays under the editor's bar.
+        let gap = 2 * (middle - shoulders - 60)
+        let row = landscape || gap >= 240 ? PadShortcut.allCases.count : 3
+        let cell = min(46, gap / CGFloat(row))
+        for (index, shortcut) in PadShortcut.allCases.enumerated() {
+            if index < row {
+                put(shortcut.id, x: middle + (CGFloat(index) - CGFloat(row - 1) / 2) * cell, y: landscape ? (foot - 138) / u : (l1 + l2 + 75) / 2,
+                    square(min(36, cell)), touch: CGSize(width: cell, height: landscape ? 44 : l2 - l1 - 20))
+            } else {
+                put(shortcut.id, x: middle, y: 50 + 56 * CGFloat(index - row), square(36), touch: square(55))
+            }
+        }
     }
 }
 

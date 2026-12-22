@@ -6,7 +6,7 @@ from pathlib import Path
 from ios_source import swift
 
 
-SOURCES = ["PadDefaultLayout.swift", "PadLayoutStore.swift", "PadLayoutSnapshot.swift", "PadLayoutImportExport.swift"]
+SOURCES = ["PadShortcut.swift", "PadDefaultLayout.swift", "PadLayoutStore.swift", "PadLayoutSnapshot.swift", "PadLayoutImportExport.swift"]
 
 STUBS = """
 import Foundation
@@ -51,9 +51,9 @@ func overlap(_ a: PadEditorControlGeometry, _ b: PadEditorControlGeometry) -> CG
     }
 }
 
-func check(_ name: String, _ size: CGSize, side: CGFloat, landscape: Bool, scale: CGFloat, stick: CGFloat, _ layout: PadLayoutSnapshot) {
+func check(_ name: String, _ size: CGSize, side: CGFloat, landscape: Bool, scale: CGFloat, stick: CGFloat, _ layout: PadLayoutSnapshot, hidden: Bool = true) {
     // L3, R3 and the pressure button start hidden, and sit over a stick that Analog Stick Size has grown.
-    let pieces = layout.controlGeometries(size: size, landscape: landscape, analogStickScale: stick, includeHidden: stick == 1)
+    let pieces = layout.controlGeometries(size: size, landscape: landscape, analogStickScale: stick, includeHidden: hidden && stick == 1)
     let screen = CGRect(x: side, y: 0, width: size.width - 2 * side, height: size.height).insetBy(dx: -0.01, dy: -0.01)
     report(landscape || layout.r1StandsClear(size: size, analogStickScale: stick), "\\(name): the face buttons take touches from R1")
     for (i, a) in pieces.enumerated() {
@@ -81,6 +81,11 @@ for line in CommandLine.arguments[1].split(separator: "\\n") {
         let name = "\\(f[0]) \\(Int(width))x\\(Int(height)) stick \\(stick)"
         let pad = PadDefaultLayout(size: size, side: side, bottom: bottom, landscape: landscape, stickScale: stick)
         check(name, size, side: side, landscape: landscape, scale: pad.scale, stick: stick, snapshot(pad.positions, pad.positions))
+        if stick == 1 {
+            var shortcuts = snapshot(pad.positions, pad.positions)
+            for shortcut in PadShortcut.allCases { shortcuts.controlVisibility[shortcut.id] = true }
+            check(name + " with shortcuts", size, side: side, landscape: landscape, scale: pad.scale, stick: stick, shortcuts, hidden: false)
+        }
         report(pad.scale >= CGFloat(Double(f[6])!), "\\(name): scale \\(pad.scale)")
     }
 }
