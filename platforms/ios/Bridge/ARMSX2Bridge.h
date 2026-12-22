@@ -459,6 +459,10 @@ extern NSString *_Nonnull const ARMSX2ChdErrorDomain;
 
 @interface ARMSX2Bridge (MemoryCards)
 
+// The first PSV, PSU, PS2 or MC2 file in a ZIP.
++ (nullable NSData *)saveFileInArchive:(nonnull NSURL *)archiveURL
+    NS_SWIFT_NAME(saveFile(inArchive:));
+
 // Extracts the first .ps2 file from a ZIP into the memory-card directory.
 + (nullable NSString *)extractMemoryCardArchiveAtURL:(nonnull NSURL *)archiveURL
     NS_SWIFT_NAME(extractMemoryCardArchive(at:));

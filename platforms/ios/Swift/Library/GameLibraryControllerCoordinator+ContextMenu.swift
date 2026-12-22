@@ -72,6 +72,11 @@ extension GameLibraryControllerCoordinator {
                         systemImage: "square.grid.2x2"
                     ),
                     GameLibraryControllerMenuItem(
+                        action: .ps2Saves,
+                        title: settings.localized("PS2 Saves"),
+                        systemImage: "memorychip"
+                    ),
+                    GameLibraryControllerMenuItem(
                         action: .covers,
                         title: settings.localized("Covers"),
                         systemImage: "photo.stack",
@@ -433,7 +438,7 @@ extension GameLibraryControllerCoordinator {
         case .discPath:
             deferControllerContextMenuSelection(action, for: game)
 
-        case .cheatsAndPatches, .texturePacks:
+        case .cheatsAndPatches, .texturePacks, .ps2Saves:
             deferControllerContextMenuSelection(action, for: game)
 
         case .downloadCover:
@@ -536,6 +541,10 @@ extension GameLibraryControllerCoordinator {
             controllerInput?.playFeedback(.destination)
         case .cheatsAndPatches:
             cheatsManagerTarget = game
+            MenuAudioPackManager.shared.playEvent(.uiToast)
+            controllerInput?.playFeedback(.destination)
+        case .ps2Saves:
+            savesTarget = game
             MenuAudioPackManager.shared.playEvent(.uiToast)
             controllerInput?.playFeedback(.destination)
         case .texturePacks:

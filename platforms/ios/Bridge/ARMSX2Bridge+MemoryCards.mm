@@ -5,6 +5,7 @@
 
 #include "Config.h"
 #include "SIO/Memcard/MemoryCardFile.h"
+#include "VMManager.h"
 #include "pcsx2/INISettingsInterface.h"
 #include "common/FileSystem.h"
 #include "common/Path.h"
@@ -51,6 +52,27 @@ static MemoryCardFileType ARMSX2MemoryCardFileTypeForSizeMB(NSInteger sizeMB)
 }
 
 @implementation ARMSX2Bridge (MemoryCards)
+
++ (nullable NSData *)saveFileInArchive:(nonnull NSURL *)archiveURL {
+    auto zip = zip_open_managed(archiveURL.fileSystemRepresentation, ZIP_RDONLY, nullptr);
+    if (!zip)
+        return nil;
+
+    NSSet *types = [NSSet setWithObjects:@"psv", @"psu", @"ps2", @"mc2", nil];
+    for (zip_int64_t i = 0; i < zip_get_num_entries(zip.get(), 0); i++) {
+        zip_stat_t stat = {};
+        if (zip_stat_index(zip.get(), i, 0, &stat) != 0 || !stat.name || stat.size > 80 * 1024 * 1024)
+            continue;
+        NSString *name = [NSString stringWithUTF8String:stat.name];
+        if ([name.lastPathComponent hasPrefix:@"."] || ![types containsObject:name.pathExtension.lowercaseString ?: @""])
+            continue;
+        NSMutableData *data = [NSMutableData dataWithLength:stat.size];
+        auto file = zip_fopen_index_managed(zip.get(), i, 0);
+        if (file && zip_fread(file.get(), data.mutableBytes, stat.size) == static_cast<zip_int64_t>(stat.size))
+            return data;
+    }
+    return nil;
+}
 
 + (nullable NSString *)extractMemoryCardArchiveAtURL:(nonnull NSURL *)archiveURL {
     static const zip_uint64_t kMaxMemcardEntryBytes = 128 * 1024 * 1024;
@@ -171,6 +193,9 @@ static MemoryCardFileType ARMSX2MemoryCardFileTypeForSizeMB(NSInteger sizeMB)
             si.SetStringValue("MemoryCards", fileKey, nativeName.c_str());
         });
         Host::CommitBaseSettingChanges();
+        // Under a running game the open card would no longer match its settings.
+        if (VMManager::HasValidVM())
+            return;
     }
 
     EmuConfig.Mcd[nativeSlot].Enabled = enabled ? true : false;
