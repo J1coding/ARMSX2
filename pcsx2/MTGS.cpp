@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "Counters.h"
+#include "DebugTools/PinePacket.h"
 #include "EECycleRateSampler.h"
 #include "GS.h"
 #include "GSPace.h"
@@ -713,6 +714,8 @@ void MTGS::MainLoop()
 							{
 								FinishVsync();
 							}
+							if (PinePacket::Active()) [[unlikely]]
+								PinePacket::Field();
 
 							// The EE waits out a nap that a read runs into.
 							s_nap_for_vu1 = !REC_VU1 && s_frame_fifo_reads <= 4;

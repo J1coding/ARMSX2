@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "Common.h"
+#include "DebugTools/PinePacket.h"
 #include "GS.h"
 #include "Gif_Unit.h"
 #include "MTVU.h"
@@ -157,6 +158,8 @@ __fi int _vifCode_Direct(int pass, const u8* data, bool isDirectHL)
 		const char* name = isDirectHL ? "DirectHL" : "Direct";
 		const GIF_TRANSFER_TYPE tranType = isDirectHL ? GIF_TRANS_DIRECTHL : GIF_TRANS_DIRECT;
 		const uint size = std::min(vif1.vifpacketsize, vif1.tag.size) * 4; // Get size in bytes
+		if (PinePacket::Active()) [[unlikely]]
+			PinePacket::Direct(vif1Regs.code, vif1.tag.size);
 		const uint ret = gifUnit.TransferGSPacketData(tranType, (u8*)data, size);
 
 		vif1.tag.size -= ret / 4; // Convert to u32's
@@ -318,6 +321,8 @@ static __fi void _vifCode_MPG(int idx, u32 addr, const u32* data, int size)
 	pxAssert(VUx.Micro);
 
 	vifExecQueue(idx);
+	if (idx && PinePacket::Active()) [[unlikely]]
+		PinePacket::Upload(data, size * 4, vif1Regs.code, addr, 0, true);
 
 	if (idx && THREAD_VU1)
 	{
@@ -617,7 +622,7 @@ static __fi int _vifCode_STColRow(const u32* data, u32* reg, bool row)
 	if (ret == 4) [[likely]] // all four words in this transfer
 	{
 		std::memcpy(reg, data, 16);
-		if (idx)
+		if (idx && THREAD_VU1)
 		{
 			if (row)
 				vu1Thread.WriteRow(vifX);
@@ -648,7 +653,7 @@ static __fi int _vifCode_STColRow(const u32* data, u32* reg, bool row)
 		// Under MTVU the VU1 thread holds VIF1's rows, which a difference-mode
 		// unpack queued before this STROW may still move: the pair goes to it as
 		// a ring item, after that unpack, and changes only these two words.
-		if (idx)
+		if (idx && THREAD_VU1)
 		{
 			if (row)
 				vu1Thread.WriteRowPair(n - 1, reg[n - 1], reg[n]);

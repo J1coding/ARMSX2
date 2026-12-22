@@ -19,6 +19,10 @@
 #include "IopDma.h"
 #include "IopThread/OwnerAsserts.h"
 #include "VMManager.h"
+#ifdef ENABLE_PINE_DEBUGGER
+#include "DebugTools/PineMachine.h"
+#include "DebugTools/PineTrace.h"
+#endif
 
 #include "common/ARCADE.h"
 #include "common/BitUtils.h"
@@ -70,6 +74,13 @@ static __fi void SetSCMDResultSize(u8 size) noexcept
 	cdvd.SCMDResultPos = 0;
 	cdvd.sDataIn &= ~0x40;
 	memset(&cdvd.SCMDResultBuff[0], 0, size);
+}
+
+static bool s_wait_for_host_reads = false;
+
+void cdvdSetWaitForHostReads(bool wait)
+{
+	s_wait_for_host_reads = wait;
 }
 
 static void CDVDCancelReadAhead()
@@ -211,6 +222,11 @@ void cdvdLoadNVRAM()
 	{
 		s_mecha_version = Arcade::IsActive() ? ARCADE_MECHA_VERSION : DEFAULT_MECHA_VERSION;
 
+#ifdef ENABLE_PINE_DEBUGGER
+		if (PineDebug::SuppressFirmwareWrites())
+			return;
+#endif
+
 		ERROR_LOG("Failed to open or read MEC file at {}: {}, creating default.", Path::GetFileName(nvmfile),
 			error.GetDescription());
 		fp.reset();
@@ -223,6 +239,11 @@ void cdvdLoadNVRAM()
 
 void cdvdSaveNVRAM()
 {
+#ifdef ENABLE_PINE_DEBUGGER
+	if (PineDebug::SuppressFirmwareWrites())
+		return;
+#endif
+
 	// Cleared up front, not on success: a failing path (unwritable BIOS folder) would otherwise
 	// retry the full read-compare-write every single second for the rest of the session.
 	s_nvram_dirty = false;
@@ -1371,7 +1392,15 @@ __fi void cdvdReadInterrupt()
 		{
 			while ((cdvd.ReadErr = DoCDVDgetBuffer(&cdr.Transfer[0])), cdvd.ReadErr == -2)
 			{
-				// not finished yet ... block on the read until it finishes.
+				if (!s_wait_for_host_reads && !g_InputRecording.isActive())
+				{
+					// The host is late with this sector, so the drive is too: look again a sector time from now.
+					// The game runs on meanwhile, as it does while a real drive seeks or retries.
+					cdvd.ReadErr = 0;
+					CDVDREAD_INT(cdvd.ReadTime);
+					return;
+				}
+
 				Threading::Sleep(0);
 				Threading::SpinWait();
 			}
@@ -2127,6 +2156,10 @@ static void cdvdWrite04(u8 rt)
 			CDVD_LOG("CDRead > startSector=%d, seekTo=%d nSectors=%d, RetryCnt=%x, Speed=%dx(%s), ReadMode=%x(%x) SpindleCtrl=%x",
 				cdvd.CurrentSector, cdvd.SeekToSector, cdvd.SectorCnt, cdvd.RetryCntMax, cdvd.Speed, (cdvd.SpindlCtrl & CDVD_SPINDLE_CAV) ? "CAV" : "CLV", cdvd.ReadMode, cdvd.NCMDParamBuff[10], cdvd.SpindlCtrl);
 
+#if defined(PCSX2_DEVBUILD) && defined(ENABLE_PINE_DEBUGGER)
+			PineTrace::DiscRead(PineTrace::DiscCommand::CD, cdvd.SeekToSector, cdvd.SectorCnt,
+				cdvd.BlockSize, cdvd.Speed, (cdvd.SpindlCtrl & CDVD_SPINDLE_CAV) != 0);
+#endif
 			if (EmuConfig.CdvdVerboseReads)
 				Console.WriteLn(Color_Gray, "CDRead: Reading Sector %07d (%03d Blocks of Size %d) at Speed=%dx(%s) Spindle=%x",
 					cdvd.SeekToSector, cdvd.SectorCnt, cdvd.BlockSize, cdvd.Speed, (cdvd.SpindlCtrl & CDVD_SPINDLE_CAV) ? "CAV" : "CLV", cdvd.SpindlCtrl);
@@ -2225,6 +2258,10 @@ static void cdvdWrite04(u8 rt)
 			CDVD_LOG("CDRead > startSector=%d, seekTo=%d, nSectors=%d, RetryCnt=%x, Speed=%dx(%s), ReadMode=%x(%x) SpindleCtrl=%x",
 				cdvd.CurrentSector, cdvd.SeekToSector, cdvd.SectorCnt, cdvd.RetryCntMax, cdvd.Speed, (cdvd.SpindlCtrl & CDVD_SPINDLE_CAV) ? "CAV" : "CLV", cdvd.ReadMode, cdvd.NCMDParamBuff[10], cdvd.SpindlCtrl);
 
+#if defined(PCSX2_DEVBUILD) && defined(ENABLE_PINE_DEBUGGER)
+			PineTrace::DiscRead(PineTrace::DiscCommand::Audio, cdvd.SeekToSector, cdvd.SectorCnt,
+				cdvd.BlockSize, cdvd.Speed, (cdvd.SpindlCtrl & CDVD_SPINDLE_CAV) != 0);
+#endif
 			if (EmuConfig.CdvdVerboseReads)
 				Console.WriteLn(Color_Gray, "CdAudioRead: Reading Sector %07d (%03d Blocks of Size %d) at Speed=%dx(%s) Spindle=%x",
 					cdvd.CurrentSector, cdvd.SectorCnt, cdvd.BlockSize, cdvd.Speed, (cdvd.SpindlCtrl & CDVD_SPINDLE_CAV) ? "CAV" : "CLV", cdvd.SpindlCtrl);
@@ -2320,6 +2357,10 @@ static void cdvdWrite04(u8 rt)
 			CDVD_LOG("DvdRead > startSector=%d, seekTo=%d nSectors=%d, RetryCnt=%x, Speed=%dx(%s), ReadMode=%x(%x) SpindleCtrl=%x",
 				cdvd.CurrentSector, cdvd.SeekToSector, cdvd.SectorCnt, cdvd.RetryCntMax, cdvd.Speed, (cdvd.SpindlCtrl & CDVD_SPINDLE_CAV) ? "CAV" : "CLV", cdvd.ReadMode, cdvd.NCMDParamBuff[10], cdvd.SpindlCtrl);
 
+#if defined(PCSX2_DEVBUILD) && defined(ENABLE_PINE_DEBUGGER)
+			PineTrace::DiscRead(PineTrace::DiscCommand::DVD, cdvd.SeekToSector, cdvd.SectorCnt,
+				cdvd.BlockSize, cdvd.Speed, (cdvd.SpindlCtrl & CDVD_SPINDLE_CAV) != 0);
+#endif
 			if (EmuConfig.CdvdVerboseReads)
 				Console.WriteLn(Color_Gray, "DvdRead: Reading Sector %07d (%03d Blocks of Size %d) at Speed=%dx(%s) SpindleCtrl=%x",
 					cdvd.SeekToSector, cdvd.SectorCnt, cdvd.BlockSize, cdvd.Speed, (cdvd.SpindlCtrl & CDVD_SPINDLE_CAV) ? "CAV" : "CLV", cdvd.SpindlCtrl);

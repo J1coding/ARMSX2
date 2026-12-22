@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "Common.h"
+#include "DebugTools/PineTrace.h"
 #include "GSPace.h"
 #include "Hardware.h"
 #include "MTVU.h"
@@ -188,6 +189,9 @@ static bool QuickDmaExec( void (*func)(), u32 mem)
 
 	if (reg.chcr.STR && dmacRegs.ctrl.DMAE && !psHu8(DMAC_ENABLER+2))
 	{
+#if defined(PCSX2_DEVBUILD) && defined(ENABLE_PINE_DEBUGGER)
+		PineTrace::Probe(TraceLogging.EE.DMAC, "resume channel=%d", ChannelNumber(mem));
+#endif
 		func();
 		ret = true;
 	}
@@ -320,10 +324,16 @@ static __ri void DmaExec( void (*func)(), u32 mem, u32 value )
 
 	if (reg.chcr.STR && dmacRegs.ctrl.DMAE && !psHu8(DMAC_ENABLER+2))
 	{
+#if defined(PCSX2_DEVBUILD) && defined(ENABLE_PINE_DEBUGGER)
+		PineTrace::Probe(TraceLogging.EE.DMAC, "start channel=%d", ChannelNumber(mem));
+#endif
 		func();
 	}
 	else if (reg.chcr.STR)
 	{
+#if defined(PCSX2_DEVBUILD) && defined(ENABLE_PINE_DEBUGGER)
+		PineTrace::Probe(TraceLogging.EE.DMAC, "queue channel=%d", ChannelNumber(mem));
+#endif
 		//DevCon.Warning(L"32bit %s DMA Start while DMAC Disabled\n", ChcrName(mem));
 		QueuedDMA._u16 |= (1 << ChannelNumber(mem)); //Queue the DMA up to be started then the DMA's are Enabled and or the Suspend is lifted
 	} //else QueuedDMA._u16 &~= (1 << ChannelNumber(mem)); //
@@ -346,14 +356,12 @@ __fi u32 dmacRead32( u32 mem )
 				return busy;
 		}
 
-		// Fixme: OPH hack. Toggle the flag on GIF_STAT access. (rama)
 		if (CHECK_OPHFLAGHACK)
 		{
-			static unsigned counter = 1;
-			if (++counter == 8)
-				counter = 2;
-			// Set OPH and APATH from counter, cycling paths and alternating OPH
-			return (stat & ~(7 << 9)) | ((counter & 1) ? (counter << 9) : 0);
+			// Alternate idle reads with busy reads on paths 1, 2 and 3.
+			if (++gif.ophReadPhase == 8)
+				gif.ophReadPhase = 2;
+			return (stat & ~(7u << 9)) | ((gif.ophReadPhase & 1) ? (gif.ophReadPhase << 9) : 0);
 		}
 		return stat;
 	}

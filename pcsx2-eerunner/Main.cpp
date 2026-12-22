@@ -84,6 +84,11 @@
 #include "pcsx2/SIO/Pad/PadScript.h"
 #include "pcsx2/EECycleRate.h"
 #include "pcsx2/VMManager.h"
+#include "pcsx2/PINE.h"
+#include "pcsx2/DebugTools/PineCheckpoint.h"
+#include "pcsx2/DebugTools/PineEntry.h"
+#include "pcsx2/DebugTools/PineMachine.h"
+#include "pcsx2/DebugTools/PineRun.h"
 #include "pcsx2/VUmicro.h"
 
 // --statereport decode targets
@@ -167,6 +172,7 @@ enum class RunMode
 	ContMem,
 	SpeedhackDiff,
 	LiveRun,
+	Serve,
 	Disasm,
 	StateReport,
 	TwinDump,
@@ -726,6 +732,7 @@ void Host::OnSaveStateSaved(const std::string_view filename)
 // the CPU thread itself runs at once, and one from another thread waits for the drain.
 static std::mutex s_cpu_thread_tasks_mutex;
 static std::condition_variable s_cpu_thread_tasks_done;
+static std::condition_variable s_cpu_thread_wake;
 static std::deque<std::function<void()>> s_cpu_thread_tasks;
 
 void Host::RunOnCPUThread(std::function<void()> function, bool block /* = false */)
@@ -739,6 +746,7 @@ void Host::RunOnCPUThread(std::function<void()> function, bool block /* = false 
 
 	std::unique_lock lock(s_cpu_thread_tasks_mutex);
 	s_cpu_thread_tasks.push_back(std::move(function));
+	s_cpu_thread_wake.notify_one();
 	if (block)
 		s_cpu_thread_tasks_done.wait(lock, [] { return s_cpu_thread_tasks.empty(); });
 }
@@ -1005,6 +1013,9 @@ static void PrintCommandLineHelp(const char* progname)
 	std::fprintf(stderr, "               to be architecturally transparent must NOT change the EE-RAM trajectory before the\n");
 	std::fprintf(stderr, "               baseline control floor breaks; the first such divergence (with ReportMemDiff at it) is a\n");
 	std::fprintf(stderr, "               misfire (e.g. the Burnout-3 WaitLoop timeout-loop skip). Diffs EE main RAM + scratchpad.\n");
+#ifdef ENABLE_PINE_DEBUGGER
+	std::fprintf(stderr, "  --serve:     Serve PINE paused at --savestate, or at the first instruction of --iso <disc or ELF>.\n");
+#endif
 	std::fprintf(stderr, "  --liverun:   Reproduce the in-game HANG headlessly: single EE-jit pass with the LIVE subsystems\n");
 	std::fprintf(stderr, "               the diff modes suppress (real GS so GIF is consumed, MTVU on). A 10s no-frame-\n");
 	std::fprintf(stderr, "               progress watchdog samples the live EE PC to fingerprint the spin loop, then exits 42.\n");
@@ -1213,6 +1224,13 @@ bool EERunner::ParseCommandLineArgs(int argc, char* argv[], VMBootParameters& pa
 				s_mode = RunMode::SpeedhackDiff;
 				continue;
 			}
+#ifdef ENABLE_PINE_DEBUGGER
+			else if (CHECK_ARG("--serve"))
+			{
+				s_mode = RunMode::Serve;
+				continue;
+			}
+#endif
 			else if (CHECK_ARG("--liverun"))
 			{
 				s_mode = RunMode::LiveRun;
@@ -1895,9 +1913,19 @@ bool EERunner::ParseCommandLineArgs(int argc, char* argv[], VMBootParameters& pa
 	if (s_savestate_path.empty())
 	{
 		// --dump-config can run without a state (it then dumps the boot-time config).
-		// --mkstate can cold-boot the disc to CREATE the first state. Every other mode
-		// replays state.
-		if (s_mode != RunMode::DumpConfig && s_mode != RunMode::MkState)
+		// --mkstate and --serve can cold-boot a disc or executable.
+		if (s_mode == RunMode::Serve)
+		{
+			if (VMManager::IsElfFileName(s_iso_path))
+				s_iso_path = Path::RealPath(s_iso_path);
+			if (s_no_disc || (!VMManager::IsDiscFileName(s_iso_path) && !VMManager::IsElfFileName(s_iso_path)))
+			{
+				Console.Error("--serve without --savestate requires --iso <disc or ELF>.");
+				return false;
+			}
+			params.fast_boot = true;
+		}
+		else if (s_mode != RunMode::DumpConfig && s_mode != RunMode::MkState)
 		{
 			Console.Error("No savestate provided (use --savestate <file>).");
 			return false;
@@ -2042,6 +2070,13 @@ void EERunner::SettingsOverride()
 	// runs stay comparable. `--set EmuCore/CPU/Recompiler/EnableVUAot=true` (applied after this pinning) turns it
 	// on, which also brings the VU program cache up (UseVUProgramCache).
 	s_settings_interface.SetBoolValue("EmuCore/CPU/Recompiler", "EnableVUAot", false);
+
+	// A disc read the host is late with moves guest time, so a cold file cache would change the counts of an A/B.
+	// Runs wait for the host unless EERUNNER_LATEREADS=1 asks for what the frontends do.
+	{
+		const char* e = std::getenv("EERUNNER_LATEREADS");
+		cdvdSetWaitForHostReads(!(e && *e == '1'));
+	}
 
 	// EERUNNER_EECYCLESKIP / EERUNNER_EECYCLERATE: apply the EE cycle
 	// speedhacks. The Android Low-End preset ships EECycleSkip=1 and handheld
@@ -2194,6 +2229,22 @@ void EERunner::SettingsOverride()
 	{
 		s_settings_interface.SetStringValue(so.section.c_str(), so.key.c_str(), so.value.c_str());
 		Console.WriteLn(fmt::format("SettingsOverride: --set [{}] {} = {}", so.section, so.key, so.value));
+	}
+
+	if (s_mode == RunMode::Serve)
+	{
+		// Bind only after reaching the initial stop. A debug run must not use a player's cards.
+		s_settings_interface.SetBoolValue("EmuCore", "EnablePINE", false);
+		s_settings_interface.SetBoolValue("EmuCore", "HostFs", false);
+		s_settings_interface.SetBoolValue("DEV9/Hdd", "HddEnable", false);
+		s_settings_interface.SetBoolValue("EmuCore", "AutosaveOnShutdown", false);
+		s_settings_interface.SetIntValue("EmuCore", "AutosaveIntervalMinutes", 0);
+		for (u32 port = 1; port <= 2; port++)
+		{
+			s_settings_interface.SetBoolValue("MemoryCards", fmt::format("Slot{}_Enable", port).c_str(), false);
+			for (u32 slot = 1; slot <= 4; slot++)
+				s_settings_interface.SetBoolValue("MemoryCards", fmt::format("Multitap{}_Slot{}_Enable", port, slot).c_str(), false);
+		}
 	}
 
 #if defined(ARCH_ARM64) && defined(PCSX2_RECOMPILER_TESTS)
@@ -6044,6 +6095,69 @@ static int RunLiveRun()
 #define main real_main
 #endif
 
+#ifdef ENABLE_PINE_DEBUGGER
+static int ServePausedVM()
+{
+	if (s_savestate_path.empty())
+	{
+		if (!PineDebug::Entry::Arm())
+		{
+			Console.Error("Cannot arm a clean executable entry stop.");
+			return EXIT_FAILURE;
+		}
+
+		// Limit a failed boot to 30 seconds of guest video at 60 Hz.
+		VMManager::FrameAdvance(1800);
+		while (VMManager::GetState() == VMState::Running)
+			VMManager::Execute();
+		if (!PineDebug::Entry::Finish())
+		{
+			Console.Error("No verified first dispatch during boot.");
+			return EXIT_FAILURE;
+		}
+	}
+	else
+	{
+		Error error;
+		if (!PineDebug::Checkpoint::Register(s_savestate_path, &error) || !PineDebug::Checkpoint::Reload(&error))
+		{
+			Console.ErrorFmt("Cannot load checkpoint: {}", error.GetDescription());
+			return EXIT_FAILURE;
+		}
+		PineDebug::Run::SetInput(std::string(PineDebug::Checkpoint::Input()));
+	}
+	PineDebug::AdoptPausedVM();
+	s_settings_interface.SetBoolValue("EmuCore", "EnablePINE", true);
+	VMManager::ApplySettings();
+	if (!PINEServer::IsInitialized())
+		return EXIT_FAILURE;
+
+	while (PINEServer::IsInitialized())
+	{
+		DrainCpuThreadTasks();
+		switch (VMManager::GetState())
+		{
+			case VMState::Running:
+				VMManager::Execute();
+				break;
+			case VMState::Paused:
+			{
+				std::unique_lock lock(s_cpu_thread_tasks_mutex);
+				s_cpu_thread_wake.wait_for(lock, std::chrono::milliseconds(100),
+					[] { return !s_cpu_thread_tasks.empty() || VMManager::GetState() != VMState::Paused; });
+				break;
+			}
+			case VMState::Resetting:
+				VMManager::Reset();
+				break;
+			default:
+				return EXIT_SUCCESS;
+		}
+	}
+	return EXIT_SUCCESS;
+}
+#endif
+
 static void CPUThreadMain(VMBootParameters* params, std::atomic<int>* ret)
 {
 	ret->store(EXIT_FAILURE);
@@ -6081,7 +6195,10 @@ static void CPUThreadMain(VMBootParameters* params, std::atomic<int>* ret)
 			// Run unlimited — the runner steps frame-by-frame and needs no
 			// wall-clock pacing.
 			VMManager::SetLimiterMode(s_frame_limiter ? LimiterModeType::Nominal : LimiterModeType::Unlimited);
-			VMManager::SetState(VMState::Paused);
+			// Initialize already paused the VM. A second pause would charge
+			// the host's uptime to the debugger before its first resume.
+			if (s_mode != RunMode::Serve)
+				VMManager::SetState(VMState::Paused);
 
 			int code = EXIT_FAILURE;
 			switch (s_mode)
@@ -6130,6 +6247,12 @@ static void CPUThreadMain(VMBootParameters* params, std::atomic<int>* ret)
 				case RunMode::SpeedhackDiff:
 					code = RunSpeedhackDiff();
 					break;
+
+#ifdef ENABLE_PINE_DEBUGGER
+				case RunMode::Serve:
+					code = ServePausedVM();
+					break;
+#endif
 
 				case RunMode::LiveRun:
 					code = RunLiveRun();
@@ -6286,6 +6409,10 @@ int main(int argc, char* argv[])
 		ee_divtrace::g_fp_exclude = (e[0] != '0');
 
 	// Override settings that shouldn't be picked up from defaults or INIs.
+#ifdef ENABLE_PINE_DEBUGGER
+	if (s_mode == RunMode::Serve)
+		PineDebug::Entry::ConfigureRunner(s_savestate_path.empty());
+#endif
 	EERunner::SettingsOverride();
 
 	std::atomic<int> thread_ret;

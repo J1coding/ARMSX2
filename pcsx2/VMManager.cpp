@@ -35,6 +35,11 @@
 #include "MTGS.h"
 #include "MTVU.h"
 #include "PINE.h"
+#include "DebugTools/PineEntry.h"
+#include "DebugTools/PineCheckpoint.h"
+#include "DebugTools/PineMachine.h"
+#include "DebugTools/PineSession.h"
+#include "DebugTools/PineStep.h"
 #include "Patch.h"
 #include "PerformanceMetrics.h"
 #include "PerGameOverrides.h"
@@ -81,6 +86,7 @@
 #include "common/SmallString.h"
 #include "common/SpinTime.h"
 #include "common/StringUtil.h"
+#include "common/SHA256.h"
 #include "common/Threading.h"
 #include "common/Timer.h"
 #include "common/emitter/x86emitter.h"
@@ -251,6 +257,7 @@ static u32 s_disc_crc;
 static u32 s_current_crc;
 static u32 s_elf_entry_point = 0xFFFFFFFFu;
 static std::string s_elf_path;
+static std::string s_elf_digest;
 static std::pair<u32, u32> s_elf_text_range;
 static bool s_elf_executed = false;
 static std::string s_elf_override;
@@ -567,6 +574,9 @@ void VMManager::SetState(VMState state)
 		EECycleRateSampler::OnPauseChanged(paused);
 
 		SPU2::SetOutputPaused(paused);
+#ifdef ENABLE_PINE_DEBUGGER
+		PineDebug::OnPauseChanged(paused);
+#endif
 		if (!paused)
 			IopThread::OnVmPaused(false);
 		Achievements::OnVMPaused(paused);
@@ -656,6 +666,11 @@ std::string VMManager::GetDiscVersion()
 u32 VMManager::GetCurrentCRC()
 {
 	return s_current_crc;
+}
+
+const std::string& VMManager::GetCurrentELFDigest()
+{
+	return s_elf_digest;
 }
 
 const std::string& VMManager::GetCurrentELF()
@@ -1196,6 +1211,9 @@ void VMManager::LoadCoreSettings(SettingsInterface& si)
 
 	if (Arcade::IsActive())
 		ApplyArcadeSessionSettings(si);
+#ifdef ENABLE_PINE_DEBUGGER
+	PineDebug::Entry::Internal::ApplySettings();
+#endif
 }
 
 // What an arcade board is, laid over the player's settings for as long as its game runs. Nothing is
@@ -1955,6 +1973,25 @@ void VMManager::HandleELFChange(bool verbose_patches_if_changed)
 
 void VMManager::UpdateELFInfo(std::string elf_path)
 {
+	s_elf_digest.clear();
+	// The checkpoint runner uses only the executable inspected on the mounted disc.
+	// Never resolve guest paths on the host or import adjacent symbol files.
+	if (const auto* exe = PineDebug::Checkpoint::Internal::ApprovedExecutable())
+	{
+		if (elf_path != exe->path || GetDiscCRC() != exe->crc || GetDiscELF() != exe->path)
+		{
+			ClearELFInfo();
+			return;
+		}
+		s_current_crc = exe->crc;
+		s_elf_entry_point = exe->entry;
+		s_elf_text_range = exe->text;
+		s_elf_path = exe->path;
+		s_elf_digest = exe->digest;
+		R5900SymbolImporter.Reset();
+		return;
+	}
+
 	Error error;
 	ElfObject elfo;
 	if (elf_path.empty() || !cdvdLoadElf(&elfo, elf_path, false, &error))
@@ -1984,11 +2021,16 @@ void VMManager::UpdateELFInfo(std::string elf_path)
 	s_elf_text_range = elfo.GetTextRange();
 	s_elf_path = std::move(elf_path);
 
+#ifdef ENABLE_PINE_DEBUGGER
+	if (EmuConfig.EnablePINE || PineDebug::Entry::Internal::IsRunner())
+		s_elf_digest = SHA256Digest::HashHex(elfo.GetData().data(), elfo.GetData().size());
+#endif
 	R5900SymbolImporter.OnElfChanged(elfo.ReleaseData(), s_elf_path);
 }
 
 void VMManager::ClearELFInfo()
 {
+	s_elf_digest.clear();
 	s_current_crc = 0;
 	s_elf_executed = false;
 	s_elf_text_range = {};
@@ -2438,6 +2480,7 @@ VMBootResult VMManager::Initialize(const VMBootParameters& boot_params, Error* e
 	// (or make it thread-local, but that seems silly.)
 	Host::CancelGameListRefresh();
 
+	PineDebug::Invalidate();
 	s_state.store(VMState::Initializing, std::memory_order_release);
 	s_vm_thread_handle = Threading::ThreadHandle::GetForCallingThread();
 	Host::OnVMStarting();
@@ -2833,6 +2876,10 @@ static void RestoreLimiterTimerSlack();
 
 void VMManager::Shutdown(bool save_resume_state)
 {
+	const bool discard = PineDebug::Dirty();
+	if (discard)
+		save_resume_state = false;
+	PineDebug::Invalidate();
 #ifdef __ANDROID__
 	PanelSync::Stop();
 #endif
@@ -2876,7 +2923,7 @@ void VMManager::Shutdown(bool save_resume_state)
 	}
 
 	GSPace::OnShutdown();
-	Autosave::OnShutdown();
+	Autosave::OnShutdown(discard);
 
 	// end input recording before clearing state
 	if (g_InputRecording.isActive())
@@ -2939,7 +2986,7 @@ void VMManager::Shutdown(bool save_resume_state)
 
 	if (GSDumpReplayer::IsReplayingDump())
 		GSDumpReplayer::Shutdown();
-	else
+	else if (!discard)
 		cdvdSaveNVRAM();
 
 	if (Arcade::IsActive())
@@ -2995,8 +3042,16 @@ void VMManager::Reset()
 		return;
 	}
 
+	if (PineDebug::Dirty())
+	{
+		Host::RequestVMShutdown(false, false, false);
+		return;
+	}
+
 	if (!Achievements::ConfirmSystemReset())
 		return;
+
+	PineDebug::Invalidate();
 
 	// Re-enforce hardcode mode constraints if we're now enabling it.
 	if (!GSDumpReplayer::IsReplayingDump() && Achievements::ResetHardcoreMode(false))
@@ -3063,8 +3118,16 @@ bool SaveStateBase::vmFreeze()
 	// We have to test all the variables here, because we could be loading a state created during ELF load, after the ELF has loaded.
 	if (IsLoading())
 	{
+		const auto* exe = PineDebug::Checkpoint::Internal::ApprovedExecutable();
+		if (exe && (!IsOkay() || s_elf_path != exe->path || s_current_crc != exe->crc || !s_elf_executed ||
+			VMManager::GetDiscELF() != exe->path || VMManager::GetDiscCRC() != exe->crc || !PineDebug::IsolatedStorage()))
+			return false;
+
+		if (s_current_crc != prev_crc)
+			s_elf_digest.clear();
+
 		// Might need new ELF info.
-		if (s_elf_path != prev_elf)
+		if (exe || s_elf_path != prev_elf)
 		{
 			if (s_elf_path.empty())
 			{
@@ -3131,22 +3194,8 @@ std::string VMManager::GetCurrentSaveStateFileName(s32 slot, bool backup)
 	return GetSaveStateFileName(s_disc_serial.c_str(), s_disc_crc, slot, backup);
 }
 
-bool VMManager::DoLoadState(const char* filename, Error* error)
+static void FinishStateLoad(const char* filename)
 {
-	if (GSDumpReplayer::IsReplayingDump())
-	{
-		Error::SetString(error, TRANSLATE_STR("VMManager", "Cannot load state while replaying a GS dump."));
-		return false;
-	}
-
-#ifdef __ANDROID__
-	PanelSync::Retrain();
-#endif
-	Host::OnSaveStateLoading(filename);
-
-	if (!SaveState_UnzipFromDisk(filename, error))
-		return false;
-
 	Host::OnSaveStateLoaded(filename, true);
 	GSPace::OnStateLoaded();
 	PadScript::OnStateLoaded();
@@ -3163,6 +3212,63 @@ bool VMManager::DoLoadState(const char* filename, Error* error)
 	// A state load replaces the guest wholesale, so every window of evidence about the one
 	// that was running describes a scene that is gone.
 	EECycleRateSampler::OnLifecycleReset("save-state load");
+}
+
+#ifdef ENABLE_PINE_DEBUGGER
+bool PineDebug::Checkpoint::Reload(Error* error)
+{
+	const auto bytes = Internal::Bytes();
+	if (bytes.empty() || VMManager::GetState() != VMState::Paused || !IsolatedStorage() ||
+		Achievements::IsHardcoreModeActive() || GSDumpReplayer::IsReplayingDump() ||
+		MemcardBusy::IsBusy() || g_InputRecording.isActive())
+	{
+		Error::SetString(error, "Checkpoint loading requires a paused, isolated runner.");
+		return false;
+	}
+
+	// The debugger owns the epoch transition and discards the VM on failure.
+	constexpr const char* label = "<checkpoint>";
+	Host::OnSaveStateLoading(label);
+	if (!SaveState_UnzipFromBuffer(bytes.data(), bytes.size(), error))
+		return false;
+	if (!IsolatedStorage() || !VMManager::Internal::HasBootedELF())
+	{
+		Error::SetString(error, "Checkpoint loading changed storage or executable identity.");
+		return false;
+	}
+	FinishStateLoad(label);
+	return true;
+}
+#endif
+
+bool VMManager::DoLoadState(const char* filename, Error* error)
+{
+	if (!PineDebug::Checkpoint::Input().empty())
+	{
+		Error::SetString(error, "Only the registered checkpoint can be loaded.");
+		return false;
+	}
+	if (GSDumpReplayer::IsReplayingDump())
+	{
+		Error::SetString(error, TRANSLATE_STR("VMManager", "Cannot load state while replaying a GS dump."));
+		return false;
+	}
+
+#ifdef __ANDROID__
+	PanelSync::Retrain();
+#endif
+	if (PineDebug::Dirty())
+	{
+		Error::SetStringView(error, "Close the edited debugger session before loading a state.");
+		return false;
+	}
+	PineDebug::Invalidate();
+	Host::OnSaveStateLoading(filename);
+
+	if (!SaveState_UnzipFromDisk(filename, error))
+		return false;
+
+	FinishStateLoad(filename);
 	return true;
 }
 
@@ -3171,6 +3277,12 @@ void VMManager::DoSaveState(const char* filename, s32 slot_for_message, bool zip
 	if (GSDumpReplayer::IsReplayingDump())
 	{
 		error_callback(TRANSLATE_STR("VMManager", "Cannot save state while replaying a GS dump."));
+		return;
+	}
+	if (PineDebug::Dirty())
+	{
+		if (error_callback)
+			error_callback("Cannot save an edited debugger session.");
 		return;
 	}
 
@@ -3790,6 +3902,10 @@ bool VMManager::IsFrameAdvancing()
 
 bool VMManager::ChangeDisc(CDVD_SourceType source, std::string path)
 {
+	if (PineDebug::Dirty())
+		return false;
+	PineDebug::Invalidate();
+
 	// Reopens the disc backend and writes the CDVD tray state, which the IOP's CDVD code reads.
 	IopThread::VmHold iop_hold;
 
@@ -4266,6 +4382,33 @@ void VMManager::ClampRuntimeConfigToAvailableCPUProviders()
 	}
 }
 
+namespace
+{
+	// Only the CPU thread touches this queue, including when it pumps host events at vsync.
+	bool s_inside_execution = false;
+	std::atomic<void (*)()> s_interrupt_execution{nullptr};
+	std::atomic_bool s_boundary_requested{false};
+	std::vector<std::function<void()>> s_after_execution;
+}
+
+void VMManager::RunAtExecutionBoundary(std::function<void()> task)
+{
+	Host::RunOnCPUThread([task = std::move(task)]() mutable {
+		if (!s_inside_execution)
+		{
+			task();
+			return;
+		}
+
+		s_after_execution.push_back(std::move(task));
+		Cpu->ExitExecution();
+	});
+	// An EE that no longer reaches vsync cannot pump the callback itself.
+	s_boundary_requested.store(true);
+	if (const auto interrupt = s_interrupt_execution.load())
+		interrupt();
+}
+
 void VMManager::Execute()
 {
 	// Check for interpreter<->recompiler switches.
@@ -4279,8 +4422,31 @@ void VMManager::Execute()
 		vtlb_ResetFastmem();
 	}
 
-	// Execute until we're asked to stop.
-	Cpu->Execute();
+	s_inside_execution = true;
+	s_interrupt_execution.store(Cpu->ExitExecution);
+	// A post between the last host pump and publishing the interrupt must also get a turn.
+	if (!s_boundary_requested.exchange(false))
+	{
+#ifdef ENABLE_PINE_DEBUGGER
+		// Finish the suspended cooperative slice before any EE instruction or IOP interrupt.
+		if (PineStep::Continuing(BREAKPOINT_IOP))
+			EEsCycle = psxCpu->ExecuteBlock(EEsCycle);
+		else
+#endif
+			Cpu->Execute();
+	}
+	s_interrupt_execution.store(nullptr, std::memory_order_release);
+	s_inside_execution = false;
+#ifdef ENABLE_PINE_DEBUGGER
+	PineDebug::OnExecutionExit();
+#endif
+	if (!s_after_execution.empty())
+	{
+		auto tasks = std::move(s_after_execution);
+		s_after_execution.clear();
+		for (auto& task : tasks)
+			task();
+	}
 }
 
 void VMManager::IdlePollUpdate()
@@ -4472,7 +4638,18 @@ void VMManager::Internal::EntryPointCompilingOnCPUThread()
 
 	HandleELFChange(true);
 
+#ifdef ENABLE_PINE_DEBUGGER
+	const auto before = PineDebug::Entry::Internal::EntryWord();
+#endif
 	Patch::ApplyBootPatches();
+#ifdef ENABLE_PINE_DEBUGGER
+	std::optional<PineDebug::Entry::BootWords> boot;
+	if (before)
+	{
+		if (const auto after = PineDebug::Entry::Internal::EntryWord())
+			boot = PineDebug::Entry::BootWords{s_elf_entry_point, *before, *after};
+	}
+#endif
 	NotifyBootPatchesApplied();
 
 	// If the config changes at this point, it's a reset, so the game doesn't currently know about the memcard
@@ -4484,6 +4661,17 @@ void VMManager::Internal::EntryPointCompilingOnCPUThread()
 	ClearCPUExecutionCaches();
 
 	R5900SymbolImporter.OnElfLoadedInMemory();
+
+#ifdef ENABLE_PINE_DEBUGGER
+	if (PineDebug::Entry::Internal::OnEntryCompiling(boot))
+	{
+		s_frame_advance_count = 0; // Cancel the runner's boot timeout before resuming from entry.
+		// The BIOS has finished reading the one file allowed through host:.
+		// Revoke that exception before letting guest code run.
+		s_elf_override.clear();
+	}
+#endif
+
 }
 
 void VMManager::Internal::VSyncOnCPUThread()
@@ -4494,6 +4682,9 @@ void VMManager::Internal::VSyncOnCPUThread()
 
 	// Frame advance must be done *before* pumping messages, because otherwise
 	// we'll immediately reduce the counter we just set.
+#ifdef ENABLE_PINE_DEBUGGER
+	PineDebug::OnVSync();
+#endif
 	if (s_frame_advance_count > 0)
 	{
 		s_frame_advance_count--;
@@ -4780,6 +4971,7 @@ void VMManager::CheckForMiscConfigChanges(const Pcsx2Config& old_config)
 
 void VMManager::CheckForConfigChanges(const Pcsx2Config& old_config)
 {
+	PineDebug::CheckPolicy();
 #ifdef __ANDROID__
 	// Android's live Turbo multiplier comes from the slider. Neither a settings
 	// reload nor an ELF change should replace it with the INI default.
@@ -4968,6 +5160,7 @@ void VMManager::EnforceAchievementsChallengeModeSettings()
 		return;
 	}
 
+	PineDebug::RevokeForPolicy();
 	static constexpr auto ClampSpeed = [](float& rate) {
 		if (rate > 0.0f && rate < 1.0f)
 			rate = 1.0f;
@@ -5311,8 +5504,8 @@ void VMManager::UpdateInhibitScreensaver(bool inhibit)
 
 void VMManager::SaveSessionTime(const std::string& prev_serial)
 {
-	// Don't save time when running dumps, just messes up your list.
-	if (GSDumpReplayer::IsReplayingDump())
+	// A debugger runner or dump replay must not change the player's history.
+	if (PineDebug::Entry::Internal::IsRunner() || GSDumpReplayer::IsReplayingDump())
 		return;
 
 	if (!prev_serial.empty())
