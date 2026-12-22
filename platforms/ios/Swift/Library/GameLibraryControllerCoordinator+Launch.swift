@@ -548,15 +548,6 @@ extension GameLibraryControllerCoordinator {
         return updatedValue
     }
 
-    func copyLaunchLink(_ game: ISOEntry) {
-        let link = ARMSX2DeepLinkHandler.launchURL(forISO: game.name)
-        UIPasteboard.general.string = link
-        presentMenuPanel { [self] in
-            gameActionTitle = "Launch Link Copied"
-            gameActionMessage = link
-        }
-    }
-
     func clearGameCache(_ game: ISOEntry) {
         (gameActionTitle, gameActionMessage) = library.clearGameCache(game)
     }

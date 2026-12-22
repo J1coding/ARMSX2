@@ -21,7 +21,6 @@ enum GameLibraryControllerMenuAction: String, Identifiable, Equatable {
     case cheatsAndPatches
     case covers
     case gameData
-    case copyLaunchLink
     case downloadCover
     case chooseCoverPhoto
     case chooseCoverFile

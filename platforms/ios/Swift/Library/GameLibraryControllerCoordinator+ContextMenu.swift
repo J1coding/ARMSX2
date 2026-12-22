@@ -78,11 +78,6 @@ extension GameLibraryControllerCoordinator {
                         systemImage: "externaldrive",
                         showsDisclosure: true
                     ),
-                    GameLibraryControllerMenuItem(
-                        action: .copyLaunchLink,
-                        title: settings.localized("Copy Launch Link"),
-                        systemImage: "doc.on.doc"
-                    ),
                 ]
             )
             items.append(
@@ -428,9 +423,6 @@ extension GameLibraryControllerCoordinator {
         case .cheatsAndPatches:
             deferControllerContextMenuSelection(action, for: game)
 
-        case .copyLaunchLink:
-            deferControllerContextMenuSelection(action, for: game)
-
         case .downloadCover:
             deferControllerContextMenuSelection(action, for: game)
 
@@ -533,9 +525,6 @@ extension GameLibraryControllerCoordinator {
             cheatsManagerTarget = game
             MenuAudioPackManager.shared.playEvent(.uiToast)
             controllerInput?.playFeedback(.destination)
-        case .copyLaunchLink:
-            copyLaunchLink(game)
-            controllerInput?.playFeedback(.activate)
         case .downloadCover:
             library.downloadCover(for: game)
             controllerInput?.playFeedback(.activate)
