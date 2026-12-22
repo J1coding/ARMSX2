@@ -5,6 +5,7 @@ import Foundation
 
 enum VirtualPadSkin: Int, CaseIterable, Identifiable {
     case armsx2Refresh = 0
+    case pearlFrost = 13
     case legacyRefresh = 3
     case fullWhite = 4
     case whiteDS = 5
@@ -37,6 +38,8 @@ enum VirtualPadSkin: Int, CaseIterable, Identifiable {
         switch self {
         case .armsx2Refresh:
             return "White Colored"
+        case .pearlFrost:
+            return "Pearl Frost"
         case .crispVector:
             return "Crisp Vector"
         case .custom:
@@ -74,7 +77,7 @@ enum VirtualPadSkin: Int, CaseIterable, Identifiable {
             return "Loads user-imported button images or a full portrait/landscape skin from the custom skin folder."
         case .legacyRefresh:
             return "Uses the previous ARMSX2 refresh controller art."
-        case .fullWhite, .whiteDS, .whiteFullColorButton, .blackColored, .blackDS, .blackWhite, .liquidGlass, .black, .xbox:
+        case .pearlFrost, .fullWhite, .whiteDS, .whiteFullColorButton, .blackColored, .blackDS, .blackWhite, .liquidGlass, .black, .xbox:
             return "Uses a bundled controller skin."
         }
     }
@@ -83,6 +86,8 @@ enum VirtualPadSkin: Int, CaseIterable, Identifiable {
         switch self {
         case .armsx2Refresh, .crispVector, .custom:
             return nil
+        case .pearlFrost:
+            return "pearl_frost"
         case .legacyRefresh:
             return "legacy_refresh"
         case .fullWhite:
