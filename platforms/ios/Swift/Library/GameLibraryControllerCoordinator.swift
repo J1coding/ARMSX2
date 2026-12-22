@@ -104,7 +104,12 @@ final class GameLibraryControllerCoordinator {
     }
 
     var canFocusNowRunning: Bool {
-        session.runningGameName != nil && !nowRunningRemovalAnimationActive
+        session.runningGameName != nil && !nowRunningRemovalAnimationActive && library.arrangement.openFolderID == nil
+    }
+
+    /// An open folder shows only its own games.
+    var showsNowRunning: Bool {
+        displayedRunningGameName != nil && library.arrangement.openFolderID == nil
     }
 
     /// Departure values belong only to the retained stopping placeholder.
@@ -349,6 +354,7 @@ final class GameLibraryControllerCoordinator {
             || pendingAutomaticCustomSkinLaunch != nil
             || showBackgroundAssetError
             || gameInfoTarget != nil
+            || library.arrangement.styledFolder != nil
             || gameSettingsTarget != nil
             || padLayoutEditorTarget != nil
             || renameTarget != nil
@@ -423,7 +429,7 @@ final class GameLibraryControllerCoordinator {
               let gameID = focusScrollCoordinator.centeredVisibleGameID(
                   axis: usesLandscapeCoverFlow ? .horizontal : .vertical
               ),
-              library.games.contains(where: { $0.id == gameID }) else { return }
+              library.arrangement.items.contains(where: { $0.id == gameID }) else { return }
         controllerFocusReleased = false
         controllerNavigationActive = true
         controllerNowRunningFocusState.selectedAction = nil
@@ -500,6 +506,11 @@ final class GameLibraryControllerCoordinator {
 
         guard controllerLibraryNavigationAllowed else { return }
 
+        if library.arrangement.isEditing || library.arrangement.newFolder != nil,
+           handleControllerEditingCommand(command) {
+            return
+        }
+
         if controllerInput?.navigationZone == .tabBar {
             return
         }
@@ -549,6 +560,10 @@ final class GameLibraryControllerCoordinator {
                 }
                 return
             }
+            if let item = controllerSelectedItem, item.game == nil {
+                openFolder(item.id)
+                return
+            }
             guard let game = controllerSelectedGame else {
                 if selectInitialControllerGame(preferLast: false) {
                     controllerInput?.playFeedback(.move(.down))
@@ -559,6 +574,10 @@ final class GameLibraryControllerCoordinator {
             // recommendation remains a touch/library-management surface.
             open(game, allowsAutomaticSkinPrompt: false)
         case .back:
+            if library.arrangement.openFolderID != nil {
+                closeFolder()
+                return
+            }
             guard controllerNavigationActive else { return }
             controllerSelectedGameID = nil
             controllerNowRunningFocusState.selectedAction = nil
@@ -580,6 +599,11 @@ final class GameLibraryControllerCoordinator {
         case .showContextMenu:
             guard controllerNowRunningFocusState.selectedAction == nil else {
                 controllerInput?.playFeedback(.boundary)
+                return
+            }
+            if case .folder(let folder, _) = controllerSelectedItem {
+                library.arrangement.styledFolder = folder
+                controllerInput?.playFeedback(.destination)
                 return
             }
             guard let game = controllerSelectedGame else { return }
@@ -639,7 +663,7 @@ final class GameLibraryControllerCoordinator {
         }
     }
 
-    func handleGamesChange(_ updatedGames: [ISOEntry]) {
+    func handleGamesChange(_ updatedGames: [LibraryItem]) {
         controllerFocusState.updateGameIDs(updatedGames.map(\.id))
         updateGameCoverThemePreview(for: controllerSelectedGameID)
         if let controllerSelectedGameID,

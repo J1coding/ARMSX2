@@ -92,6 +92,13 @@ extension GameLibraryControllerCoordinator {
                     systemImage: "pencil"
                 )
             )
+            items.append(
+                GameLibraryControllerMenuItem(
+                    action: .editLibrary,
+                    title: settings.localized("Edit Library"),
+                    systemImage: "rectangle.3.group"
+                )
+            )
             return items
 
         case .covers:
@@ -169,6 +176,7 @@ extension GameLibraryControllerCoordinator {
     }
 
     func handleGameContextMenuLongPress(for game: ISOEntry) {
+        guard !library.arrangement.isEditing, library.arrangement.newFolder == nil else { return }
         // Claim the stationary hold before RootView's empty-space recognizer
         // can interpret it as an L2/R2 theme shortcut.
         sharedMenuControllerInput?.suppressTouchThemePresetShortcut()
@@ -452,7 +460,7 @@ extension GameLibraryControllerCoordinator {
         case .deleteGame:
             deferControllerContextMenuSelection(action, for: game)
 
-        case .rename:
+        case .rename, .editLibrary:
             deferControllerContextMenuSelection(action, for: game)
         }
     }
@@ -562,6 +570,9 @@ extension GameLibraryControllerCoordinator {
             controllerInput?.playFeedback(.destination)
         case .rename:
             beginRenaming(game)
+            controllerInput?.playFeedback(.destination)
+        case .editLibrary:
+            library.arrangement.beginEditing()
             controllerInput?.playFeedback(.destination)
         case .covers, .gameData:
             break

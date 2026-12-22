@@ -31,6 +31,7 @@ enum GameLibraryControllerMenuAction: String, Identifiable, Equatable {
     case compressToCHD
     case deleteGame
     case rename
+    case editLibrary
 
     var id: String { rawValue }
 }
