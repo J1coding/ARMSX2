@@ -132,7 +132,8 @@ final class GameLibraryModel {
         autoDownloadExternalCovers: Bool = false,
         forceMetadataRefresh: Bool = false
     ) {
-        let allowFullMetadata = session.runningGameName == nil
+        // A closing game still uses the disc reader.
+        let allowFullMetadata = session.runningGameName == nil && !session.vmShutdownPending
         let existingGames = GameLibrarySnapshot.shared.existingEntries(
             merging: games
         )
