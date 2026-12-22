@@ -34,6 +34,9 @@ struct GameplayOverlayHost: View {
                 SpeedControlPanel(settings: settings)
                     .presentationDetents([.medium, .large])
             }
+            .sheet(isPresented: overlay.childPresentedBinding(.macroStudio)) {
+                PadMacroStudioPanel(session: overlay.macroSession)
+            }
             .sheet(isPresented: overlay.childPresentedBinding(.retroAchievements)) {
                 RetroAchievementsGamePanel(settings: settings, onRestartForHardcore: {
                     overlay.openPauseMenuChild(.resetROM, gameMenuAvailable: gameMenuAvailable)
@@ -279,6 +282,13 @@ struct GameplayOverlayHost: View {
                 }
                 .accessibilityElement(children: .contain)
                 .accessibilityAction(.escape) { overlay.overlayRoute = .paused }
+            case .macroStudio where appState.hingePartiallyOpen:
+                GameOverlayContainer(frameMode: .landscapePanel) { _ in
+                    PadMacroStudioPanel(session: overlay.macroSession, onClose: { overlay.overlayRoute = .paused })
+                        .glassSurface(clear: false, cornerRadius: 26)
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityAction(.escape) { overlay.overlayRoute = .paused }
             case .retroAchievements where appState.hingePartiallyOpen:
                 GameOverlayContainer(frameMode: .landscapePanel) { _ in
                     RetroAchievementsGamePanel(
@@ -318,7 +328,7 @@ struct GameplayOverlayHost: View {
                         overlay.overlayRoute = .paused
                     }
                 }
-            case .speed, .cheats, .reportProblem,
+            case .speed, .macroStudio, .cheats, .reportProblem,
                  .retroAchievements:
                 // Sheet contents. The route stays so dismissal returns to the pause card.
                 EmptyView()

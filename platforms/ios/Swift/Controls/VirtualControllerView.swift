@@ -110,9 +110,9 @@ struct VirtualControllerView: View {
                                 .position(x: p.x * geo.size.width, y: p.y * geo.size.height)
                         }
                     }
-                    ForEach(layoutSnapshot.rapidFire.filter { isVisible($0.id) }) { button in
+                    ForEach(layoutSnapshot.customButtons.filter { isVisible($0.id) }) { button in
                         let p = pos(button.id, landscape: isLandscape)
-                        PadRapidFireButton(button: button, position: p)
+                        PadCustomButtonView(button: button, position: p)
                             .position(x: p.x * geo.size.width, y: p.y * geo.size.height)
                     }
                 }

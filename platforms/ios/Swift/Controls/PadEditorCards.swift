@@ -156,11 +156,11 @@ struct PadEditorMoreCard: View {
     }
 }
 
-/// The extra buttons that are not on the pad yet, and a new rapid fire button.
+/// The extra buttons that are not on the pad yet, and new ones to make.
 struct PadEditorAddCard: View {
     let editor: PadEditor
     let maxHeight: CGFloat
-    let onNew: () -> Void
+    let onNew: (PadCustomButton) -> Void
     let onClose: () -> Void
     private let settings = SettingsStore.shared
 
@@ -177,15 +177,22 @@ struct PadEditorAddCard: View {
                     }
                 }
             }
-            OverlaySectionCard(title: settings.localized("Rapid Fire")) {
-                ForEach(editor.draft.rapidFire.filter { editor.isHidden($0.id) }) { button in
+            OverlaySectionCard(title: settings.localized("Your Own Buttons")) {
+                ForEach(editor.draft.customButtons.filter { editor.isHidden($0.id) }) { button in
                     OverlayActionRow(controllerNavigationID: button.id, label: button.name, systemImage: button.symbol) {
                         editor.add(button.id)
                         onClose()
                     }
                 }
-                OverlayActionRow(label: settings.localized("New Rapid Fire Button…"), systemImage: "plus", action: onNew)
-                    .disabled(editor.draft.rapidFire.count >= PadRapidFire.limit)
+                Group {
+                    OverlayActionRow(label: settings.localized("New Rapid Fire Button…"), systemImage: "plus") {
+                        onNew(PadCustomButton(name: settings.localized("Rapid Fire"), action: .rapidFire(PadRapidFire())))
+                    }
+                    OverlayActionRow(label: settings.localized("New Macro Button…"), systemImage: "plus") {
+                        onNew(PadCustomButton(name: settings.localized("Macro"), symbol: "play.fill", action: .macros(PadMacroTrigger())))
+                    }
+                }
+                .disabled(editor.draft.customButtons.count >= PadCustomButton.limit)
             }
         }
     }

@@ -98,18 +98,9 @@ final class EmulatorBridge {
         ARMSX2Bridge.setPadButton(button, pressed: pressed)
     }
 
-    /// False where the game does not take it, as in Hardcore mode.
-    func start(_ button: PadRapidFire) -> Bool {
-        guard !muted else { return false }
-        let phases = [
-            ARMSX2PadMacroPhase(buttons: button.mask, minMS: Double(button.pressMS), maxMS: Double(button.pressMS)),
-            ARMSX2PadMacroPhase(buttons: 0, minMS: Double(button.gapMS), maxMS: Double(button.longestGapMS ?? button.gapMS)),
-        ]
-        return ARMSX2Bridge.startPadMacro(button.id, phases: phases, count: 2, repeats: button.mode == .count ? UInt(button.count) : 0)
-    }
-
-    func stop(_ button: PadRapidFire) {
-        ARMSX2Bridge.stopPadMacro(button.id)
+    /// False where the game does not take it, as in Hardcore mode. 0 `repeats` plays until stopped.
+    func startMacro(_ name: String, phases: [ARMSX2PadMacroPhase], repeats: Int) -> Bool {
+        !muted && ARMSX2Bridge.startPadMacro(name, phases: phases, count: UInt(phases.count), repeats: UInt(repeats))
     }
 
     func setLeftStick(x: Float, y: Float) {

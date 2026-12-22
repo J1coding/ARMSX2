@@ -24,7 +24,7 @@ struct PadPiecePanel: View {
     /// The room it docks in; taller content, as at the larger text sizes, scrolls.
     var maxHeight: CGFloat = .infinity
     var onLeave: () -> Void = {}
-    var onEdit: (PadRapidFire) -> Void = { _ in }
+    var onEdit: (PadCustomButton) -> Void = { _ in }
     private let settings = SettingsStore.shared
     @Environment(\.uiAccentColour) private var accent
     @Environment(\.uiCriticalTextColour) private var critical
@@ -117,11 +117,14 @@ struct PadPiecePanel: View {
                 caption("Touch Area")
                 pair(wide, sizeStepper("Width", spoken: "Touch area width", p.hitScaleX, .hit, .x),
                      sizeStepper("Height", spoken: "Touch area height", p.hitScaleY, .hit, .y))
+                // With Edit there are too many tiles for half the width.
+                let edits = editor.draft.customButtons.contains { $0.id == id }
                 if wide {
                     GridRow {
                         opacityStepper(p.opacity)
-                        tiles(hidden: hidden)
+                        if !edits { tiles(hidden: hidden) }
                     }
+                    if edits { GridRow { tiles(hidden: hidden).gridCellColumns(2) } }
                 } else {
                     GridRow { opacityStepper(p.opacity) }
                 }
@@ -224,7 +227,7 @@ struct PadPiecePanel: View {
                 }
                 .accessibilityValue(Text(settings.localized(floating ? "On" : "Off")))
             }
-            if let button = editor.draft.rapidFire.first(where: { $0.id == id }) {
+            if let button = editor.draft.customButtons.first(where: { $0.id == id }) {
                 tile("Edit", spoken: "Edit", "pencil") { onEdit(button) }
             }
             if PadLayoutStore.isExtra(id) {

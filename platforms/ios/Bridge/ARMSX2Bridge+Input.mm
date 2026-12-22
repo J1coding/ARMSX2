@@ -43,43 +43,93 @@ static const u32 s_padButtonMap[] = {
 
 static std::mutex s_padMacroLock;
 static PadMacroPlayer s_padMacros;
+static PadMacroRecorder s_padRecorder;
 static std::atomic<bool> s_padMacrosPlaying{false};
-static u32 s_padMacroButtons = 0; // CPU thread
+static std::atomic<bool> s_padRecording{false};
+// CPU thread
+static u32 s_padMacroButtons = 0;
+static u32 s_padMacroSticks = PadMacroInput::CENTRED;
+static u32 s_playerSticks = PadMacroInput::CENTRED;
 
-u32 ARMSX2PollPadMacros(PadBase* pad)
+static u32 ARMSX2PadSticks(PadBase* pad)
 {
-    u32 buttons = 0;
+    const auto [lx, ly] = pad->GetRawLeftAnalog();
+    const auto [rx, ry] = pad->GetRawRightAnalog();
+    return lx | (ly << 8) | (rx << 16) | (static_cast<u32>(ry) << 24);
+}
+
+static void ARMSX2SetPadSticks(PadBase* pad, u32 sticks)
+{
+    pad->SetRawAnalogs({static_cast<u8>(sticks), static_cast<u8>(sticks >> 8)},
+        {static_cast<u8>(sticks >> 16), static_cast<u8>(sticks >> 24)});
+}
+
+static double ARMSX2PadPollMS()
+{
+    return 1000.0 / std::clamp(VMManager::GetFrameRate(), 1.0f, 240.0f);
+}
+
+void ARMSX2StopPadMacros()
+{
+    std::lock_guard lock(s_padMacroLock);
+    s_padMacros.StopAll();
+}
+
+PadMacroInput ARMSX2PollPadMacros(PadBase* pad)
+{
+    PadMacroInput input;
     if (s_padMacrosPlaying.load(std::memory_order_relaxed)) {
         std::lock_guard lock(s_padMacroLock);
-        if (VMManager::GetState() == VMState::Running && !ARMSX2RetroAchievementsHardcoreActive())
-            buttons = s_padMacros.Poll(1000.0 / std::clamp(VMManager::GetFrameRate(), 1.0f, 240.0f));
-        else
+        if (ARMSX2RetroAchievementsHardcoreActive())
             s_padMacros.StopAll();
+        else if (VMManager::GetState() == VMState::Running)
+            input = s_padMacros.Poll(ARMSX2PadPollMS());
         s_padMacrosPlaying.store(s_padMacros.IsPlaying(), std::memory_order_relaxed);
     }
     for (u32 i = 0; i < 16; i++) {
-        if (s_padMacroButtons & ~buttons & (1u << i))
+        if (s_padMacroButtons & ~input.buttons & (1u << i))
             pad->Set(s_padButtonMap[i], g_touchPadState[s_padButtonMap[i]] ? 1.0f : 0.0f);
     }
-    s_padMacroButtons = buttons;
-    return buttons;
+    s_padMacroButtons = input.buttons;
+    // Only where a finger has not moved the stick since.
+    if (s_padMacroSticks != PadMacroInput::CENTRED && ARMSX2PadSticks(pad) == s_padMacroSticks)
+        ARMSX2SetPadSticks(pad, s_playerSticks);
+    s_padMacroSticks = PadMacroInput::CENTRED;
+    return input;
 }
 
-void ARMSX2PressPadMacroButtons(PadBase* pad, u32 buttons)
+void ARMSX2PressPadMacros(PadBase* pad, const PadMacroInput& input)
 {
     for (u32 i = 0; i < 16; i++) {
-        if (buttons & (1u << i))
+        if (input.buttons & (1u << i))
             pad->Set(s_padButtonMap[i], 1.0f);
+    }
+    if (input.sticks != PadMacroInput::CENTRED) {
+        s_playerSticks = ARMSX2PadSticks(pad);
+        PadMacroInput sticks{0, s_playerSticks};
+        sticks.Add(input);
+        s_padMacroSticks = sticks.sticks;
+        ARMSX2SetPadSticks(pad, sticks.sticks);
+    }
+    if (s_padRecording.load(std::memory_order_relaxed) && VMManager::GetState() == VMState::Running) {
+        PadMacroInput played{0, ARMSX2PadSticks(pad)};
+        for (u32 i = 0; i < 16; i++) {
+            if (pad->GetRawInput(s_padButtonMap[i]))
+                played.buttons |= 1u << i;
+        }
+        std::lock_guard lock(s_padMacroLock);
+        if (!s_padRecorder.Add(played, ARMSX2PadPollMS()))
+            s_padRecording.store(false, std::memory_order_relaxed);
     }
 }
 
 @implementation ARMSX2Bridge (Input)
 
 + (BOOL)startPadMacro:(NSString *)name phases:(const ARMSX2PadMacroPhase *)phases count:(NSUInteger)count repeats:(NSUInteger)repeats {
-    if (VMManager::GetState() != VMState::Running || ARMSX2RetroAchievementsHardcoreActive()) return NO;
+    if (!VMManager::HasValidVM() || ARMSX2RetroAchievementsHardcoreActive()) return NO;
     std::vector<PadMacroPlayer::Phase> steps;
     for (NSUInteger i = 0; i < count; i++)
-        steps.push_back({phases[i].buttons, phases[i].minMS, phases[i].maxMS});
+        steps.push_back({{phases[i].buttons, phases[i].sticks}, phases[i].minMS, phases[i].maxMS});
     std::lock_guard lock(s_padMacroLock);
     s_padMacros.Start(name.UTF8String, std::move(steps), static_cast<u32>(repeats));
     s_padMacrosPlaying.store(true, std::memory_order_relaxed);
@@ -91,9 +141,31 @@ void ARMSX2PressPadMacroButtons(PadBase* pad, u32 buttons)
     s_padMacros.Stop(name.UTF8String);
 }
 
-+ (BOOL)isPadMacroPlaying:(NSString *)name {
++ (double)padMacroTime:(NSString *)name {
     std::lock_guard lock(s_padMacroLock);
-    return s_padMacros.IsPlaying(name.UTF8String);
+    return s_padMacros.Elapsed(name.UTF8String);
+}
+
++ (void)startPadRecordingWithLimit:(double)milliseconds steps:(NSUInteger)steps {
+    std::lock_guard lock(s_padMacroLock);
+    s_padRecorder.Start(milliseconds, steps);
+    s_padRecording.store(true, std::memory_order_relaxed);
+}
+
++ (double)padRecordingTime {
+    std::lock_guard lock(s_padMacroLock);
+    return s_padRecording.load(std::memory_order_relaxed) ? s_padRecorder.Elapsed() : -1;
+}
+
++ (NSData *)stopPadRecording {
+    std::lock_guard lock(s_padMacroLock);
+    s_padRecording.store(false, std::memory_order_relaxed);
+    NSMutableData* phases = [NSMutableData data];
+    for (const PadMacroPlayer::Phase& phase : s_padRecorder.Phases()) {
+        const ARMSX2PadMacroPhase copy{phase.input.buttons, phase.input.sticks, phase.min_ms, phase.max_ms};
+        [phases appendBytes:&copy length:sizeof(copy)];
+    }
+    return phases;
 }
 
 + (void)setPadButton:(ARMSX2PadButton)button pressed:(BOOL)pressed {

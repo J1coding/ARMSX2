@@ -176,7 +176,7 @@ final class PadLayoutStore {
 
     /// The buttons a DualShock does not have. Moving one leaves the rest of the pad on the built-in layout.
     nonisolated static func isExtra(_ id: String) -> Bool {
-        PadShortcut(rawValue: id) != nil || id.hasPrefix(PadRapidFire.idPrefix)
+        PadShortcut(rawValue: id) != nil || id.hasPrefix(PadCustomButton.idPrefix)
     }
 
     // An orientation with no rows plays `PadDefaultLayout`.
@@ -192,7 +192,7 @@ final class PadLayoutStore {
     // Group-level control visibility. Keys are group IDs; value `false` means hidden.
     // Absent key means visible (default). Stored globally, not per-orientation.
     var controlVisibility: [String: Bool] = [:]
-    var rapidFire: [PadRapidFire] = []
+    var customButtons: [PadCustomButton] = []
 
     // MARK: - The default before `PadDefaultLayout`
     // Saved layouts fill their missing rows from it, and skins that place the buttons themselves were drawn for it.
@@ -294,8 +294,8 @@ final class PadLayoutStore {
 
     func save() {
         let snapshot = snapshot()
-        if let json = try? JSONEncoder().encode(rapidFire) {
-            ARMSX2Bridge.setINIString("ARMSX2iOS/PadLayout", key: "RapidFire", value: String(decoding: json, as: UTF8.self))
+        if let json = try? JSONEncoder().encode(customButtons) {
+            ARMSX2Bridge.setINIString("ARMSX2iOS/PadLayout", key: "CustomButtons", value: String(decoding: json, as: UTF8.self))
         }
         for id in snapshot.groupIDs {
             writePosition(portrait[id], section: "ARMSX2iOS/PadLayout/Portrait", id: id)
@@ -409,8 +409,8 @@ final class PadLayoutStore {
     }
 
     func load() {
-        let json = ARMSX2Bridge.getINIString("ARMSX2iOS/PadLayout", key: "RapidFire", defaultValue: "")
-        rapidFire = PadRapidFire.cleaned((try? JSONDecoder().decode([PadRapidFire].self, from: Data(json.utf8))) ?? [])
+        let json = ARMSX2Bridge.getINIString("ARMSX2iOS/PadLayout", key: "CustomButtons", defaultValue: "")
+        customButtons = PadCustomButton.cleaned((try? JSONDecoder().decode([PadCustomButton].self, from: Data(json.utf8))) ?? [])
         let groupIDs = snapshot().groupIDs
         for id in groupIDs {
             // Portrait
@@ -512,7 +512,7 @@ final class PadLayoutStore {
         book = nil
         perButtonBook = nil
         // Note: controlVisibility is intentionally NOT reset here.
-        // Use resetControlVisibility() for that. It takes the rapid fire buttons off the pad and keeps them to add again.
+        // Use resetControlVisibility() for that. It takes the custom buttons off the pad and keeps them to add again.
     }
 
     func snapshot() -> PadLayoutSnapshot {
@@ -524,7 +524,7 @@ final class PadLayoutStore {
             controlVisibility: controlVisibility,
             book: book,
             perButtonBook: perButtonBook,
-            rapidFire: rapidFire
+            customButtons: customButtons
         )
     }
 
@@ -536,6 +536,6 @@ final class PadLayoutStore {
         controlVisibility = snapshot.controlVisibility
         book = snapshot.book
         perButtonBook = snapshot.perButtonBook
-        rapidFire = snapshot.rapidFire
+        customButtons = snapshot.customButtons
     }
 }

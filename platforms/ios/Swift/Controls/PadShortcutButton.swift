@@ -1,4 +1,4 @@
-// PadShortcutButton.swift — the touch pad's own round buttons, for commands and rapid fire
+// PadShortcutButton.swift — the touch pad's own round buttons, for commands and what the player made
 // SPDX-License-Identifier: GPL-3.0+
 
 import SwiftUI
@@ -15,31 +15,54 @@ struct PadShortcutButton: View {
     }
 }
 
-struct PadRapidFireButton: View {
-    let button: PadRapidFire
+struct PadCustomButtonView: View {
+    let button: PadCustomButton
     let position: PadGroupPosition
     @State private var playing = false
+    @State private var touch: PadMacroTouch?
 
     var body: some View {
         PadIconButton(symbol: button.symbol, name: button.name, position: position, lit: playing) { down in
-            switch (down, button.mode) {
-            case (true, .toggle) where playing, (false, .hold):
-                EmulatorBridge.shared.stop(button)
-                playing = false
-            case (true, _):
-                playing = EmulatorBridge.shared.start(button)
-            case (false, _):
-                break
+            switch button.action {
+            case .rapidFire(let fire): press(fire, down)
+            case .macros(let trigger):
+                if touch?.trigger != trigger { touch = PadMacroTouch(trigger, play: play, release: stop) }
+                touch?.changed(down)
             }
         }
-        // A burst ends by itself, and pausing ends any of them.
+        // It ends by itself, and pausing the game ends it too.
         .task(id: playing) {
             while playing, !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(100))
-                playing = ARMSX2Bridge.isPadMacroPlaying(button.id)
+                playing = ARMSX2Bridge.padMacroTime(button.id) >= 0
             }
         }
-        .onAppear { playing = ARMSX2Bridge.isPadMacroPlaying(button.id) }
+        .onAppear { playing = ARMSX2Bridge.padMacroTime(button.id) >= 0 }
+    }
+
+    private func press(_ fire: PadRapidFire, _ down: Bool) {
+        switch (down, fire.mode) {
+        case (true, .toggle) where playing, (false, .hold): stop()
+        case (true, _): start(fire.phases, repeats: fire.mode == .count ? fire.count : 0)
+        case (false, _): break
+        }
+    }
+
+    private func play(_ id: UUID, held: Bool) {
+        guard let macro = PadMacroLibrary.shared[id] else { return }
+        // A short one starts over, so quick taps all count.
+        if playing, !held, macro.ms > 3000 { return stop() }
+        let looping = held && (touch?.trigger.repeatsWhileHeld ?? false)
+        start(macro.phases(looping: looping), repeats: looping ? 0 : 1)
+    }
+
+    private func start(_ phases: [ARMSX2PadMacroPhase], repeats: Int) {
+        playing = EmulatorBridge.shared.startMacro(button.id, phases: phases, repeats: repeats)
+    }
+
+    private func stop() {
+        ARMSX2Bridge.stopPadMacro(button.id)
+        playing = false
     }
 }
 

@@ -36,7 +36,7 @@ struct PadEditorView: View {
     @State private var saveAsNew = false
     @State private var nameRequest: PadEditorNameRequest?
     @State private var nameDraft = ""
-    @State private var editedButton: PadRapidFire?
+    @State private var editedButton: PadCustomButton?
     @State private var barFrame: CGRect = .zero
     @State private var padFrame: CGRect = .zero
     @State private var panelSize: CGSize = .zero
@@ -185,7 +185,7 @@ struct PadEditorView: View {
             Button(request.cancel, role: .cancel) {}
         }
         .sheet(item: $editedButton) { button in
-            PadRapidFireEditor(editor: editor, button: button)
+            PadCustomButtonEditor(editor: editor, button: button)
         }
         .fullScreenCover(item: $keyboardRequest, onDismiss: {
             // After the keyboard has gone, since saving can close the editor's own cover.
@@ -485,7 +485,7 @@ struct PadEditorView: View {
         case .add:
             PadEditorAddCard(editor: editor, maxHeight: room, onNew: {
                 drop = nil
-                editedButton = PadRapidFire(name: settings.localized("Rapid Fire"))
+                editedButton = $0
             }, onClose: { drop = nil })
         case .reset: PadEditorResetCard(editor: editor, maxHeight: room) { drop = nil }
         case .layouts:

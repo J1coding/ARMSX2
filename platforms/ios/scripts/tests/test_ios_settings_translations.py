@@ -7,10 +7,19 @@ import settings_texts
 
 # Rows that explain themselves or open their own explanation.
 ROWS_WITHOUT_INFO = {
-    ("Controls/PadRapidFireEditor.swift", "Delete Button"),
-    ("Controls/PadRapidFireEditor.swift", "Longest Pause"),
-    ("Controls/PadRapidFireEditor.swift", "Number of Presses"),
-    ("Controls/PadRapidFireEditor.swift", "When to Fire"),
+    ("Controls/PadCustomButtonEditor.swift", "Delete Button"),
+    ("Controls/PadCustomButtonEditor.swift", "Hold"),
+    ("Controls/PadCustomButtonEditor.swift", "Longest Pause"),
+    ("Controls/PadCustomButtonEditor.swift", "Number of Presses"),
+    ("Controls/PadCustomButtonEditor.swift", "Tap"),
+    ("Controls/PadCustomButtonEditor.swift", "Tap, Then Hold"),
+    ("Controls/PadCustomButtonEditor.swift", "When to Fire"),
+    ("Controls/PadMacroEditor.swift", "Delete Macro"),
+    ("Controls/PadMacroEditor.swift", "Export Macro"),
+    ("Controls/PadMacroStudio.swift", "Delete All Macros"),
+    ("Controls/PadMacroStudio.swift", "Export All Macros"),
+    ("Controls/PadMacroStudio.swift", "Import Macros"),
+    ("Controls/PadMacroStudio.swift", "New Macro"),
     ("Settings/RetroAchievementsSettingsView.swift", "Why is RetroAchievements unavailable?"),
 }
 

@@ -18,6 +18,8 @@ struct PadSlotSlice: Equatable {
     /// The visibility keys a hide or show changed, with the values to restore. Visibility is one set for every
     /// orientation, so a step restores only its own keys and leaves later hides made elsewhere alone.
     var visibility: [String: Bool?]? = nil
+    /// The player's own buttons, where a step changed or deleted one.
+    var buttons: [PadCustomButton]? = nil
 }
 
 /// The pad area the editor draws in, which the engine measures every piece against.
@@ -139,7 +141,7 @@ final class PadEditor {
                 if landscape { s.landscape[id] = p } else { s.portrait[id] = p }
             }
         }
-        s.controlVisibility = Dictionary(uniqueKeysWithValues: (PadLayoutStore.hiddenByDefault + draft.rapidFire.map(\.id)).map {
+        s.controlVisibility = Dictionary(uniqueKeysWithValues: (PadLayoutStore.hiddenByDefault + draft.customButtons.map(\.id)).map {
             ($0, !PadLayoutStore.isExtra($0) || !isHidden($0))
         })
         return s
@@ -235,6 +237,7 @@ final class PadEditor {
     /// The slice now, with the current values of the keys `step` restores, for the other stack.
     private func current(like step: PadSlotSlice) -> PadSlotSlice {
         var now = slice
+        if step.buttons != nil { now.buttons = draft.customButtons }
         now.visibility = step.visibility.map { Dictionary(uniqueKeysWithValues: $0.keys.map { ($0, draft.controlVisibility[$0]) }) }
         return now
     }
@@ -252,6 +255,7 @@ final class PadEditor {
             draft.perButtonBook = newValue.perButton
         }
         for (id, visible) in newValue.visibility ?? [:] { draft.controlVisibility[id] = visible }
+        if let buttons = newValue.buttons { draft.customButtons = buttons }
     }
 
     /// Call before a change that is its own undo step.
@@ -270,6 +274,13 @@ final class PadEditor {
     /// A hide or show as its own undo step.
     private func recordingVisibility(_ change: () -> Void) {
         var step = slice
+        step.visibility = visibilityChange(change)
+        push(step, to: slot)
+    }
+
+    private func recordingButtons(_ change: () -> Void) {
+        var step = slice
+        step.buttons = draft.customButtons
         step.visibility = visibilityChange(change)
         push(step, to: slot)
     }
@@ -553,26 +564,33 @@ final class PadEditor {
     }
 
     func name(of id: String) -> String {
-        draft.rapidFire.first { $0.id == id }?.name ?? padPieceName(id)
+        draft.customButtons.first { $0.id == id }?.name ?? padPieceName(id)
     }
 
     /// Adds a new button to the pad.
-    func save(_ button: PadRapidFire) {
-        if let index = draft.rapidFire.firstIndex(where: { $0.id == button.id }) {
-            draft.rapidFire[index] = button
+    func save(_ button: PadCustomButton) {
+        if let index = draft.customButtons.firstIndex(where: { $0.id == button.id }) {
+            recordingButtons { draft.customButtons[index] = button }
         } else {
-            draft.rapidFire.append(button)
+            draft.customButtons.append(button)
             add(button.id)
         }
     }
 
-    func delete(_ button: PadRapidFire) {
+    func delete(_ button: PadCustomButton) {
         selection = nil
-        draft.rapidFire.removeAll { $0.id == button.id }
-        draft.controlVisibility[button.id] = nil
-        draft.portrait[button.id] = nil
-        draft.landscape[button.id] = nil
-        draft.book?[button.id] = nil
+        recordingButtons {
+            // A button never moved is placed by its number in the list, which changes for the ones after this.
+            for id in draft.customButtons.map(\.id) where id != button.id {
+                draft.portrait[id] = draft.position(for: id, landscape: false)
+                draft.landscape[id] = draft.position(for: id, landscape: true)
+                if draft.book != nil { draft.book?[id] = draft.inBook().position(for: id, landscape: true) }
+            }
+            draft.customButtons.removeAll { $0.id == button.id }
+            draft.controlVisibility[button.id] = nil
+            // Its place in the other orientations waits for Undo until the layout is saved.
+            slice.groups?[button.id] = nil
+        }
     }
 
     /// Puts an extra button on the pad and selects it, moved to the nearest free spot where another piece has its place.
@@ -629,7 +647,7 @@ final class PadEditor {
     var hasHidden: Bool { Self.pieceIDs.contains { isHidden($0) && !PadLayoutStore.hiddenByDefault.contains($0) } }
 
     private var visibilityChanged: Bool {
-        Self.pieceIDs.contains { isHidden($0) != PadLayoutStore.hiddenByDefault.contains($0) } || draft.rapidFire.contains { !isHidden($0.id) }
+        Self.pieceIDs.contains { isHidden($0) != PadLayoutStore.hiddenByDefault.contains($0) } || draft.customButtons.contains { !isHidden($0.id) }
     }
 
     func showHidden() {
@@ -669,7 +687,7 @@ final class PadEditor {
     func resetAll() {
         let shown = visibilityChanged ? visibilityChange {
             var visibility = shownAll
-            for id in PadLayoutStore.hiddenByDefault + draft.rapidFire.map(\.id) { visibility[id] = nil }
+            for id in PadLayoutStore.hiddenByDefault + draft.customButtons.map(\.id) { visibility[id] = nil }
             draft.controlVisibility = visibility
         } : nil
         for s in PadEditorSlot.allCases where shown != nil || !isDefault(s) {
@@ -788,6 +806,11 @@ final class PadEditor {
         store: PadLayoutPresetStore,
         layout: PadLayoutStore
     ) throws -> String? {
+        let known = draft.groupIDs
+        let isKept = { (row: (key: String, value: PadGroupPosition)) in !row.key.hasPrefix(PadCustomButton.idPrefix) || known.contains(row.key) }
+        draft.portrait = draft.portrait.filter(isKept)
+        draft.landscape = draft.landscape.filter(isKept)
+        draft.book = draft.book?.filter(isKept)
         let savedID = try store.reportingWriteFailure { () throws -> String? in
             let saved: String?
             switch target {

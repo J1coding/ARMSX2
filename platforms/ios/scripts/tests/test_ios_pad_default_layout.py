@@ -6,11 +6,12 @@ from pathlib import Path
 from ios_source import swift
 
 
-SOURCES = ["PadShortcut.swift", "PadRapidFire.swift", "PadDefaultLayout.swift", "PadLayoutStore.swift", "PadLayoutSnapshot.swift", "PadLayoutImportExport.swift"]
+SOURCES = ["PadShortcut.swift", "PadMacro.swift", "PadCustomButton.swift", "PadDefaultLayout.swift", "PadLayoutStore.swift", "PadLayoutSnapshot.swift", "PadLayoutImportExport.swift"]
 
 STUBS = """
 import Foundation
 
+struct ARMSX2PadMacroPhase { var buttons: UInt32, sticks: UInt32, minMS: Double, maxMS: Double }
 enum ARMSX2Bridge {
     nonisolated(unsafe) static var ini: [String: Float] = [:]
     static func setINIFloat(_ section: String, key: String, value: Float) { ini[section + "/" + key] = value }
@@ -131,18 +132,37 @@ MainActor.assumeIsolated {
     store.apply(snapshot: kept)
     store.save()
     report(PadLayoutStore().portrait["l1"]!.matches(kept.portrait["l1"]!), "an edited layout in the INI changed")
-    var fire = PadRapidFire()
-    fire.buttons = ["cross"]
-    var firing = old
-    firing.rapidFire = [fire]
-    firing.portrait[fire.id] = PadGroupPosition(x: 0.5, y: 0.5)
-    store.apply(snapshot: firing)
+    let fire = PadCustomButton(name: "Fire", action: .rapidFire(PadRapidFire(buttons: ["cross"])))
+    let combo = PadCustomButton(name: "Combo", action: .macros(PadMacroTrigger(tap: UUID())))
+    var custom = old
+    custom.customButtons = [fire, combo]
+    custom.portrait[fire.id] = PadGroupPosition(x: 0.5, y: 0.5, scale: 1)
+    store.apply(snapshot: custom)
     store.save()
     let loaded = PadLayoutStore().snapshot()
-    report(loaded.rapidFire == [fire] && loaded.portrait[fire.id]?.x == 0.5, "a rapid fire button in the INI got lost")
-    report(loaded.isDefault(landscape: false) && loaded.isDefault(landscape: true), "a rapid fire button froze the default pad")
+    report(loaded.customButtons == [fire, combo] && loaded.portrait[fire.id]?.x == 0.5, "the player's own buttons in the INI got lost")
+    report(loaded.isDefault(landscape: false) && loaded.isDefault(landscape: true), "a button of the player's own froze the default pad")
     store.resetAll()
     store.save()
+    let take = PadMacro(name: "Take", recording: [
+        .init(buttons: 1 << 4, sticks: PadInput.centredSticks, minMS: 16.7, maxMS: 16.7),
+        .init(buttons: 0, sticks: PadInput.centredSticks, minMS: 16.7, maxMS: 16.7),
+        .init(buttons: 0, sticks: 0x7f7f_7fff, minMS: 16.7, maxMS: 16.7),
+        .init(buttons: 0, sticks: PadInput.centredSticks, minMS: 500, maxMS: 500),
+    ])
+    report(take.steps.map(\\.buttons) == [["cross"], [], []] && take.ms == 50, "a recording became other steps")
+    report(take.phases(looping: true).count == 4, "a looping macro holds its last press on into its first")
+    report(PadMacro.cleaned([take, take, PadMacro(name: "Empty")]) == [take], "cleaning changed a good macro or kept a bad one")
+
+    var played: [String] = []
+    let tap = UUID(), hold = UUID()
+    let touch = PadMacroTouch(PadMacroTrigger(tap: tap, hold: hold), play: { played.append($0 == tap ? "tap" : "hold \\($1)") }, release: { played.append("release") })
+    touch.changed(true)
+    touch.changed(false)
+    touch.changed(true)
+    RunLoop.main.run(until: .now + 0.5)
+    touch.changed(false)
+    report(played == ["tap", "hold true", "release"], "a tap and a hold played \\(played)")
     report(ARMSX2Bridge.ini.allSatisfy { $0.key.contains("ControlVisibility") || $0.value == -1 }, "a reset writes the default's numbers")
 }
 """

@@ -145,6 +145,10 @@ extension NumberSetting {
     static let rapidFireLongestGap = NumberSetting(
         "Longest Pause", in: PadRapidFire.timeRange, format: .milliseconds, detents: rapidFireDetents, default: 132)
 
+    static let macroStepLength = NumberSetting(
+        "Step Length", in: PadMacro.stepRange, format: .milliseconds,
+        detents: [33, 50, 66, 100, 150, 250, 500, 1000, 2000, 5000, 10_000], default: 100)
+
     static let phoneRumbleStrength = NumberSetting(
         "Phone Rumble Strength", in: 0...1, format: .unitPercent,
         detents: [0, 0.25, 0.5, 0.75, 1], default: 0.25)

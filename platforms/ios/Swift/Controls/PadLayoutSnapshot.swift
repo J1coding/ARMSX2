@@ -12,9 +12,9 @@ struct PadLayoutSnapshot: Codable, Equatable {
     // The Duo's open inner screen; nil plays the landscape layout there.
     var book: [String: PadGroupPosition]? = nil
     var perButtonBook: [String: PadGroupPosition]? = nil
-    var rapidFire: [PadRapidFire] = []
+    var customButtons: [PadCustomButton] = []
 
-    var groupIDs: [String] { PadLayoutStore.groupIDs + rapidFire.map(\.id) }
+    var groupIDs: [String] { PadLayoutStore.groupIDs + customButtons.map(\.id) }
 
     func inBook() -> PadLayoutSnapshot {
         var s = self
@@ -27,7 +27,7 @@ struct PadLayoutSnapshot: Codable, Equatable {
         let dict = isLandscape ? landscape : portrait
         let defaults = isLandscape ? PadLayoutStore.oldLandscape : PadLayoutStore.oldPortrait
         if let position = dict[id] ?? defaults[id] { return position }
-        let index = rapidFire.firstIndex { $0.id == id } ?? 0
+        let index = customButtons.firstIndex { $0.id == id } ?? 0
         return isLandscape
             ? PadGroupPosition(x: 0.36 + 0.07 * CGFloat(index % 5), y: 0.5 + 0.15 * CGFloat(index / 5), scale: 1.0)
             : PadGroupPosition(x: 0.405 + 0.11 * CGFloat(index % 3), y: 0.26 + 0.12 * CGFloat(index / 3), scale: 1.0)
@@ -165,7 +165,7 @@ extension PadLayoutSnapshot {
         controlVisibility = try c.decode([String: Bool].self, forKey: .controlVisibility)
         book = try? c.decodeIfPresent([String: PadGroupPosition].self, forKey: .book)
         perButtonBook = try? c.decodeIfPresent([String: PadGroupPosition].self, forKey: .perButtonBook)
-        rapidFire = PadRapidFire.cleaned((try? c.decodeIfPresent([PadRapidFire].self, forKey: .rapidFire)) ?? [])
+        customButtons = PadCustomButton.cleaned((try? c.decodeIfPresent([PadCustomButton].self, forKey: .customButtons)) ?? [])
         self = upgraded()
     }
 }

@@ -152,19 +152,26 @@ private struct PadResizeHandle: View {
 
     var body: some View {
         let frame = geometry.visibleFrame, size = editor.area.size
+        // On a small piece the touch area moves outward, so the piece itself can still be dragged.
+        let out = CGSize(width: max(22 - frame.width / 4, 0), height: max(22 - frame.height / 4, 0))
         // Near an edge the bottom-trailing corner would leave the pad, so the corner facing the middle takes it.
-        let nearEdge = frame.maxX + 22 > size.width || frame.maxY + 22 > size.height
+        let nearEdge = frame.maxX + 22 + out.width > size.width || frame.maxY + 22 + out.height > size.height
         let corner = CGPoint(
             x: !nearEdge || frame.midX < size.width / 2 ? frame.maxX : frame.minX,
             y: !nearEdge || frame.midY < size.height / 2 ? frame.maxY : frame.minY
+        )
+        let shift = CGSize(
+            width: corner.x == frame.maxX ? out.width : -out.width,
+            height: corner.y == frame.maxY ? out.height : -out.height
         )
         Circle()
             .fill(accent)
             .frame(width: 14, height: 14)
             .overlay(Circle().stroke(OverlayTheme.shell, lineWidth: 2))
+            .offset(x: -shift.width, y: -shift.height)
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())
-            .position(corner)
+            .position(x: corner.x + shift.width, y: corner.y + shift.height)
             .gesture(
                 DragGesture(minimumDistance: 0, coordinateSpace: .named(PadEditorPieces.space))
                     .onChanged { value in
