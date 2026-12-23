@@ -76,7 +76,7 @@ private func compositeDPadResolve(
 }
 
 // Resolves a face-button touch against each button's own hitbox. A touch in a single
-// hitbox resolves to that button; the overlap of two resolves to both (an
+// hitbox resolves to that button; between two of them it resolves to both (an
 // intentional combo); the central gap resolves to nothing.
 private func compositeFaceResolve(
     offset: CGPoint,
@@ -87,8 +87,13 @@ private func compositeFaceResolve(
 
     var hits: [(face: CompositeFaceButtonInfo, distance: CGFloat)] = []
     for face in faces {
-        let halfW = PadLayoutMetrics.touchLength(baseLength: face.baseSize, hitScale: face.hitScaleX) / 2
-        let halfH = PadLayoutMetrics.touchLength(baseLength: face.baseSize, hitScale: face.hitScaleY) / 2
+        // The built-in pad's buttons stop short of each other, so each reaches a little into the gap.
+        let shared = hypot(face.center.x - centroid.x, face.center.y - centroid.y) / 2 + 4.5
+        func reach(_ hitScale: CGFloat) -> CGFloat {
+            let half = PadLayoutMetrics.touchLength(baseLength: face.baseSize, hitScale: hitScale) / 2
+            return max(half, min(shared, half + 8))
+        }
+        let halfW = reach(face.hitScaleX), halfH = reach(face.hitScaleY)
         let dx = abs(point.x - face.center.x)
         let dy = abs(point.y - face.center.y)
         if dx <= halfW && dy <= halfH {
