@@ -66,6 +66,7 @@ struct SettingsPicker<Value: Hashable>: View {
     private let info: String?
     private let defaultValue: Value?
     private let icon: String?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     init(
         _ title: String,
@@ -110,7 +111,7 @@ struct SettingsPicker<Value: Hashable>: View {
                 } label: {
                     HStack(spacing: 4) {
                         Text(chosenTitle)
-                            .lineLimit(1)
+                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                             .minimumScaleFactor(0.75)
                         Image(systemName: "chevron.up.chevron.down").font(.footnote)
                     }
@@ -340,6 +341,7 @@ private struct SettingsRowText: View {
             if let line { SettingsRowLine(line) }
         }
         .multilineTextAlignment(.leading)
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
