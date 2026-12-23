@@ -111,6 +111,11 @@ struct ShaderPresetBrowserView: View {
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button(localized("Done"), action: close)
+            }
+        }
         .navigationDestination(item: $selectedFolder) { child in
             ShaderPresetBrowserView(
                 title: localized(child.name),
@@ -227,11 +232,11 @@ struct ShaderPresetBrowserView: View {
 
     private func select(_ preset: ShaderPresetFile) {
         onSelect(preset.token)
-        if let onClose {
-            onClose()
-        } else {
-            dismiss()
-        }
+        close()
+    }
+
+    private func close() {
+        if let onClose { onClose() } else { dismiss() }
     }
 
     @ViewBuilder

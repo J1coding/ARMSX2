@@ -29,6 +29,7 @@ struct ShaderWorkspaceView: View, ShaderWorkspaceTargetIDs {
     @State private var saveRequest: ShaderPresetSaveRequest?
     @State private var model = ShaderWorkspaceModel()
     @State private var showsExtra = false
+    @Environment(\.usesPerGamePanelRows) private var usesPanelRows
     @AppStorage("shaderWorkspace.showFilenames")
     private var showsFilenames = false
 
@@ -158,7 +159,7 @@ struct ShaderWorkspaceView: View, ShaderWorkspaceTargetIDs {
                 workspaceActionsSection
 
                 if showsExtra {
-                    SettingsGroup("Extra") {
+                    SettingsGroup {
                         Toggle(
                             settings.localized("Show Filenames"),
                             isOn: touchShowsFilenamesBinding
@@ -169,12 +170,12 @@ struct ShaderWorkspaceView: View, ShaderWorkspaceTargetIDs {
                             isOn: $showsFilenames
                         )
                     }
-                    PerGameLivePreviewSection(
-                        savesToRunningGame: savesToRunningGame,
-                        settings: settings
-                    )
+                    if savesToRunningGame {
+                        PerGameLivePreviewSection(savesToRunningGame: true, settings: settings)
+                    }
                 }
             }
+            .listRowSpacing(usesPanelRows ? nil : SettingsCardBackground.rowSpacing)
             .foregroundStyle(
                 settings.appearance.controllerTextAppearance.contentColor ?? .white
             )
@@ -236,22 +237,30 @@ struct ShaderWorkspaceView: View, ShaderWorkspaceTargetIDs {
 
                 if !presetRef.isEmpty {
                     Button(role: .destructive) {
-                        performTouchAction(.activate) {
-                            model.selectPreset("", host: host)
-                        }
+                        performTouchAction(.activate, action: askToClearPreset)
                     } label: {
                         Text(settings.localized("Clear Preset"))
                     }
                     .foregroundStyle(.red)
                     .controllerAccessibilityActionTarget(
                         id: clearPresetTargetID,
-                        label: settings.localized("Clear Preset")
-                    ) {
-                        model.selectPreset("", host: host)
-                    }
+                        label: settings.localized("Clear Preset"),
+                        action: askToClearPreset
+                    )
                 }
             }
         }
+    }
+
+    private func askToClearPreset() {
+        ControllerPrompt.shared.ask(
+            settings.localized("Clear the Preset?"),
+            message: settings.localized("All shaders in the list go away. Presets you saved stay."),
+            actions: [
+                .cancel,
+                .init(title: settings.localized("Clear"), isDestructive: true) { model.selectPreset("", host: host) },
+            ]
+        )
     }
 
     @ViewBuilder
@@ -293,7 +302,7 @@ struct ShaderWorkspaceView: View, ShaderWorkspaceTargetIDs {
                         settings.localized("Add Shader"),
                         systemImage: "plus.circle.fill"
                     )
-                    .frame(maxWidth: .infinity, alignment: .center)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .controllerAccessibilityActionTarget(
                     id: "shader-workspace.add-layer",
@@ -469,8 +478,8 @@ struct ShaderWorkspaceView: View, ShaderWorkspaceTargetIDs {
         }
         if showsExtra {
             result.append("shader-workspace.show-filenames")
-            result.append("per-game.general.live-preview")
-            if settings.appearance.temporalSaveStateToLivePreviewChanges {
+            if savesToRunningGame { result.append("per-game.general.live-preview") }
+            if savesToRunningGame, settings.appearance.temporalSaveStateToLivePreviewChanges {
                 result += [
                     "per-game.general.live-preview-circle-exit",
                     "per-game.general.before-changes-preview-duration",
