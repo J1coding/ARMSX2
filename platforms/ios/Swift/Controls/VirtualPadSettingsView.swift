@@ -61,7 +61,7 @@ struct VirtualPadSettingsView: View {
                                    set: { layoutPresets.globalPresetID = $0 }
                                ),
                                options: [(nil as String?, "Current Layout")]
-                                   + layoutPresets.presets.map { (Optional($0.id), $0.displayName) },
+                                   + layoutPresets.presets.map { (Optional($0.id), $0.title) },
                                info: "The layout every game starts with. A game with its own layout keeps it.",
                                default: .some(nil))
             }

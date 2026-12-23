@@ -28,9 +28,9 @@ struct VirtualPadSkinsPage: View {
     private var order: [String] {
         ["settings.virtual-pad.auto-download", "settings.virtual-pad.import-skin",
          "settings.virtual-pad.browse-skins"]
-            + skinLibrary.importedDescriptors.map { "vpad.skin.\($0.id)" }
+            + skinLibrary.importedDescriptors.flatMap { ["vpad.skin.\($0.id)", SettingsChoiceRow.menuID("vpad.skin.\($0.id)")] }
             + ["settings.virtual-pad.import-layout"]
-            + layoutPresets.presets.map { "vpad.layout.\($0.id)" }
+            + layoutPresets.presets.flatMap { ["vpad.layout.\($0.id)", SettingsChoiceRow.menuID("vpad.layout.\($0.id)")] }
     }
 
     var body: some View {

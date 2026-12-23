@@ -446,3 +446,42 @@ extension View {
     /// Text colour for a menu's chosen value: the accent colour gets lost on clear glass.
     func settingsMenuTint() -> some View { modifier(SettingsMenuTint()) }
 }
+
+/// One of a list to choose from: a tap picks it, the one in use has a tick, and the menu holds the rest.
+struct SettingsChoiceRow: View {
+    let title: String
+    let id: String
+    let icon: String
+    var line: String?
+    let isChosen: Bool
+    let more: [ControllerPrompt.Action]
+    let pick: () -> Void
+
+    static func menuID(_ id: String) -> String { id + ".more" }
+
+    var body: some View {
+        let moreTitle = SettingsStore.shared.localized("More") + ", " + title
+        HStack(spacing: 10) {
+            SettingsButton(title, id: id, icon: isChosen ? "checkmark.circle.fill" : icon, line: line, action: pick)
+                .accessibilityAddTraits(isChosen ? .isSelected : [])
+#if !ARMSX2_APP_STORE
+                .ps2Selected(isChosen, line)
+#endif
+            Menu {
+                ForEach(more, id: \.title) { action in
+                    Button(action.title, role: action.isDestructive ? .destructive : nil, action: action.run)
+                }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .frame(width: 44, height: 44)
+            }
+            .accessibilityLabel(moreTitle)
+            .controllerAccessibilityActionTarget(id: Self.menuID(id), label: moreTitle) {
+                ControllerPrompt.shared.ask(title, message: "", actions: [.cancel] + more, stacked: true)
+            }
+#if !ARMSX2_APP_STORE
+            .ps2Menu(Self.menuID(id), moreTitle, more.map { PS2Option(title: $0.title, action: $0.run) })
+#endif
+        }
+    }
+}

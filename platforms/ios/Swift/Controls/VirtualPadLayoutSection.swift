@@ -24,56 +24,20 @@ struct VirtualPadLayoutSection: View {
                 showLayoutImporter = true
             }
 
-            if !layoutPresets.presets.isEmpty {
-                ForEach(layoutPresets.presets) { preset in
-                    HStack {
-                        Text(preset.title)
-                            .lineLimit(1)
-                        Spacer()
-                        Menu {
-                            Button {
-                                layoutPendingRename = preset
-                                layoutRenameDraft = preset.title
-                            } label: {
-                                Label(
-                                    settings.localized("Rename Layout"),
-                                    systemImage: "pencil"
-                                )
-                            }
-                            Button {
-                                exportLayout(preset)
-                            } label: {
-                                Label(
-                                    settings.localized("Share Layout"),
-                                    systemImage: "square.and.arrow.up"
-                                )
-                            }
-                            Button(role: .destructive) {
-                                layoutPendingDelete = preset
-                            } label: {
-                                Label(
-                                    settings.localized("Delete Layout"),
-                                    systemImage: "trash"
-                                )
-                            }
-                        } label: {
-                            Image(systemName: "ellipsis.circle")
-                        }
-                        .accessibilityLabel(
-                            settings.localized("Layout Options") + " \(preset.title)"
-                        )
-                        .controllerAccessibilityMenuTarget(id: "vpad.layout.\(preset.id)", label: preset.title)
-#if !ARMSX2_APP_STORE
-                        .ps2Menu("vpad.layout.\(preset.id)", preset.title, [
-                            PS2Option(title: ps2Text("Rename Layout")) {
-                                layoutPendingRename = preset
-                                layoutRenameDraft = preset.title
-                            },
-                            PS2Option(title: ps2Text("Share Layout")) { exportLayout(preset) },
-                            PS2Option(title: ps2Text("Delete Layout")) { layoutPendingDelete = preset },
-                        ])
-#endif
-                    }
+            ForEach(layoutPresets.presets) { preset in
+                SettingsChoiceRow(
+                    title: preset.title, id: "vpad.layout.\(preset.id)", icon: "square.resize",
+                    isChosen: layoutPresets.globalPresetID == preset.id,
+                    more: [
+                        .init(title: settings.localized("Rename")) {
+                            layoutPendingRename = preset
+                            layoutRenameDraft = preset.title
+                        },
+                        .init(title: settings.localized("Share")) { exportLayout(preset) },
+                        .init(title: settings.localized("Delete"), isDestructive: true) { layoutPendingDelete = preset },
+                    ]
+                ) {
+                    layoutPresets.globalPresetID = preset.id
                 }
             }
         }

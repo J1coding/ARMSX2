@@ -29,50 +29,23 @@ struct VirtualPadCustomSkinSection: View {
             }
             SettingsLink(.skinBrowser, id: "settings.virtual-pad.browse-skins", icon: "square.grid.2x2")
 
-                ForEach(skinLibrary.importedDescriptors) { skin in
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(skin.displayName)
-                            if skin.linkedLayoutPresetID != nil {
-                                Text("Includes recommended layout")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        Spacer()
-                        Menu {
-                            Button {
-                                selectVirtualPadSkin(id: skin.id)
-                            } label: {
-                                Label("Set as Global Default", systemImage: "checkmark.circle")
-                            }
-                            Button {
-                                skinPendingRename = skin
-                                skinRenameDraft = skin.displayName
-                            } label: {
-                                Label("Rename Skin", systemImage: "pencil")
-                            }
-                            Button(role: .destructive) {
-                                skinPendingDelete = skin
-                            } label: {
-                                Label("Delete Skin", systemImage: "trash")
-                            }
-                        } label: {
-                            Image(systemName: "ellipsis.circle")
-                        }
-                        .controllerAccessibilityMenuTarget(id: "vpad.skin.\(skin.id)", label: skin.displayName)
-#if !ARMSX2_APP_STORE
-                        .ps2Menu("vpad.skin.\(skin.id)", skin.displayName, [
-                            PS2Option(title: ps2Text("Set as Global Default")) { selectVirtualPadSkin(id: skin.id) },
-                            PS2Option(title: ps2Text("Rename Skin")) {
-                                skinPendingRename = skin
-                                skinRenameDraft = skin.displayName
-                            },
-                            PS2Option(title: ps2Text("Delete Skin")) { skinPendingDelete = skin },
-                        ])
-#endif
-                    }
+            ForEach(skinLibrary.importedDescriptors) { skin in
+                SettingsChoiceRow(
+                    title: skin.displayName, id: "vpad.skin.\(skin.id)", icon: "gamecontroller",
+                    line: skin.linkedLayoutPresetID == nil ? nil : "Includes recommended layout",
+                    isChosen: skinLibrary.selectedSkinID == skin.id,
+                    more: [
+                        .init(title: settings.localized("Rename")) {
+                            skinPendingRename = skin
+                            skinRenameDraft = skin.displayName
+                        },
+                        .init(title: settings.localized("Delete"), isDestructive: true) { skinPendingDelete = skin },
+                    ]
+                ) {
+                    // Again would undo a layout chosen since.
+                    if skinLibrary.selectedSkinID != skin.id { useImportedSkin(skin) }
                 }
+            }
         }
     }
 }

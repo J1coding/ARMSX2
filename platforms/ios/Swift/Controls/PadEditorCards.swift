@@ -215,16 +215,12 @@ struct PadEditorLayoutsCard: View {
     private let settings = SettingsStore.shared
 
     var body: some View {
-        let current = settings.localized("Current Layout")
-        // An older version saved the layout as a preset with this same name, so the INI one says where it lives.
-        let clash = presets.contains { $0.title.localizedCaseInsensitiveCompare(current) == .orderedSame }
-        let trailing = [clash ? settings.localized("Settings File") : nil, openID == nil ? "✓" : nil].compactMap { $0 }
         PadEditorDropCard(maxHeight: maxHeight) {
             OverlaySectionCard {
                 OverlayActionRow(
-                    label: current,
-                    trailingValue: trailing.isEmpty ? nil : trailing.joined(separator: " "),
-                    keepsTrailingValue: !clash
+                    label: settings.localized("Current Layout"),
+                    trailingValue: openID == nil ? "✓" : nil,
+                    keepsTrailingValue: true
                 ) { onPick(nil) }
                 ForEach(presets) { preset in
                     // By id: two layouts can share a name.
