@@ -130,6 +130,8 @@ struct CheatsPatchesManagerView: View {
                 guard session?.shownBy ?? instance == instance else { return }
                 // Unfolding can drop the hosted view before the sheet shows, so GameScreenView releases the store on close.
                 if session == nil || !AppState.shared.hingePresent {
+                    // Closed with a swipe.
+                    saveSources()
                     downloadTask?.cancel()
                     downloadTask = nil
                     // PatchStore's parsed rows, messages and game identity are presentation-only.
@@ -306,50 +308,12 @@ struct CheatsPatchesManagerView: View {
         }
     }
 
-    private var feedbackSection: some View {
-        Section {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: feedbackIcon)
-                    .foregroundStyle(feedbackColor)
-                    .accessibilityHidden(true)
-                Text(store.lastMessage ?? "")
-                    .font(.callout)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 8)
-                Button {
-                    store.dismissMessage()
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(.secondary)
-                        .modifier(controllerFocus(.dismissFeedback))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(settings.localized("Dismiss message"))
-                .id(ControllerTarget.dismissFeedback)
-            }
-        }
-    }
-
-    private var feedbackIcon: String {
-        switch store.lastMessageKind {
-        case .information: return "info.circle.fill"
-        case .success: return "checkmark.circle.fill"
-        case .error: return "exclamationmark.triangle.fill"
-        }
-    }
-
-    private var feedbackColor: Color {
-        switch store.lastMessageKind {
-        case .information: return .secondary
-        case .success: return .green
-        case .error: return .red
-        }
-    }
-
     @ViewBuilder
     private var sections: some View {
         if capabilityMessage != nil { capabilitySection }
-        if store.showMessage, store.lastMessage != nil { feedbackSection }
+        if store.showMessage, store.messageBesideCheats == nil {
+            Section { CheatsFeedbackRow(controllerInput: controllerInput, controllerTarget: controllerTarget) }
+        }
         if PatchStore.hardcoreBlocksPnachContent() {
             Section {
                 Label {
@@ -396,12 +360,13 @@ struct CheatsPatchesManagerView: View {
             controllerTarget: controllerTarget,
             showAdvanced: $showAdvanced,
             patchSourcesDraft: $patchSourcesDraft,
-            cheatSourcesDraft: $cheatSourcesDraft
+            cheatSourcesDraft: $cheatSourcesDraft,
+            onSave: saveSourcesAndSay
         )
     }
 
     private var hasNamedEntries: Bool {
-        store.installed.contains { !$0.isLegacy && !$0.name.isEmpty }
+        store.installed.contains(where: \.isNamed)
     }
 
     private var patchEntryCount: Int {
@@ -586,9 +551,10 @@ struct CheatsPatchesManagerView: View {
         if capabilityMessage != nil, launchContext == .inGame {
             targets.append(.retryIdentity)
         }
-        if store.showMessage, store.lastMessage != nil {
-            targets.append(.dismissFeedback)
+        let feedback: (Bool?) -> [ControllerTarget] = { [store] cheats in
+            store.showMessage && store.messageBesideCheats == cheats ? [.dismissFeedback] : []
         }
+        targets += feedback(nil)
         targets.append(
             contentsOf: store.installed.map { .installed($0.id) }
         )
@@ -599,10 +565,10 @@ struct CheatsPatchesManagerView: View {
             targets.append(.removeInstalled)
         }
         if store.hasConfiguredPatchDatabase {
-            targets += [.downloadPatches, .choose(asCheat: false)] + store.offers.filter { !$0.isCheat }.map { .offer($0.id) }
+            targets += [.downloadPatches, .choose(asCheat: false)] + feedback(false) + store.offers.filter { !$0.isCheat }.map { .offer($0.id) }
         }
         if store.hasConfiguredCheatDatabase {
-            targets += [.downloadCheats, .choose(asCheat: true)] + store.offers.filter(\.isCheat).map { .offer($0.id) }
+            targets += [.downloadCheats, .choose(asCheat: true)] + feedback(true) + store.offers.filter(\.isCheat).map { .offer($0.id) }
         }
         targets.append(contentsOf: [.importType, .importFile, .advanced])
         if showAdvanced {
@@ -674,7 +640,15 @@ struct CheatsPatchesManagerView: View {
                 close()
             }
             controllerInput?.playFeedback(.back)
-        case .toggleFavorite, .showContextMenu, .previousTab, .nextTab:
+        case .showContextMenu:
+            guard case .installed(let id) = controllerTarget,
+                  let entry = store.installed.first(where: { $0.id == id }), entry.isNamed else {
+                controllerInput?.playFeedback(.boundary)
+                return
+            }
+            pendingEntryRemoval = entry
+            controllerInput?.playFeedback(.activate)
+        case .toggleFavorite, .previousTab, .nextTab:
             break
         }
     }
@@ -686,6 +660,7 @@ struct CheatsPatchesManagerView: View {
         case .retryIdentity:
             reload()
         case .dismissFeedback:
+            if let cheats = store.messageBesideCheats { controllerTarget = .choose(asCheat: cheats) }
             store.dismissMessage()
         case .installed(let id):
             guard let entry = store.installed.first(where: { $0.id == id }),
@@ -762,13 +737,22 @@ struct CheatsPatchesManagerView: View {
         case .addCheatSource:
             cheatSourcesDraft.append("")
         case .saveSources:
-            store.patchDatabaseURLTemplates = patchSourcesDraft
-            store.cheatDatabaseURLTemplates = cheatSourcesDraft
-            patchSourcesDraft = store.patchDatabaseURLTemplates
-            cheatSourcesDraft = store.cheatDatabaseURLTemplates
-            store.applyFeedback(settings.localized("Source URLs saved."), kind: .success)
+            saveSourcesAndSay()
         }
         controllerInput?.playFeedback(.activate)
+    }
+
+    private func saveSources() {
+        // Untouched lists keep following the built-in ones.
+        if patchSourcesDraft != store.patchDatabaseURLTemplates { store.patchDatabaseURLTemplates = patchSourcesDraft }
+        if cheatSourcesDraft != store.cheatDatabaseURLTemplates { store.cheatDatabaseURLTemplates = cheatSourcesDraft }
+        patchSourcesDraft = store.patchDatabaseURLTemplates
+        cheatSourcesDraft = store.cheatDatabaseURLTemplates
+    }
+
+    private func saveSourcesAndSay() {
+        saveSources()
+        store.applyFeedback(settings.localized("Source URLs saved."), kind: .success)
     }
 
     private func dismissWithReturnSound() {
@@ -777,6 +761,7 @@ struct CheatsPatchesManagerView: View {
     }
 
     private func close() {
+        saveSources()
         if let onClose { onClose() } else { dismiss() }
     }
 }
