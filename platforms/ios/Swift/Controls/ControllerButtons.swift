@@ -56,10 +56,10 @@ struct PSBtn: View {
 
     private var accessibilityName: String {
         switch btn {
-        case .triangle: return "Triangle"
-        case .cross: return "Cross"
-        case .square: return "Square"
-        case .circle: return "Circle"
+        case .triangle: return SettingsStore.shared.localized("Triangle")
+        case .cross: return SettingsStore.shared.localized("Cross")
+        case .square: return SettingsStore.shared.localized("Square")
+        case .circle: return SettingsStore.shared.localized("Circle")
         default: return sym
         }
     }
@@ -260,10 +260,10 @@ struct PadBtn: View {
         case .down: return SettingsStore.shared.localized("D-Pad Down")
         case .left: return SettingsStore.shared.localized("D-Pad Left")
         case .right: return SettingsStore.shared.localized("D-Pad Right")
-        case .triangle: return "Triangle"
-        case .cross: return "Cross"
-        case .square: return "Square"
-        case .circle: return "Circle"
+        case .triangle: return SettingsStore.shared.localized("Triangle")
+        case .cross: return SettingsStore.shared.localized("Cross")
+        case .square: return SettingsStore.shared.localized("Square")
+        case .circle: return SettingsStore.shared.localized("Circle")
         case .L1: return "L1"
         case .R1: return "R1"
         case .L2: return "L2"
@@ -272,7 +272,7 @@ struct PadBtn: View {
         case .select: return "Select"
         case .L3: return "L3"
         case .R3: return "R3"
-        case .pressure: return "Pressure Modifier"
+        case .pressure: return SettingsStore.shared.localized("Pressure Modifier")
         @unknown default: return label
         }
     }
@@ -483,7 +483,7 @@ struct StickView: View {
             )
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(isLeft ? Text("Left stick") : Text("Right stick"))
+        .accessibilityLabel(isLeft ? Text(SettingsStore.shared.localized("Left Stick")) : Text(SettingsStore.shared.localized("Right Stick")))
         .accessibilityAddTraits(.isButton)
     }
 }

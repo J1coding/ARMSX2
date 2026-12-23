@@ -34497,71 +34497,6 @@
       }
     },
     "IOP" : {},
-    "It appears in My Presets. It stops working if you delete or move the shader it came from." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "يظهر في «إعداداتي المسبقة». يتوقف عن العمل إذا حذفت المظلل الذي أُنشئ منه أو نقلته."
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "لە «پێشڕێکخستنەکانم» دەردەکەوێت. کار ناکات ئەگەر ئەو شەیدەرەی لێیەوە هاتووە بسڕیتەوە یان بیگوازیتەوە."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sie erscheint in „Meine Presets“. Sie funktioniert nicht mehr, wenn du den Shader löschst oder verschiebst, aus dem sie entstanden ist."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aparece en «Mis preajustes». Deja de funcionar si borras o mueves el shader del que proviene."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Il apparaît dans « Mes préréglages ». Il ne fonctionne plus si vous supprimez ou déplacez le shader dont il provient."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Compare in \"I miei preset\". Smette di funzionare se elimini o sposti lo shader da cui deriva."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "「自分のプリセット」 に表示されます。元のシェーダーを削除または移動すると使えなくなります。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "‘내 프리셋’에 표시됩니다. 원본 셰이더를 삭제하거나 옮기면 작동하지 않습니다."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ela aparece em \"Minhas predefinições\". Ela para de funcionar se você apagar ou mover o shader de onde veio."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "它会出现在 “我的预设” 中。删除或移动原来的着色器后，它将无法使用。"
-          }
-        }
-      }
-    },
     "It can't load because %@ is missing or broken." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -45523,71 +45458,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "دۆخی ڕاستەوخۆ"
-          }
-        }
-      }
-    },
-    "Right stick" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "عصا التحكم اليمنى"
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ستیکی ڕاست"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rechter Stick"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Stick derecho"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Stick droit"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Levetta destra"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "右スティック"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "오른쪽 스틱"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alavanca direita"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "右摇杆"
           }
         }
       }
@@ -157068,71 +156938,6 @@
         }
       }
     },
-    "Bundled shaders and presets saved in My Presets are protected." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mitgelieferte Shader und in „Meine Voreinstellungen“ gespeicherte Voreinstellungen sind geschützt."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Les shaders inclus et les préréglages enregistrés dans « Mes préréglages » sont protégés."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gli shader inclusi e i preset salvati in «I miei preset» sono protetti."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Los shaders incluidos y los presets guardados en Mis presets están protegidos."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Os shaders incluídos e as predefinições salvas em Minhas predefinições estão protegidos."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "内置着色器以及保存在“我的预设”中的预设受到保护。"
-          }
-        },
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "المظللات المضمّنة والإعدادات المسبقة المحفوظة في «إعداداتي المسبقة» محمية."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "内蔵シェーダーと「マイプリセット」に保存したプリセットは保護されています。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "내장 셰이더와 ‘내 프리셋’에 저장한 프리셋은 보호됩니다."
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "شەیدەرە تێخراوەکان و ئەو پێشڕێکخستنانەی لە «پێشڕێکخستنەکانم» پاشەکەوت کراون پارێزراون."
-          }
-        }
-      }
-    },
     "Buttons press at this strength while the pressure modifier is held." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -192759,7 +192564,7 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ كيلوبايت"
+            "value" : "‏%@ كيلوبايت"
           }
         },
         "ckb" : {
@@ -192944,71 +192749,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "现在格式化吗？"
-          }
-        }
-      }
-    },
-    "Select destination for copying to." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "اختر مكان النسخ."
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "شوێنی کۆپیکردن هەڵبژێرە."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wählen Sie das Ziel zum Kopieren."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Seleccione el destino de la copia."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choisissez la destination de la copie."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Seleziona la destinazione della copia."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "コピー先を選んでください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "복사할 곳을 선택하십시오."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Selecione o destino da cópia."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请选择复制目标。"
           }
         }
       }
@@ -193610,7 +193350,7 @@
         "ckb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ پێشتر ئەم داتایەی هەیە."
+            "value" : "‏%@ پێشتر ئەم داتایەی هەیە."
           }
         },
         "de" : {
@@ -193669,13 +193409,13 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ غير مهيأة."
+            "value" : "‏%@ غير مهيأة."
           }
         },
         "ckb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ فۆرمات نەکراوە."
+            "value" : "‏%@ فۆرمات نەکراوە."
           }
         },
         "de" : {
@@ -193919,71 +193659,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无法更改记忆卡。记忆卡保持原样。"
-          }
-        }
-      }
-    },
-    "Are you sure?" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "هل أنت متأكد؟"
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "دڵنیایت؟"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sind Sie sicher?"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "¿Está seguro?"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Êtes-vous sûr ?"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Confermi?"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "よろしいですか？"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "괜찮습니까?"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tem certeza?"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "确定吗？"
           }
         }
       }
@@ -206149,13 +205824,13 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "BIOS لكل لعبة"
+            "value" : "‏BIOS لكل لعبة"
           }
         },
         "ckb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "BIOS بۆ هەر یارییەک"
+            "value" : "‏BIOS بۆ هەر یارییەک"
           }
         },
         "de" : {
@@ -212005,7 +211680,7 @@
         "ckb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "«%1$@» بەو کۆپییە دەگۆڕدرێت کە لە %2$@ پاشەکەوت کراوە.\n\nسەرەتا کۆپییەک لە کارتەکە وەک ئێستا پاشەکەوت دەکرێت، بۆیە دەتوانرێت هەڵبوەشێنرێتەوە."
+            "value" : "‏«%1$@» بەو کۆپییە دەگۆڕدرێت کە لە %2$@ پاشەکەوت کراوە.\n\nسەرەتا کۆپییەک لە کارتەکە وەک ئێستا پاشەکەوت دەکرێت، بۆیە دەتوانرێت هەڵبوەشێنرێتەوە."
           }
         },
         "de" : {
@@ -212064,13 +211739,13 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ كيلوبايت متاحة"
+            "value" : "‏%@ كيلوبايت متاحة"
           }
         },
         "ckb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ KB بەردەستە"
+            "value" : "‏%@ KB بەردەستە"
           }
         },
         "de" : {
@@ -212980,7 +212655,7 @@
         "ckb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@ی %2$@ بسڕدرێتەوە؟ ئەمە ناگەڕێتەوە."
+            "value" : "‏%1$@ی %2$@ بسڕدرێتەوە؟ ئەمە ناگەڕێتەوە."
           }
         },
         "de" : {
@@ -213630,7 +213305,7 @@
         "ckb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ هاوردە کرا"
+            "value" : "‏%@ هاوردە کرا"
           }
         },
         "de" : {
@@ -214735,7 +214410,7 @@
         "ckb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ گۆڕدرا"
+            "value" : "‏%@ گۆڕدرا"
           }
         },
         "de" : {
@@ -215639,13 +215314,13 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@ من %2$@"
+            "value" : "‏%1$@ من %2$@"
           }
         },
         "ckb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@ لە %2$@"
+            "value" : "‏%1$@ لە %2$@"
           }
         },
         "de" : {
@@ -215704,13 +215379,13 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@ من %2$@ أيقونة"
+            "value" : "‏%1$@ من %2$@ أيقونة"
           }
         },
         "ckb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@ لە %2$@ ئایکۆن"
+            "value" : "‏%1$@ لە %2$@ ئایکۆن"
           }
         },
         "de" : {
@@ -215775,7 +215450,7 @@
         "ckb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%d ئایکۆن دانەگیران"
+            "value" : "‏%d ئایکۆن دانەگیران"
           }
         },
         "de" : {
@@ -215834,13 +215509,13 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%d مقطعًا"
+            "value" : "‏%d مقطعًا"
           }
         },
         "ckb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%d تراک"
+            "value" : "‏%d تراک"
           }
         },
         "de" : {
@@ -216019,71 +215694,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "4:3 全景扫描"
-          }
-        }
-      }
-    },
-    "ARMSX2 is free software: you can share and change it under the GNU General Public License, version 3 or later. It comes with no warranty." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ARMSX2 برنامج حر: يمكنك مشاركته وتعديله وفق رخصة جنو العمومية العامة، الإصدار 3 أو أي إصدار لاحق. ويأتي دون أي ضمان."
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ARMSX2 نەرمەکاڵای ئازادە: دەتوانیت بەپێی مۆڵەتی گشتیی GNU، وەشانی ٣ یان نوێتر، هاوبەشی بکەیت و بیگۆڕیت. هیچ گەرەنتییەکی لەگەڵدا نییە."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ARMSX2 ist freie Software: Sie dürfen es unter der GNU General Public License, Version 3 oder neuer, weitergeben und verändern. Es wird ohne jede Gewährleistung bereitgestellt."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ARMSX2 es software libre: puedes compartirlo y modificarlo según la Licencia Pública General de GNU, versión 3 o posterior. Se ofrece sin ninguna garantía."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ARMSX2 est un logiciel libre : vous pouvez le partager et le modifier selon les termes de la Licence publique générale GNU, version 3 ou ultérieure. Il est fourni sans aucune garantie."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ARMSX2 è software libero: puoi condividerlo e modificarlo secondo la GNU General Public License, versione 3 o successiva. Viene fornito senza alcuna garanzia."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ARMSX2 はフリーソフトウェアです。GNU 一般公衆利用許諾書の第3版、またはそれ以降の版に従って共有・改変できます。保証は一切ありません。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ARMSX2는 자유 소프트웨어입니다. GNU 일반 공중 사용 허가서 버전 3 또는 그 이후 버전에 따라 공유하고 수정할 수 있습니다. 어떠한 보증도 제공되지 않습니다."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "O ARMSX2 é software livre: você pode compartilhá-lo e modificá-lo sob a Licença Pública Geral GNU, versão 3 ou posterior. Ele é fornecido sem nenhuma garantia."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ARMSX2 是自由软件：你可以依照 GNU 通用公共许可证第 3 版或任何更新的版本分享和修改它。本软件不提供任何担保。"
           }
         }
       }
@@ -219994,13 +219604,13 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "PS2IODB، بواسطة %@"
+            "value" : "‏PS2IODB، بواسطة %@"
           }
         },
         "ckb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "PS2IODB، لەلایەن %@"
+            "value" : "‏PS2IODB، لەلایەن %@"
           }
         },
         "de" : {
@@ -222783,71 +222393,6 @@
         }
       }
     },
-    "Your BIOS is ready." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dein BIOS ist bereit."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Votre BIOS est prêt."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Il tuo BIOS è pronto."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tu BIOS está lista."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Seu BIOS está pronto."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "你的 BIOS 已就绪。"
-          }
-        },
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ملف BIOS جاهز."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "BIOSの準備ができました。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "BIOS가 준비되었습니다."
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "‏BIOS ەکەت ئامادەیە."
-          }
-        }
-      }
-    },
     "My Order" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -224733,71 +224278,6 @@
         }
       }
     },
-    "No usable button images were found." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Es wurden keine brauchbaren Tastenbilder gefunden."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aucune image de bouton utilisable n'a été trouvée."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Non sono state trovate immagini di pulsanti utilizzabili."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No se encontraron imágenes de botones utilizables."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nenhuma imagem de botão utilizável foi encontrada."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "未找到可用的按键图片。"
-          }
-        },
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "لم يُعثر على صور أزرار صالحة."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "使えるボタン画像が見つかりませんでした。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "사용할 수 있는 버튼 그림을 찾지 못했습니다."
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "هیچ وێنەیەکی دوگمەی بەکارهاتوو نەدۆزرایەوە."
-          }
-        }
-      }
-    },
     "This skin's download link doesn't work." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -225639,71 +225119,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "کرتە لە دانیشتنێک بکە بۆ ڕاپۆرتکردنی. دوایین 10 دانیشتن کە یارییان تێدابووە هەڵدەگیرێن."
-          }
-        }
-      }
-    },
-    "The skin could not be saved." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Der Skin konnte nicht gespeichert werden."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Le skin n'a pas pu être enregistré."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Non è stato possibile salvare la skin."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No se pudo guardar la skin."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Não foi possível salvar a skin."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无法保存皮肤。"
-          }
-        },
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تعذّر حفظ المظهر."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "スキンを保存できませんでした。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "스킨을 저장할 수 없습니다."
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "نەتوانرا پێستەکە پاشەکەوت بکرێت."
           }
         }
       }
@@ -237858,7 +237273,7 @@
         "ckb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ لابرێت؟"
+            "value" : "‏%@ لابرێت؟"
           }
         }
       }
@@ -238708,71 +238123,6 @@
         }
       }
     },
-    "Can't choose your .bin or .rom file? Tap + and use the Compatibility Picker." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Deine .bin- oder .rom-Datei lässt sich nicht auswählen? Tippe auf + und nimm die Kompatibilitätsauswahl."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Impossible de choisir votre fichier .bin ou .rom ? Touchez + et utilisez le sélecteur compatible."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Non riesci a scegliere il file .bin o .rom? Tocca + e usa il selettore compatibilità."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "¿No puedes elegir tu archivo .bin o .rom? Toca + y usa el selector de compatibilidad."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Não consegue escolher seu arquivo .bin ou .rom? Toque em + e use o seletor de compatibilidade."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无法选择 .bin 或 .rom 文件？点按 + 并使用兼容选择器。"
-          }
-        },
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "لا يمكنك اختيار ملف ⁨.bin⁩ أو ⁨.rom⁩؟ اضغط + واستخدم منتقي التوافق."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : ".binや.romファイルを選べないときは、＋をタップして互換ピッカーを使ってください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : ".bin이나 .rom 파일을 고를 수 없나요? +를 탭하고 호환 선택기을 사용하세요."
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ناتوانیت فایلی ⁨.bin⁩ یان ⁨.rom⁩ هەڵبژێریت؟ دەست لە + بدە و هەڵبژێری گونجان بەکاربهێنە."
-          }
-        }
-      }
-    },
     "Open Settings" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -239618,71 +238968,6 @@
         }
       }
     },
-    "Boot BIOS comes back in its place." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "An seiner Stelle steht wieder „BIOS starten“."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "« Démarrer le BIOS » reprend sa place."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Al suo posto torna \"Avvia BIOS\"."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "En su lugar vuelve «Iniciar BIOS»."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "“Iniciar BIOS” volta no lugar dele."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "该位置将恢复为“启动 BIOS”。"
-          }
-        },
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "يعود زر “تشغيل BIOS” مكانه."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "代わりに「BIOS を起動」が戻ります。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "그 자리에 ‘BIOS 부팅’가 다시 나옵니다."
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "لە جێگەیدا «دەستپێکردنی BIOS» دەگەڕێتەوە."
-          }
-        }
-      }
-    },
     "Your Logo" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -240245,7 +239530,7 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ARMSX2 Pride داكنة"
+            "value" : "‏ARMSX2 Pride داكنة"
           }
         },
         "ja" : {
@@ -240263,7 +239548,7 @@
         "ckb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ARMSX2 Pride تاریک"
+            "value" : "‏ARMSX2 Pride تاریک"
           }
         }
       }
@@ -240310,7 +239595,7 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ARMSX2 Pride فاتحة"
+            "value" : "‏ARMSX2 Pride فاتحة"
           }
         },
         "ja" : {
@@ -240328,7 +239613,7 @@
         "ckb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ARMSX2 Pride ڕووناک"
+            "value" : "‏ARMSX2 Pride ڕووناک"
           }
         }
       }
@@ -244164,6 +243449,981 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "گۆچانی جادوویی"
+          }
+        }
+      }
+    },
+    "Folder added: %@. A cloud folder can't be searched for games, so add the game file itself." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ordner hinzugefügt: %@. Ein Cloud-Ordner kann nicht nach Spielen durchsucht werden, füge also die Spieldatei selbst hinzu."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dossier ajouté : %@. Un dossier dans le cloud ne peut pas être parcouru, ajoutez donc le fichier du jeu lui-même."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cartella aggiunta: %@. In una cartella cloud non si possono cercare giochi, quindi aggiungi il file del gioco stesso."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Carpeta añadida: %@. No se pueden buscar juegos en una carpeta en la nube, así que añade el archivo del juego."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pasta adicionada: %@. Não dá para procurar jogos numa pasta na nuvem, então adicione o próprio arquivo do jogo."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已添加文件夹：%@。无法在云端文件夹中搜索游戏，请直接添加游戏文件。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تمت إضافة المجلد: %@. لا يمكن البحث عن الألعاب في مجلد سحابي، لذا أضف ملف اللعبة نفسه."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "フォルダを追加しました: %@。クラウドのフォルダではゲームを検索できないため、ゲームファイル自体を追加してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "폴더 추가됨: %@. 클라우드 폴더에서는 게임을 찾을 수 없으니 게임 파일을 직접 추가하세요."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "بوخچە زیادکرا: %@. ناتوانرێت لە بوخچەی هەوریدا بەدوای یاریدا بگەڕێیت، بۆیە فایلی یارییەکە خۆی زیاد بکە."
+          }
+        }
+      }
+    },
+    "EE Wait Loop Detection is not enabled, this may reduce performance." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "EE Wait Loop Detection ist aus. Spiele laufen dadurch vielleicht langsamer."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "EE Wait Loop Detection est désactivé. Les jeux peuvent être plus lents."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "EE Wait Loop Detection è disattivato. I giochi possono essere più lenti."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "EE Wait Loop Detection está desactivado. Los juegos pueden ir más lentos."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "EE Wait Loop Detection está desligado. Os jogos podem ficar mais lentos."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "EE Wait Loop Detection 已关闭，游戏可能会变慢。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "‏EE Wait Loop Detection متوقف. قد تصبح الألعاب أبطأ."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "EE Wait Loop Detectionがオフです。ゲームが遅くなることがあります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "EE Wait Loop Detection이 꺼져 있습니다. 게임이 느려질 수 있습니다."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "‏EE Wait Loop Detection کوژاوەتەوە. لەوانەیە یارییەکان خاوتر بن."
+          }
+        }
+      }
+    },
+    "INTC Spin Detection is not enabled, this may reduce performance." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "INTC Spin Detection ist aus. Spiele laufen dadurch vielleicht langsamer."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "INTC Spin Detection est désactivé. Les jeux peuvent être plus lents."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "INTC Spin Detection è disattivato. I giochi possono essere più lenti."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "INTC Spin Detection está desactivado. Los juegos pueden ir más lentos."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "INTC Spin Detection está desligado. Os jogos podem ficar mais lentos."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "INTC Spin Detection 已关闭，游戏可能会变慢。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "‏INTC Spin Detection متوقف. قد تصبح الألعاب أبطأ."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "INTC Spin Detectionがオフです。ゲームが遅くなることがあります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "INTC Spin Detection이 꺼져 있습니다. 게임이 느려질 수 있습니다."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "‏INTC Spin Detection کوژاوەتەوە. لەوانەیە یارییەکان خاوتر بن."
+          }
+        }
+      }
+    },
+    "Instant VU1 is disabled, this may reduce performance." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Instant VU1 ist aus. Spiele laufen dadurch vielleicht langsamer."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Instant VU1 est désactivé. Les jeux peuvent être plus lents."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Instant VU1 è disattivato. I giochi possono essere più lenti."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Instant VU1 está desactivado. Los juegos pueden ir más lentos."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Instant VU1 está desligado. Os jogos podem ficar mais lentos."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Instant VU1 已关闭，游戏可能会变慢。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "‏Instant VU1 متوقف. قد تصبح الألعاب أبطأ."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Instant VU1がオフです。ゲームが遅くなることがあります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Instant VU1이 꺼져 있습니다. 게임이 느려질 수 있습니다."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "‏Instant VU1 کوژاوەتەوە. لەوانەیە یارییەکان خاوتر بن."
+          }
+        }
+      }
+    },
+    "mVU Flag Hack is not enabled, this may reduce performance." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "mVU Flag Hack ist aus. Spiele laufen dadurch vielleicht langsamer."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "mVU Flag Hack est désactivé. Les jeux peuvent être plus lents."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "mVU Flag Hack è disattivato. I giochi possono essere più lenti."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "mVU Flag Hack está desactivado. Los juegos pueden ir más lentos."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "mVU Flag Hack está desligado. Os jogos podem ficar mais lentos."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "mVU Flag Hack 已关闭，游戏可能会变慢。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "‏mVU Flag Hack متوقف. قد تصبح الألعاب أبطأ."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "mVU Flag Hackがオフです。ゲームが遅くなることがあります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "mVU Flag Hack이 꺼져 있습니다. 게임이 느려질 수 있습니다."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "‏mVU Flag Hack کوژاوەتەوە. لەوانەیە یارییەکان خاوتر بن."
+          }
+        }
+      }
+    },
+    "Can't choose your .bin or .rom file? Tap + and use the Compatibility Picker." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine .bin- oder .rom-Datei lässt sich nicht auswählen? Tippe auf + und nimm die Kompatibilitätsauswahl."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de choisir votre fichier .bin ou .rom ? Touchez + et utilisez le sélecteur compatible."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non riesci a scegliere il file .bin o .rom? Tocca + e usa il selettore compatibilità."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿No puedes elegir tu archivo .bin o .rom? Toca + y usa el selector de compatibilidad."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não consegue escolher seu arquivo .bin ou .rom? Toque em + e use o seletor de compatibilidade."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法选择 .bin 或 .rom 文件？点按 + 并使用兼容选择器。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا يمكنك اختيار ملف ⁨.bin⁩ أو ⁨.rom⁩؟ اضغط + واستخدم منتقي التوافق."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : ".binや.romファイルを選べないときは、＋をタップして互換ピッカーを使ってください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : ".bin이나 .rom 파일을 고를 수 없나요? +를 탭하고 호환 선택기를 사용하세요."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ناتوانیت فایلی ⁨.bin⁩ یان ⁨.rom⁩ هەڵبژێریت؟ دەست لە + بدە و هەڵبژێری گونجان بەکاربهێنە."
+          }
+        }
+      }
+    },
+    "Boot BIOS comes back in its place." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An seiner Stelle steht wieder „BIOS starten“."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« Démarrer le BIOS » reprend sa place."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Al suo posto torna \"Avvia BIOS\"."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En su lugar vuelve «Iniciar BIOS»."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“Iniciar BIOS” volta no lugar dele."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该位置将恢复为“启动 BIOS”。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يعود زر “تشغيل BIOS” مكانه."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代わりに「BIOS を起動」が戻ります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "그 자리에 ‘BIOS 부팅’이 다시 나옵니다."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لە جێگەیدا «دەستپێکردنی BIOS» دەگەڕێتەوە."
+          }
+        }
+      }
+    },
+    "Bundled shaders and presets saved in My Presets are protected." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mitgelieferte Shader und in „Meine Presets“ gespeicherte Presets sind geschützt."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les shaders inclus et les préréglages enregistrés dans « Mes préréglages » sont protégés."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gli shader inclusi e i preset salvati in «I miei preset» sono protetti."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los shaders incluidos y los preajustes guardados en «Mis preajustes» están protegidos."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Os shaders incluídos e as predefinições salvas em Minhas predefinições estão protegidos."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "内置着色器以及保存在“我的预设”中的预设受到保护。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "المظللات المضمّنة والإعدادات المسبقة المحفوظة في «إعداداتي المسبقة» محمية."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "内蔵シェーダーと「自分のプリセット」に保存したプリセットは保護されています。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "내장 셰이더와 ‘내 프리셋’에 저장한 프리셋은 보호됩니다."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "شەیدەرە تێخراوەکان و ئەو پێشڕێکخستنانەی لە «پێشڕێکخستنەکانم» پاشەکەوت کراون پارێزراون."
+          }
+        }
+      }
+    },
+    "The skin could not be saved." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Skin konnte nicht gespeichert werden."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le skin n'a pas pu être enregistré."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non è stato possibile salvare la skin."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo guardar el skin."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível salvar a skin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法保存皮肤。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تعذّر حفظ المظهر."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スキンを保存できませんでした。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "스킨을 저장할 수 없습니다."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "نەتوانرا پێستەکە پاشەکەوت بکرێت."
+          }
+        }
+      }
+    },
+    "Your BIOS is ready." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein BIOS ist bereit."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre BIOS est prêt."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il tuo BIOS è pronto."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu BIOS está lista."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sua BIOS está pronta."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的 BIOS 已就绪。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ملف BIOS جاهز."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "BIOSの準備ができました。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "BIOS가 준비되었습니다."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "‏BIOS ەکەت ئامادەیە."
+          }
+        }
+      }
+    },
+    "No usable button images were found." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es wurden keine brauchbaren Tastenbilder gefunden."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune image de bouton utilisable n'a été trouvée."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non sono state trovate immagini di pulsanti utilizzabili."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se encontraron imágenes de botones utilizables."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nenhuma imagem de botão utilizável foi encontrada."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未找到可用的按键图片。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لم يُعثر على صور أزرار صالحة."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使えるボタン画像が見つかりませんでした。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용할 수 있는 버튼 그림을 찾지 못했습니다."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هیچ وێنەیەکی دوگمە کە شیاوی بەکارهێنان بێت نەدۆزرایەوە."
+          }
+        }
+      }
+    },
+    "It appears in My Presets. It stops working if you delete or move the shader it came from." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sie erscheint in „Meine Presets“. Sie funktioniert nicht mehr, wenn du den Shader löschst oder verschiebst, aus dem sie entstanden ist."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il apparaît dans « Mes préréglages ». Il ne fonctionne plus si vous supprimez ou déplacez le shader dont il provient."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compare in \"I miei preset\". Smette di funzionare se elimini o sposti lo shader da cui deriva."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aparece en «Mis preajustes». Deja de funcionar si borras o mueves el shader del que proviene."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ela aparece em \"Minhas predefinições\". Ela para de funcionar se você apagar ou mover o shader de onde veio."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "它会出现在“我的预设”中。删除或移动原来的着色器后，它将无法使用。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يظهر في «إعداداتي المسبقة». يتوقف عن العمل إذا حذفت المظلل الذي أُنشئ منه أو نقلته."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「自分のプリセット」に表示されます。元のシェーダーを削除または移動すると使えなくなります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "‘내 프리셋’에 표시됩니다. 원본 셰이더를 삭제하거나 옮기면 작동하지 않습니다."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لە «پێشڕێکخستنەکانم» دەردەکەوێت. کار ناکات ئەگەر ئەو شەیدەرەی لێیەوە هاتووە بسڕیتەوە یان بیگوازیتەوە."
+          }
+        }
+      }
+    },
+    "Are you sure?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bist du sicher?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Êtes-vous sûr ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confermi?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Seguro?"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tem certeza?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "确定吗？"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هل أنت متأكد؟"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "よろしいですか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "괜찮습니까?"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "دڵنیایت؟"
+          }
+        }
+      }
+    },
+    "Select destination for copying to." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wähle das Ziel zum Kopieren."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisissez la destination de la copie."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seleziona la destinazione della copia."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Selecciona el destino de la copia."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Selecione o destino da cópia."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请选择复制目标。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اختر مكان النسخ."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コピー先を選んでください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "복사할 곳을 선택하세요."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "شوێنی کۆپیکردن هەڵبژێرە."
+          }
+        }
+      }
+    },
+    "ARMSX2 is free software: you can share and change it under the GNU General Public License, version 3 or later. It comes with no warranty." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ARMSX2 ist freie Software: Du darfst es unter der GNU General Public License, Version 3 oder neuer, weitergeben und verändern. Es wird ohne jede Gewährleistung bereitgestellt."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ARMSX2 est un logiciel libre : vous pouvez le partager et le modifier selon les termes de la Licence publique générale GNU, version 3 ou ultérieure. Il est fourni sans aucune garantie."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ARMSX2 è software libero: puoi condividerlo e modificarlo secondo la GNU General Public License, versione 3 o successiva. Viene fornito senza alcuna garanzia."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ARMSX2 es software libre: puedes compartirlo y modificarlo según la Licencia Pública General de GNU, versión 3 o posterior. Se ofrece sin ninguna garantía."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O ARMSX2 é software livre: você pode compartilhá-lo e modificá-lo sob a Licença Pública Geral GNU, versão 3 ou posterior. Ele é fornecido sem nenhuma garantia."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ARMSX2 是自由软件：你可以依照 GNU 通用公共许可证第 3 版或任何更新的版本分享和修改它。本软件不提供任何担保。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "‏ARMSX2 برنامج حر: يمكنك مشاركته وتعديله وفق رخصة جنو العمومية العامة، الإصدار 3 أو أي إصدار لاحق. ويأتي دون أي ضمان."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ARMSX2 はフリーソフトウェアです。GNU 一般公衆利用許諾書の第3版、またはそれ以降の版に従って共有・改変できます。保証は一切ありません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ARMSX2는 자유 소프트웨어입니다. GNU 일반 공중 사용 허가서 버전 3 또는 그 이후 버전에 따라 공유하고 수정할 수 있습니다. 어떠한 보증도 제공되지 않습니다."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "‏ARMSX2 نەرمەکاڵای ئازادە: دەتوانیت بەپێی مۆڵەتی گشتیی GNU، وەشانی ٣ یان نوێتر، هاوبەشی بکەیت و بیگۆڕیت. هیچ گەرەنتییەکی لەگەڵدا نییە."
           }
         }
       }

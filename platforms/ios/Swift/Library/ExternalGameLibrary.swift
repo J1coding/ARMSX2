@@ -94,7 +94,7 @@ final class ExternalGameLibrary {
             NSLog("[ARMSX2 iOS External Games] added %@ path=%@ securityScoped=%d scanDisabled=%d",
                   isDirectory ? "folder" : "file", path, accessing ? 1 : 0, scanDisabled ? 1 : 0)
             if scanDisabled {
-                return "External folder saved: \(displayName)\nCloud folders like Google Drive cannot be scanned safely. Select the ISO file itself to add it as a playable external game."
+                return SettingsStore.shared.localized(format: "Folder added: %@. A cloud folder can't be searched for games, so add the game file itself.", displayName)
             }
             return SettingsStore.shared.localized(format: isDirectory ? "Folder added: %@. Tap Refresh to look for games in it." : "Game added: %@", displayName)
         } catch {
