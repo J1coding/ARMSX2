@@ -19,6 +19,10 @@ class KeyboardPlay(unittest.TestCase):
         order = [pump.index(call) for call in
                  ("ARMSX2ApplyIOSGamepadInput(", "ARMSX2ApplyKeyboard(", "ARMSX2PressPadMacros(")]
         self.assertEqual(order, sorted(order))
+        # A release and a press in one frame reach the game as a new press.
+        gamepads = read(RUNTIME_DIR / "GamepadRefresh.mm")
+        self.assertIn("ARMSX2KeyOrMacroHolds(ps2_button)", block(gamepads, "static bool ARMSX2HeldElsewhere("))
+        self.assertEqual(gamepads.count("!ARMSX2HeldElsewhere("), 3)
 
     def test_the_page_lists_the_keys_that_play(self):
         played = dict(re.findall(r"\{SDL_SCANCODE_(\w+), PadDualshock2::Inputs::PAD_(\w+)\}",

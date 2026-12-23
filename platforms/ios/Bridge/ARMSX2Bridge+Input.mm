@@ -151,11 +151,26 @@ static constexpr struct { SDL_Scancode key; u32 input; } s_keyboardMap[] = {
     {SDL_SCANCODE_BACKSPACE, PadDualshock2::Inputs::PAD_SELECT},
 };
 static std::atomic<u32> s_keyboardHeld{0};
+static std::atomic<u32> s_keyboardTapped{0}; // so a key let go before the next poll still counts
+
+bool ARMSX2KeyOrMacroHolds(u32 ps2_button)
+{
+    const u32 held = s_keyboardHeld.load(std::memory_order_relaxed);
+    for (u32 i = 0; i < std::size(s_keyboardMap); i++) {
+        if (s_keyboardMap[i].input == ps2_button && (held & (1u << i)))
+            return true;
+    }
+    for (u32 i = 0; i < 16; i++) {
+        if (s_padButtonMap[i] == ps2_button && (s_padMacroButtons & (1u << i)))
+            return true;
+    }
+    return false;
+}
 
 void ARMSX2ApplyKeyboard(PadBase* pad)
 {
     static u32 pressed = 0;
-    const u32 held = s_keyboardHeld.load(std::memory_order_relaxed);
+    const u32 held = s_keyboardHeld.load(std::memory_order_relaxed) | s_keyboardTapped.exchange(0, std::memory_order_relaxed);
     for (u32 i = 0; i < std::size(s_keyboardMap); i++) {
         const u32 input = s_keyboardMap[i].input;
         if (held & (1u << i))
@@ -171,9 +186,10 @@ void ARMSX2ApplyKeyboard(PadBase* pad)
 + (BOOL)setKeyboardKey:(NSInteger)key down:(BOOL)down {
     for (u32 i = 0; i < std::size(s_keyboardMap); i++) {
         if (s_keyboardMap[i].key != key) continue;
-        if (down)
+        if (down) {
             s_keyboardHeld.fetch_or(1u << i, std::memory_order_relaxed);
-        else
+            s_keyboardTapped.fetch_or(1u << i, std::memory_order_relaxed);
+        } else
             s_keyboardHeld.fetch_and(~(1u << i), std::memory_order_relaxed);
         return YES;
     }
@@ -182,6 +198,7 @@ void ARMSX2ApplyKeyboard(PadBase* pad)
 
 + (void)releaseKeyboardKeys {
     s_keyboardHeld.store(0, std::memory_order_relaxed);
+    s_keyboardTapped.store(0, std::memory_order_relaxed);
 }
 
 + (BOOL)startPadMacro:(NSString *)name phases:(const ARMSX2PadMacroPhase *)phases count:(NSUInteger)count repeats:(NSUInteger)repeats {

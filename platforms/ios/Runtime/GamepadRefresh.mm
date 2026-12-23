@@ -118,9 +118,12 @@ void ARMSX2RefreshIOSGamepads()
     SDL_free(ids);
 }
 
-static bool ARMSX2ShouldPreserveTouchState(u32 ps2_button, bool preserve_touch)
+/// The core takes a release and a press between two reads for a new press, so letting go of a button that
+/// touch, a key or a macro holds would make it rapid fire.
+static bool ARMSX2HeldElsewhere(u32 ps2_button, bool preserve_touch)
 {
-    return preserve_touch && ps2_button < (sizeof(g_touchPadState) / sizeof(g_touchPadState[0])) && g_touchPadState[ps2_button];
+    return preserve_touch && ((ps2_button < std::size(g_touchPadState) && g_touchPadState[ps2_button]) ||
+                                 ARMSX2KeyOrMacroHolds(ps2_button));
 }
 
 struct ARMSX2ControllerStickSettings
@@ -299,7 +302,7 @@ void ARMSX2ApplyIOSGamepadInput(unsigned int gamepad_index, SDL_Gamepad* gamepad
             (pad->GetRawInput(ps2Button) != 0) == (value > 0.0f))
             continue;
 
-        if (value > 0.0f || !ARMSX2ShouldPreserveTouchState(ps2Button, preserve_touch))
+        if (value > 0.0f || !ARMSX2HeldElsewhere(ps2Button, preserve_touch))
             pad->Set(ps2Button, value);
     }
 
@@ -340,7 +343,7 @@ void ARMSX2ApplyIOSGamepadInput(unsigned int gamepad_index, SDL_Gamepad* gamepad
 
         if (pressed)
             pad->Set(binding.ps2_button, 1.0f);
-        else if (!ARMSX2ShouldPreserveTouchState(binding.ps2_button, preserve_touch))
+        else if (!ARMSX2HeldElsewhere(binding.ps2_button, preserve_touch))
             pad->Set(binding.ps2_button, 0.0f);
     }
 
@@ -370,7 +373,7 @@ void ARMSX2ApplyIOSGamepadInput(unsigned int gamepad_index, SDL_Gamepad* gamepad
         ry = -ry;
 
     auto set_axis = [&](u32 input, float value) {
-        if (value > 0.0f || !ARMSX2ShouldPreserveTouchState(input, preserve_touch))
+        if (value > 0.0f || !ARMSX2HeldElsewhere(input, preserve_touch))
             pad->Set(input, value);
     };
     set_axis(PadDualshock2::Inputs::PAD_L_RIGHT, lx > 0 ? lx : 0.0f);
