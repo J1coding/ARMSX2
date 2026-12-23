@@ -95,9 +95,9 @@ struct PSBtn: View {
                 .contentShape(Rectangle())
                 .opacity(padUsesFullSkin ? 1.0 : padOpacity)
                 .animation(.easeOut(duration: 0.06), value: on)
-                .simultaneousGesture(DragGesture(minimumDistance: 0)
+                .modifier(PadDrag(drag: DragGesture(minimumDistance: 0)
                     .onChanged { _ in updatePressed(true) }
-                    .onEnded { _ in updatePressed(false) })
+                    .onEnded { _ in updatePressed(false) }) { updatePressed(false) })
             }
         }
         .onDisappear {
@@ -301,9 +301,9 @@ struct PadBtn: View {
                 .contentShape(Rectangle())
                 .opacity(padUsesFullSkin ? 1.0 : padOpacity)
                 .animation(.easeOut(duration: 0.06), value: on)
-                .simultaneousGesture(DragGesture(minimumDistance: 0)
+                .modifier(PadDrag(drag: DragGesture(minimumDistance: 0)
                     .onChanged { _ in updatePressed(true) }
-                    .onEnded { _ in updatePressed(false) })
+                    .onEnded { _ in updatePressed(false) }) { updatePressed(false) })
             }
         }
         .onDisappear {
