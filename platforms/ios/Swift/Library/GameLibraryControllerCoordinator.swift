@@ -402,6 +402,7 @@ final class GameLibraryControllerCoordinator {
             && pendingAutomaticCustomSkinLaunch == nil
             && savesTarget == nil
             && compressGamesTarget == nil
+            && library.arrangement.styledFolder == nil
     }
 
     var controllerNavigationPresentationActive: Bool {
