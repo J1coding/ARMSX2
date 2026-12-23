@@ -213,6 +213,25 @@ struct BIOSListView: View {
                                 backgroundActive: backgroundActive
                             ) { selectBIOS(bios) }
                             .id(bios.filePath)
+                            .contextMenu {
+                                if canDelete {
+                                    Button(settings.localized("Delete"), systemImage: "trash", role: .destructive) { confirmDelete(bios) }
+                                }
+                            } preview: {
+                                // The lifted copy of a glass row is empty.
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(bios.fileName).foregroundStyle(OverlayTheme.textPrimary)
+                                    Text(bios.descriptionText).font(.caption).foregroundStyle(OverlayTheme.textSecondary)
+                                }
+                                .padding()
+                                .background(OverlayTheme.card)
+                            }
+                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                if canDelete {
+                                    Button(settings.localized("Delete"), systemImage: "trash") { confirmDelete(bios) }
+                                        .tint(.red)
+                                }
+                            }
                             .gameCardTintMenuBackgroundListRow(backgroundActive)
                         }
                     }
@@ -440,6 +459,11 @@ struct BIOSListView: View {
             orbStyle: .plain,
             focusNeonExclusionLabels: BIOSControllerTarget.toolbar,
             onBack: handleControllerBack,
+            onContextMenu: { id in
+                guard let bios = bioses.first(where: { $0.filePath == id }), canDelete else { return false }
+                confirmDelete(bios)
+                return true
+            },
             onPreviousTab: onPreviousControllerTab,
             onNextTab: onNextControllerTab,
             onBoundary: onControllerBoundary,
@@ -626,6 +650,22 @@ struct BIOSListView: View {
             fileImporter.lastImportMessage = "\(bios.fileName) is visible in your BIOS folder, but it is not a bootable PS2 BIOS. Keep it if it is a companion ROM, and select a valid boot BIOS as default."
             fileImporter.showImportAlert = true
         }
+    }
+
+    /// A running game keeps using the BIOS it started with, also after another one is picked here.
+    private var canDelete: Bool { session.runningGameName == nil }
+
+    private func confirmDelete(_ bios: BIOSLibraryEntry) {
+        ControllerPrompt.shared.ask(
+            String(format: settings.localized("Delete %@?"), bios.fileName),
+            message: settings.localized("This cannot be undone."),
+            actions: [
+                .cancel,
+                .init(title: settings.localized("Delete"), isDestructive: true) {
+                    do { try library.delete(bios) } catch { fileImporter.presentImportResult(error.localizedDescription) }
+                },
+            ]
+        )
     }
 
     private var emptyState: some View {

@@ -86,4 +86,15 @@ final class BIOSLibraryState {
         ARMSX2Bridge.setDefaultBIOS(entry.fileName)
         defaultBIOS = entry.fileName
     }
+
+    func delete(_ entry: BIOSLibraryEntry) throws {
+        try FileManager.default.removeItem(atPath: entry.filePath)
+        entries.removeAll { $0.id == entry.id }
+        // Without a default, the refresh picks the first BIOS that boots.
+        if defaultBIOS == entry.fileName {
+            ARMSX2Bridge.setDefaultBIOS("")
+            defaultBIOS = ""
+        }
+        refresh()
+    }
 }
