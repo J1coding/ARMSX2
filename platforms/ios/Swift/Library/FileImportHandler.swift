@@ -231,11 +231,8 @@ final class FileImportHandler {
 
         // Copy file
         do {
-            if FileManager.default.fileExists(atPath: destPath) {
-                guard allowReplacingExistingFiles else {
-                    return .failure("\(fileName) already exists. Import it again and choose Replace to overwrite the current copy.")
-                }
-                try FileManager.default.removeItem(atPath: destPath)
+            guard allowReplacingExistingFiles || !FileManager.default.fileExists(atPath: destPath) else {
+                return .failure("\(fileName) already exists. Import it again and choose Replace to overwrite the current copy.")
             }
             try ImportFileCopier.copy(from: url, to: URL(fileURLWithPath: destPath))
             NSLog("[ARMSX2 iOS Import] %@ imported: %@ -> %@", category, fileName, destPath)
