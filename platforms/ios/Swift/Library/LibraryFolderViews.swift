@@ -23,7 +23,6 @@ struct LibraryFolderTile: View {
     let style: GameLibraryCardStyle
     var row = false
     var metrics: GameLibraryCoverFlowMetrics?
-    var focused = false
 
     @Environment(\.uiAccentColour) private var accentColour
     @Environment(\.uiCardTitleColour) private var titleColour
@@ -104,7 +103,7 @@ struct LibraryFolderTile: View {
             if !style.hideGameName {
                 Label(folder.name, systemImage: folder.symbol)
                     .font(.system(size: (row ? 17 : 15) * style.resolvedGameNameTextScale, weight: .semibold))
-                    .foregroundStyle(focused ? accentColour : titleColour)
+                    .foregroundStyle(titleColour)
                     .lineLimit(row ? style.rowNameLineLimit : style.gameNameLineLimit)
                     .minimumScaleFactor(style.gameNameMinimumScale)
                     .multilineTextAlignment(row ? .leading : .center)
@@ -150,7 +149,7 @@ struct LibraryFolderButton: View {
         Button {
             controller.openFolder(folder.id, at: place.anchor)
         } label: {
-            let tile = LibraryFolderTile(folder: folder, games: games, style: style, row: row, metrics: metrics, focused: focused)
+            let tile = LibraryFolderTile(folder: folder, games: games, style: style, row: row, metrics: metrics)
             let fill = folder.fill(accent: accentColour)
             if row {
                 tile.contentShape(.rect)

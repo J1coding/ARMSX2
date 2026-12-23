@@ -248,12 +248,6 @@ extension SettingsStore.Appearance {
         controllerEffectiveThemePreset.readabilityOverrides?.cardSubtitle
             ?? controllerTabSubtitleColor
     }
-    var controllerCardFocusedColor: Color {
-        // A focused card uses the theme accent like buttons and focus artwork;
-        // the neutral card colour of several readability profiles made the
-        // focus change hard to see.
-        controllerNavigationAccentColor
-    }
     var controllerContextMenuColor: Color {
         customRoleColor("context-menu-colour") ?? controllerContextMenuPalette?.semanticInterfaceTextColor
             ?? controllerEffectiveThemePreset.readabilityOverrides?.contextPrimary

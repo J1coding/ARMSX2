@@ -156,15 +156,7 @@ struct GameLibraryControllerRow: View {
                                         weight: .medium
                                     )
                                 )
-                                .foregroundStyle(
-                                    controllerFocused
-                                        ? style.cardFocusedColor
-                                        : contentTextColour
-                                )
-                                .animation(
-                                    ControllerFocusVisualAnimation.textFade,
-                                    value: controllerFocused
-                                )
+                                .foregroundStyle(contentTextColour)
                                 .lineLimit(style.rowNameLineLimit)
                                 .multilineTextAlignment(.leading)
                                 .fixedSize(horizontal: false, vertical: true)
