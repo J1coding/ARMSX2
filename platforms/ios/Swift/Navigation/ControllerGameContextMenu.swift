@@ -289,6 +289,7 @@ struct ControllerGameContextMenu: View {
                     }
                 }
             }
+            .contentMargins(.vertical, 0, for: .scrollContent)
             .frame(maxHeight: maxHeight)
             .scrollIndicators(.visible)
             .onChange(of: selectedAction) { _, action in
