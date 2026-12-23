@@ -123,7 +123,66 @@ void ARMSX2PressPadMacros(PadBase* pad, const PadMacroInput& input)
     }
 }
 
+// The desktop's default keys, see GetKeyboardGenericBindingMapping. A scancode is the key's USB HID usage.
+static constexpr struct { SDL_Scancode key; u32 input; } s_keyboardMap[] = {
+    {SDL_SCANCODE_UP, PadDualshock2::Inputs::PAD_UP},
+    {SDL_SCANCODE_DOWN, PadDualshock2::Inputs::PAD_DOWN},
+    {SDL_SCANCODE_LEFT, PadDualshock2::Inputs::PAD_LEFT},
+    {SDL_SCANCODE_RIGHT, PadDualshock2::Inputs::PAD_RIGHT},
+    {SDL_SCANCODE_W, PadDualshock2::Inputs::PAD_L_UP},
+    {SDL_SCANCODE_S, PadDualshock2::Inputs::PAD_L_DOWN},
+    {SDL_SCANCODE_A, PadDualshock2::Inputs::PAD_L_LEFT},
+    {SDL_SCANCODE_D, PadDualshock2::Inputs::PAD_L_RIGHT},
+    {SDL_SCANCODE_T, PadDualshock2::Inputs::PAD_R_UP},
+    {SDL_SCANCODE_G, PadDualshock2::Inputs::PAD_R_DOWN},
+    {SDL_SCANCODE_F, PadDualshock2::Inputs::PAD_R_LEFT},
+    {SDL_SCANCODE_H, PadDualshock2::Inputs::PAD_R_RIGHT},
+    {SDL_SCANCODE_I, PadDualshock2::Inputs::PAD_TRIANGLE},
+    {SDL_SCANCODE_J, PadDualshock2::Inputs::PAD_SQUARE},
+    {SDL_SCANCODE_K, PadDualshock2::Inputs::PAD_CROSS},
+    {SDL_SCANCODE_L, PadDualshock2::Inputs::PAD_CIRCLE},
+    {SDL_SCANCODE_Q, PadDualshock2::Inputs::PAD_L1},
+    {SDL_SCANCODE_1, PadDualshock2::Inputs::PAD_L2},
+    {SDL_SCANCODE_2, PadDualshock2::Inputs::PAD_L3},
+    {SDL_SCANCODE_E, PadDualshock2::Inputs::PAD_R1},
+    {SDL_SCANCODE_3, PadDualshock2::Inputs::PAD_R2},
+    {SDL_SCANCODE_4, PadDualshock2::Inputs::PAD_R3},
+    {SDL_SCANCODE_RETURN, PadDualshock2::Inputs::PAD_START},
+    {SDL_SCANCODE_BACKSPACE, PadDualshock2::Inputs::PAD_SELECT},
+};
+static std::atomic<u32> s_keyboardHeld{0};
+
+void ARMSX2ApplyKeyboard(PadBase* pad)
+{
+    static u32 pressed = 0;
+    const u32 held = s_keyboardHeld.load(std::memory_order_relaxed);
+    for (u32 i = 0; i < std::size(s_keyboardMap); i++) {
+        const u32 input = s_keyboardMap[i].input;
+        if (held & (1u << i))
+            pad->Set(input, 1.0f);
+        else if ((pressed & (1u << i)) && !g_touchPadState[input])
+            pad->Set(input, 0.0f);
+    }
+    pressed = held;
+}
+
 @implementation ARMSX2Bridge (Input)
+
++ (BOOL)setKeyboardKey:(NSInteger)key down:(BOOL)down {
+    for (u32 i = 0; i < std::size(s_keyboardMap); i++) {
+        if (s_keyboardMap[i].key != key) continue;
+        if (down)
+            s_keyboardHeld.fetch_or(1u << i, std::memory_order_relaxed);
+        else
+            s_keyboardHeld.fetch_and(~(1u << i), std::memory_order_relaxed);
+        return YES;
+    }
+    return NO;
+}
+
++ (void)releaseKeyboardKeys {
+    s_keyboardHeld.store(0, std::memory_order_relaxed);
+}
 
 + (BOOL)startPadMacro:(NSString *)name phases:(const ARMSX2PadMacroPhase *)phases count:(NSUInteger)count repeats:(NSUInteger)repeats {
     if (!VMManager::HasValidVM() || ARMSX2RetroAchievementsHardcoreActive()) return NO;

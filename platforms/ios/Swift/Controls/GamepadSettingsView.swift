@@ -26,6 +26,22 @@ let ps2Buttons: [PS2Button] = [
     PS2Button(id: 16, name: "Pressure Modifier"),
 ]
 
+// s_keyboardMap in ARMSX2Bridge+Input.mm
+private let keyboardKeys: [(keys: String, name: String)] = [
+    ("↑ ↓ ← →", "D-Pad"),
+    ("W A S D", "Left Stick"),
+    ("T F G H", "Right Stick"),
+    ("I", "Triangle"),
+    ("J", "Square"),
+    ("K", "Cross"),
+    ("L", "Circle"),
+    ("Q 1 2", "L1 L2 L3"),
+    ("E 3 4", "R1 R2 R3"),
+    ("↩", "Start"),
+    ("⌫", "Select"),
+    ("Esc", "Pause Menu"),
+]
+
 let multitapModes: [(id: Int, title: String)] = [
     (0, "Auto (3+ Controllers)"),
     (1, "Disabled"),
@@ -145,6 +161,7 @@ struct GamepadSettingsView: View {
                               value: multitapModeTitle(settings.controller.controllerMultitapMode))
             }
 
+            keyboardSection
             mappingSection
         }
         .navigationTitle(settings.localized("Game Controller"))
@@ -222,6 +239,22 @@ struct GamepadSettingsView: View {
             }
             if let statusMessage {
                 SettingsNote(statusMessage)
+            }
+        }
+    }
+
+    private var keyboardSection: some View {
+        SettingsGroup("Keyboard") {
+            VStack(spacing: 8) {
+                ForEach(keyboardKeys, id: \.keys) { row in
+                    HStack {
+                        Text(row.keys)
+                        Spacer()
+                        Text(settings.localized(row.name))
+                            .foregroundStyle(.secondary)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
             }
         }
     }

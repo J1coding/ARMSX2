@@ -306,6 +306,10 @@ struct GameScreenView: View {
         .onChange(of: controllerInput?.latestQuickPauseRequest) { _, request in
             // On a controller, the way to stop a recording.
             if request != nil, overlay.macroSession.isActive { return overlay.macroSession.finish() }
+            // Escape closes the card too. A controller only sends this during play.
+            if request != nil, overlay.overlayRoute == .paused, overlay.pauseCaptureSharing == nil {
+                return overlay.resumeGameplayAfterControllerRelease(controllerInput: nil)
+            }
             guard request != nil,
                   overlay.overlayRoute == .hidden,
                   !shortcuts.operationActive else { return }

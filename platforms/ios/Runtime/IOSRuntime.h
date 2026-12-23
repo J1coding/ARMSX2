@@ -135,6 +135,8 @@ void ARMSX2ApplyIOSGamepadInput(unsigned int gamepad_index, struct SDL_Gamepad* 
 PadMacroInput ARMSX2PollPadMacros(PadBase* pad);
 void ARMSX2PressPadMacros(PadBase* pad, const PadMacroInput& input);
 void ARMSX2StopPadMacros();
+// After the gamepads, which let go of every button they do not hold.
+void ARMSX2ApplyKeyboard(PadBase* pad);
 void ARMSX2InstallNativeGamepadDpadObserversOnMain();
 void ARMSX2ConfigureControllerMacroInput(u32 input_mask, u32 modifier_mask);
 void ARMSX2ConsumeControllerMacroInput(u32 input_mask);

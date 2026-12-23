@@ -7736,6 +7736,71 @@
         }
       }
     },
+    "Keyboard" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لوحة المفاتيح"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تەختەکلیل"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tastatur"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Teclado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clavier"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tastiera"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "キーボード"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "키보드"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Teclado"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "键盘"
+          }
+        }
+      }
+    },
     "Last time, %1$@: %2$@. Send a report?" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -62438,67 +62503,67 @@
         }
       }
     },
-    "remap, swap buttons, controls" : {
+    "remap, swap buttons, controls, keyboard" : {
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "إعادة تعيين، تبديل الأزرار، التحكم"
+            "value" : "إعادة تعيين، تبديل الأزرار، التحكم، لوحة المفاتيح"
           }
         },
         "ckb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "گۆڕینی دوگمەکان، ئاڵوگۆڕی دوگمەکان، کۆنترۆڵەکان"
+            "value" : "گۆڕینی دوگمەکان، ئاڵوگۆڕی دوگمەکان، کۆنترۆڵەکان، تەختەکلیل"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "neu belegen, Tasten tauschen, Steuerung"
+            "value" : "neu belegen, Tasten tauschen, Steuerung, Tastatur"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "reasignar, cambiar botones, controles"
+            "value" : "reasignar, cambiar botones, controles, teclado"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "réassigner, échanger boutons, commandes"
+            "value" : "réassigner, échanger boutons, commandes, clavier"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "riassegnare, scambiare pulsanti, comandi"
+            "value" : "riassegnare, scambiare pulsanti, comandi, tastiera"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "キー割り当て、ボタン入れ替え、操作"
+            "value" : "キー割り当て、ボタン入れ替え、操作、キーボード"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "키 변경, 버튼 바꾸기, 조작"
+            "value" : "키 변경, 버튼 바꾸기, 조작, 키보드"
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "remapear, trocar botões, controles"
+            "value" : "remapear, trocar botões, controles, teclado"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "改键、交换按键、控制"
+            "value" : "改键、交换按键、控制、键盘"
           }
         }
       }

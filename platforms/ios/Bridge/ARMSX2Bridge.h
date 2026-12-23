@@ -126,6 +126,9 @@ typedef void (^ARMSX2RetroAchievementsLeaderboardCompletion)(NSArray<NSDictionar
 
 // Pad input
 + (void)setPadButton:(ARMSX2PadButton)button pressed:(BOOL)pressed;
+/// `key` is a USB HID usage. NO for a key the game has no use for.
++ (BOOL)setKeyboardKey:(NSInteger)key down:(BOOL)down;
++ (void)releaseKeyboardKeys;
 /// Plays the phases on the first pad in game time, 0 `repeats` until stopped. One started in a paused game waits for it.
 /// Pausing stops it, and Hardcore refuses it.
 + (BOOL)startPadMacro:(nonnull NSString *)name phases:(nonnull const ARMSX2PadMacroPhase *)phases
