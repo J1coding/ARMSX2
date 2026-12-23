@@ -515,6 +515,8 @@ final class ControllerAccessibilityNavigationSession {
 
     func publishScrollFocus() {
         guard let registrationID else { return }
+        // A page that is still coming in has no visible list yet when it gets focus.
+        if let focusedKey { followTouchScroll(of: focusedKey) }
         let frame = focusedFrame
         if publishedScrollWindow === window,
            optionalFramesApproximatelyEqual(publishedScrollFrame, frame) {
@@ -563,7 +565,6 @@ final class ControllerAccessibilityNavigationSession {
             targets[key]?.focusState.isFocused = true
         }
         focusedKey = key
-        followTouchScroll(of: key)
         if !scopeKey.isEmpty {
             controllerInput?.rememberNavigationFocusKey(
                 key,
