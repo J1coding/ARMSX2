@@ -503,6 +503,7 @@ struct MenuTabView: View {
                     .opacity(gameRenamePresented ? 0 : 1)
                     .allowsHitTesting(!gameRenamePresented)
                     .accessibilityHidden(gameRenamePresented)
+                    .modifier(HiddenWhileTyping())
                     // Retain the UIKit tab bar while OrbitKeys is presented so
                     // its title attributes and item identities survive dismissal.
                     .transaction { transaction in
@@ -731,5 +732,19 @@ struct MenuTabView: View {
         controllerTabFocusState.focusedIndex = selectedTab
         controllerInput.setNavigationZone(.tabBar)
         return true
+    }
+}
+
+/// The tab bar moves up with the keyboard and would cover the last search result.
+private struct HiddenWhileTyping: ViewModifier {
+    @State private var isTyping = false
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(isTyping ? 0 : 1)
+            .allowsHitTesting(!isTyping)
+            .accessibilityHidden(isTyping)
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in isTyping = true }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in isTyping = false }
     }
 }
