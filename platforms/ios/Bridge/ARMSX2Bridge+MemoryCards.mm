@@ -281,21 +281,9 @@ static NSString* ARMSX2ExtractFolderCard(zip_t* archive, zip_int64_t count, cons
             si.SetStringValue("MemoryCards", fileKey, nativeName.c_str());
         });
         Host::CommitBaseSettingChanges();
-        // Under a running game the open card would no longer match its settings.
-        if (VMManager::HasValidVM())
-            return;
     }
 
-    EmuConfig.Mcd[nativeSlot].Enabled = enabled ? true : false;
-    EmuConfig.Mcd[nativeSlot].Filename = nativeName;
-    if (!enabled || nativeName.empty()) {
-        EmuConfig.Mcd[nativeSlot].Type = MemoryCardType::Empty;
-    } else if (const std::optional<AvailableMcdInfo> cardInfo = FileMcd_GetCardInfo(nativeName)) {
-        EmuConfig.Mcd[nativeSlot].Type = cardInfo->type;
-    } else {
-        EmuConfig.Mcd[nativeSlot].Type = MemoryCardType::File;
-    }
-
+    // EmuConfig holds the cards of the running game and reads these settings at the next start.
     NSLog(@"[ARMSX2Bridge] MemoryCard slot=%ld enabled=%d name=%@", static_cast<long>(slot), enabled ? 1 : 0, name);
 }
 
@@ -336,6 +324,13 @@ static NSString* ARMSX2ExtractFolderCard(zip_t* archive, zip_int64_t count, cons
         return NO;
     }
 
+    if (VMManager::GetState() != VMState::Shutdown) {
+        for (const auto& card : EmuConfig.Mcd) {
+            if (card.Enabled && card.Filename == nativeName)
+                return NO;
+        }
+    }
+
     const std::string fullPath(Path::Combine(EmuFolders::MemoryCards, nativeName));
 
     bool ok = false;
@@ -349,9 +344,9 @@ static NSString* ARMSX2ExtractFolderCard(zip_t* archive, zip_int64_t count, cons
     // Self-heal: clear any slot still pointing at the deleted card so it does not
     // reference a stale filename at the next VM boot.
     if (ok) {
-        for (uint slot = 0; slot < sizeof(EmuConfig.Mcd) / sizeof(EmuConfig.Mcd[0]); slot++) {
-            if (EmuConfig.Mcd[slot].Filename == nativeName)
-                [self setMemoryCardName:@"" forSlot:static_cast<NSInteger>(slot + 1) enabled:NO];
+        for (NSInteger slot = 1; slot <= 2; slot++) {
+            if ([[self memoryCardNameForSlot:slot] isEqualToString:name])
+                [self setMemoryCardName:@"" forSlot:slot enabled:NO];
         }
     }
 

@@ -5166,8 +5166,10 @@ void VMManager::CheckForConfigChanges(const Pcsx2Config& old_config)
 #if defined(__APPLE__) && TARGET_OS_IPHONE
 	// GSreopen would recreate the Metal device under the running game, so a
 	// renderer, AA1 or back thread change brought in by a reload waits for the next boot.
+	// So does another memory card: a game keeps the card table it has read.
 	if (MTGS::IsOpen())
 	{
+		std::copy(std::begin(old_config.Mcd), std::end(old_config.Mcd), std::begin(EmuConfig.Mcd));
 		EmuConfig.GS.Renderer = old_config.GS.Renderer;
 		EmuConfig.GS.HWAA1 = old_config.GS.HWAA1;
 		EmuConfig.GS.BackThread = old_config.GS.BackThread;
