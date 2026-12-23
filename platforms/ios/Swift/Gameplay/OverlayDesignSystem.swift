@@ -340,9 +340,7 @@ struct OverlayActionRow: View {
                     HStack(spacing: OverlayTheme.rowIconSpacing) {
                         title
                         Spacer(minLength: 0)
-                        value
-                            .lineLimit(1)
-                            .layoutPriority(1)
+                        value.fixedSize()
                     }
                     if !keepsTrailingValue {
                         VStack(alignment: .leading, spacing: 4) {
