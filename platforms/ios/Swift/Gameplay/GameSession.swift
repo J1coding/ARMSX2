@@ -99,12 +99,14 @@ final class GameSession {
             SaveStateAutoSave.shared.restart()
             // The library left the last game paused. A restart keeps the pause its menu may hold.
             if currentScreen == .menu { ARMSX2Bridge.setVMPaused(false) }
+            deviceSlowdownNoted = false
         }
     }
     /// The pad toggle and the speed shortcut outlive GameScreenView, which the menu unmounts.
     var userVirtualPadVisible = true
     @ObservationIgnored private var autoProgressiveScanTask: Task<Void, Never>?
     var runtimeShortcutSpeedPercent: Int?
+    @ObservationIgnored var deviceSlowdownNoted = false
     var isEmulationOnlyMode: Bool = false
     var emulationOnlyPresentation = EmulationOnlyPresentation.minimal
     private(set) var emulationOnlyStartupReady: Bool = false

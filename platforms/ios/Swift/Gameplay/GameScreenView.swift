@@ -562,7 +562,7 @@ struct GameScreenView: View {
         if presentation.showsQuickMenu {
             menuButtonHidden = false
         }
-        feedback.statusBanner.cancelDismiss()
+        feedback.statusBanner.clear()
         feedback.achievementsBanner.cancelDismiss()
         cancelMenuButtonReveal()
 
@@ -783,8 +783,28 @@ struct GameScreenView: View {
             // Only play counts: not the pause card, the live preview, or time in the library.
             await SaveStateAutoSave.shared.runClock {
                 overlay.overlayRoute == .hidden && !overlay.runtimeOverlayPauseActive && appState.currentScreen == .playing
+            } onTick: {
+                noteDeviceSlowdown()
             }
         }
+    }
+
+    /// Says once per game that the device, not the emulator, is what slows it down.
+    private func noteDeviceSlowdown() {
+        // Emulation-Only Mode clears the banner when it starts, a few seconds into the game.
+        guard !settings.emulationOnlyModeEnabled || session.isEmulationOnlyMode,
+              !session.deviceSlowdownNoted, !overlay.macroSession.isActive, feedback.statusBanner.content == nil else { return }
+        let device = ProcessInfo.processInfo
+        let message: String
+        if device.isLowPowerModeEnabled {
+            message = "Low Power Mode is on, so games can run slower. Turn it off in Settings > Battery."
+        } else if device.thermalState == .serious || device.thermalState == .critical {
+            message = "Your device is hot, so games can run slower. Take a short break or remove its case."
+        } else {
+            return
+        }
+        session.deviceSlowdownNoted = true
+        feedback.presentImportantStatusMessage(settings.localized(message))
     }
 
     private var effectiveVirtualPadVisible: Bool {

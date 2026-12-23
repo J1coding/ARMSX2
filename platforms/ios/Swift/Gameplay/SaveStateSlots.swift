@@ -380,10 +380,13 @@ final class SaveStateAutoSave {
     func didWrite() { sinceWrite = 0 }
 
     /// Runs for as long as a game screen is up.
-    func runClock(while isPlaying: () -> Bool) async {
+    func runClock(while isPlaying: () -> Bool, onTick: () -> Void = {}) async {
         while !Task.isCancelled {
             try? await Task.sleep(for: .seconds(5))
-            if isPlaying(), UIApplication.shared.applicationState == .active, ARMSX2Bridge.isVMRunning() { tick(5) }
+            if isPlaying(), UIApplication.shared.applicationState == .active, ARMSX2Bridge.isVMRunning() {
+                tick(5)
+                onTick()
+            }
         }
     }
 
