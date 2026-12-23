@@ -3352,6 +3352,9 @@ static void FinishStateLoad(const char* filename)
 {
 	Host::OnSaveStateLoaded(filename, true);
 	GSPace::OnStateLoaded();
+	// A state taken in the game skips the entry point, which normally reports this.
+	if (s_elf_executed)
+		VMManager::NotifyBootPatchesApplied();
 	PadScript::OnStateLoaded();
 	if (g_InputRecording.isActive())
 	{
