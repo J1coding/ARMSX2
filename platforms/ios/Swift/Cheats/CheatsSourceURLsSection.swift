@@ -97,7 +97,7 @@ struct CheatsSourceURLsSection: View {
         onRemove: @escaping () -> Void
     ) -> some View {
         HStack(spacing: 8) {
-            TextField(placeholder, text: text, prompt: Text(placeholder).foregroundStyle(.secondary), axis: .vertical)
+            TextField(placeholder, text: text, prompt: Text(placeholder).foregroundStyle(Color.secondary), axis: .vertical)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .font(.caption.monospaced())
