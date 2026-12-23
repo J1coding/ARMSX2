@@ -214,7 +214,8 @@ func onAccent(_ accent: Color) -> Color {
 private struct OnAccentText: ViewModifier {
     @Environment(\.uiAccentColour) private var accent
 
-    func body(content: Content) -> some View { content.foregroundStyle(onAccent(accent)) }
+    // The app's own label style gives every icon the accent, which is invisible here.
+    func body(content: Content) -> some View { content.labelStyle(.titleAndIcon).foregroundStyle(onAccent(accent)) }
 }
 
 extension View {
