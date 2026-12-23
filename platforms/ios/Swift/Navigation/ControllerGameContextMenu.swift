@@ -71,6 +71,9 @@ struct ControllerGameContextMenu: View {
     @Environment(\.uiCriticalTextColour) private var criticalTextColour
     @Environment(\.menuControllerInputRouter) private var environmentControllerInput
 
+    /// Red text sits on a dark row, to be readable over every cover.
+    private var criticalRowColour: Color { SettingsStore.shared.appearance.criticalRowColor }
+
     private var feedbackInput: MenuControllerInputRouter? {
         controllerInput ?? environmentControllerInput
     }
@@ -319,7 +322,7 @@ struct ControllerGameContextMenu: View {
                 Image(systemName: item.systemImage)
                     .frame(width: isCompact ? 18 : 22)
                     .foregroundStyle(
-                        item.isDestructive ? criticalTextColour : accentColour
+                        item.isDestructive ? criticalRowColour : accentColour
                     )
                 Text(item.title)
                     .font((isCompact ? Font.callout : .body).weight(isSelected ? .semibold : .regular))
@@ -333,7 +336,7 @@ struct ControllerGameContextMenu: View {
             }
             .foregroundStyle(
                 item.isDestructive
-                    ? criticalTextColour
+                    ? criticalRowColour
                     : (isSelected ? focusedTextColour : contentTextColour)
             )
             .padding(.horizontal, isCompact ? 10 : 14)
@@ -341,7 +344,7 @@ struct ControllerGameContextMenu: View {
             .contentShape(Rectangle())
             .background {
                 RoundedRectangle(cornerRadius: isCompact ? 11 : 14, style: .continuous)
-                    .fill(isSelected ? Color.black.opacity(0.28) : .clear)
+                    .fill(item.isDestructive ? OverlayTheme.scrimBase.opacity(0.78) : isSelected ? .black.opacity(0.28) : .clear)
             }
             .controllerFocusBoxPresentation(
                 isVisible: isSelected,
