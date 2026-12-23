@@ -87,7 +87,7 @@ struct PS2InGame {
             let list = discs.map { disc in
                 let isInside = disc == inside
                 return PS2Node(
-                    key: "disc:\(disc)", title: GameListView.cleanGameFileName(disc),
+                    key: "disc:\(disc)", title: GameDisplayNameStore.shared.displayName(for: disc),
                     kind: .action { isInside ? controller.onSound(.error) : insert(disc) },
                     value: { isInside ? ps2Text("In drive") : nil },
                     options: [PS2Option(title: ps2Text("Restart With Disc")) {

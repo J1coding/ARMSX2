@@ -8,6 +8,7 @@
 #include "VMManager.h"
 #include "Patch.h"
 #include "GameList.h"
+#include "GameDatabase.h"
 #include "Elfheader.h"
 #include "pcsx2/Host.h"
 #include "pcsx2/INISettingsInterface.h"
@@ -400,6 +401,10 @@ static NSInteger ARMSX2RemoveMatchingGeneratedFiles(NSString* directory, NSArray
     return metadata;
 }
 
++ (nullable NSString *)englishTitleForSerial:(nonnull NSString *)serial {
+    const GameDatabaseSchema::GameEntry *game = GameDatabase::findGame(serial.UTF8String);
+    return game && !game->name_en.empty() ? ARMSX2NSStringFromStdString(game->name_en) : nil;
+}
 
 + (nullable NSString *)linkedDiscPathForELF:(nonnull NSString *)elfName {
     NSString* resolvedPath = ARMSX2ResolveISOPath(elfName);

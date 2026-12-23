@@ -178,6 +178,7 @@ extern ARMSX2GameLibraryKey const ARMSX2GameLibraryKeyExternal;
 extern ARMSX2GameLibraryKey const ARMSX2GameLibraryKeySource;
 extern ARMSX2GameLibraryKey const ARMSX2GameLibraryKeyFileTitle;
 extern ARMSX2GameLibraryKey const ARMSX2GameLibraryKeyTitle;
+extern ARMSX2GameLibraryKey const ARMSX2GameLibraryKeyEnglishTitle;
 extern ARMSX2GameLibraryKey const ARMSX2GameLibraryKeySerial;
 extern ARMSX2GameLibraryKey const ARMSX2GameLibraryKeyRegion;
 extern ARMSX2GameLibraryKey const ARMSX2GameLibraryKeyCrc;

@@ -101,7 +101,7 @@ struct QuickMenuView: View {
 
                 if showStopConfirmation {
                     StopGameConfirmation(
-                        gameTitle: GameListView.cleanGameFileName(gameTitle ?? ""),
+                        gameTitle: gameTitle ?? "",
                         anchor: stopConfirmationAnchor,
                         selectedIndex: 0,
                         stopFeedback: .silent,

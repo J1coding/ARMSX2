@@ -130,13 +130,9 @@ final class GameLibraryModel {
     }
 
     func renameGame(_ game: ISOEntry, to proposedName: String) {
-        let fallbackName = URL(fileURLWithPath: game.name)
-            .deletingPathExtension()
-            .lastPathComponent
         GameDisplayNameStore.shared.setDisplayName(
             proposedName,
-            for: game.bootName,
-            fallback: fallbackName
+            for: game.bootName
         )
         loadGames()
     }
@@ -177,6 +173,16 @@ final class GameLibraryModel {
                     }
                 )
             }.value
+            let homeRegion: String? = switch settings.appLanguage.resolved {
+            case .japanese: "NTSC-J"
+            case .korean: "NTSC-K"
+            case .simplifiedChinese: "NTSC-C"
+            default: nil
+            }
+            GameDisplayNameStore.shared.setTitles(Dictionary(scannedRecords.compactMap { record in
+                ISOEntry.databaseName(record.metadata, fileName: record.name, homeRegion: homeRegion)
+                    .map { (record.external ? record.path : record.name, $0) }
+            }, uniquingKeysWith: { first, _ in first }))
             var loadedGames: [ISOEntry] = []
             loadedGames.reserveCapacity(scannedRecords.count)
             for record in scannedRecords {
@@ -195,13 +201,9 @@ final class GameLibraryModel {
                 let coverSignature = CoverThumbnailCache.signature(
                     for: resolvedCoverURL
                 ) ?? existingCover?.signature
-                let fallbackDisplayName = fileURL
-                    .deletingPathExtension()
-                    .lastPathComponent
                 // Keyed like favorites: the absolute path moves on a reinstall.
                 let displayName = GameDisplayNameStore.shared.displayName(
-                    for: record.external ? record.path : record.name,
-                    fallback: fallbackDisplayName
+                    for: record.external ? record.path : record.name
                 )
                 loadedGames.append(
                     ISOEntry(
@@ -217,7 +219,7 @@ final class GameLibraryModel {
                         sourceName: record.source,
                         hasOwnSettings: record.hasOwnSettings,
                         discs: record.discs,
-                        displayNameOverride: displayName
+                        displayName: displayName
                     )
                 )
             }

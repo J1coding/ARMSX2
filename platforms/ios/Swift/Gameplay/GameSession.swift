@@ -914,6 +914,15 @@ final class GameSession {
     }
 
     func currentRuntimeGameName(gameMenuAvailable: Bool) -> String? {
+        currentRuntimeBootName(gameMenuAvailable: gameMenuAvailable).map { ($0 as NSString).lastPathComponent }
+    }
+
+    /// The name the library shows.
+    func currentRuntimeGameTitle(gameMenuAvailable: Bool) -> String? {
+        currentRuntimeBootName(gameMenuAvailable: gameMenuAvailable).map { GameDisplayNameStore.shared.displayName(for: $0) }
+    }
+
+    private func currentRuntimeBootName(gameMenuAvailable: Bool) -> String? {
         if let gameName = normalizedRuntimeGameName(runningGameName) {
             return gameName
         }
@@ -948,22 +957,19 @@ final class GameSession {
             return nil
         }
 
-        return fileName
+        return value
     }
 
     /// Boot names, as in the library: a local disc's file name, an external disc's path.
-    nonisolated static func readDiscSwapNames() -> [String] {
+    /// `own` are the discs of the running game's playlist, in its order.
+    nonisolated static func readDiscSwapNames() -> (own: [String], others: Set<String>) {
         let current = ARMSX2Bridge.currentGameISOName() ?? ""
-        var names: [String] = []
+        var own: [String] = [], others: Set<String> = []
         for entry in ARMSX2Bridge.availableISOEntries() {
             guard let path = entry[.path] as? String, !path.lowercased().hasSuffix(".elf") else { continue }
             let discs = (entry[.discs] as? [String] ?? [path]).map(ARMSX2Bridge.libraryName(forPath:))
-            // The other discs of the running game come first.
-            let isRunning = discs.count > 1 && (discs.contains(current) || ARMSX2Bridge.libraryName(forPath: path) == current)
-            names.insert(contentsOf: discs, at: isRunning ? 0 : names.endIndex)
+            if own.isEmpty, discs.count > 1, discs.contains(current) { own = discs } else { others.formUnion(discs) }
         }
-        // Two playlists can list the same disc.
-        var seen: Set<String> = []
-        return names.filter { seen.insert($0).inserted }
+        return (own, others.subtracting(own))
     }
 }

@@ -595,7 +595,7 @@ struct RootView: View {
         case .bios:
             session.bootDisclaimerMessage ?? ""
         case .restartVM:
-            "\(settings.localized("VM is currently running."))\n\(settings.localized("Shut down and start")) \(((session.pendingRestartGame ?? "") as NSString).lastPathComponent)?"
+            "\(settings.localized("VM is currently running."))\n\(settings.localized("Shut down and start")) \(GameDisplayNameStore.shared.displayName(for: session.pendingRestartGame ?? ""))?"
 #if !ARMSX2_APP_STORE
         case .jitInitial:
             settings.localized(

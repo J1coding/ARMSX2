@@ -46,7 +46,7 @@ struct GameplayOverlayHost: View {
             .sheet(isPresented: overlay.childPresentedBinding(.cheats)) {
                 CheatsPatchesManagerView(
                     isoName: ARMSX2Bridge.currentGameISOName() ?? "",
-                    gameTitle: "",
+                    gameTitle: session.currentRuntimeGameTitle(gameMenuAvailable: gameMenuAvailable) ?? "",
                     launchContext: .inGame,
                     controllerInput: controllerInput,
                     session: overlay.cheatsSession
@@ -103,7 +103,7 @@ struct GameplayOverlayHost: View {
                     virtualPadHiddenByController: virtualPadHiddenByController,
                     // Presets are frontend work, so they stay when a build omits a renderer.
                     shaderChainAvailable: true,
-                    gameTitle: session.currentRuntimeGameName(gameMenuAvailable: gameMenuAvailable),
+                    gameTitle: session.currentRuntimeGameTitle(gameMenuAvailable: gameMenuAvailable),
                     variant: metrics.variant,
                     returningFrom: overlay.pauseMenuChild,
                     foldMemory: Bindable(overlay).pauseCardFoldMemory,
@@ -258,7 +258,7 @@ struct GameplayOverlayHost: View {
                     ),
                     identity: overlay.runtimePadLayoutIdentity,
                     currentSkinID: effectivePadSkinDescriptor.id,
-                    gameName: session.currentRuntimeGameName(gameMenuAvailable: gameMenuAvailable),
+                    gameName: session.currentRuntimeGameTitle(gameMenuAvailable: gameMenuAvailable),
                     controllerInput: controllerInput,
                     feedback: feedback,
                     onApplied: applyControllerSkin,
@@ -272,7 +272,7 @@ struct GameplayOverlayHost: View {
                         // A portrait leaf beside iPhone Duo's fold is phone-sized, so it takes the phone rows.
                         variant: metrics.isLandscape || !screenIsLandscape ? metrics.variant : .phonePortrait,
                         landscape: screenIsLandscape,
-                        gameTitle: session.currentRuntimeGameName(gameMenuAvailable: gameMenuAvailable),
+                        gameTitle: session.currentRuntimeGameTitle(gameMenuAvailable: gameMenuAvailable),
                         statusHandler: { message, isImportant in
                             feedback.presentStatusMessage(
                                 message,
@@ -353,7 +353,7 @@ struct GameplayOverlayHost: View {
                 GameOverlayContainer(frameMode: .landscapePanel) { _ in
                     CheatsPatchesManagerView(
                         isoName: ARMSX2Bridge.currentGameISOName() ?? "",
-                        gameTitle: "",
+                        gameTitle: session.currentRuntimeGameTitle(gameMenuAvailable: gameMenuAvailable) ?? "",
                         launchContext: .inGame,
                         controllerInput: controllerInput,
                         onClose: { overlay.overlayRoute = .paused },

@@ -33,9 +33,9 @@ extension GameLibraryControllerCoordinator {
         switch kind {
         case .restart:
             let target = pendingGameName.isEmpty
-                ? "Boot BIOS"
-                : (pendingGameName as NSString).lastPathComponent
-            return "\(settings.localized("VM is currently running."))\n\(settings.localized("Shut down and start")) \(settings.localized(target))?"
+                ? settings.localized("Boot BIOS")
+                : GameDisplayNameStore.shared.displayName(for: pendingGameName)
+            return "\(settings.localized("VM is currently running."))\n\(settings.localized("Shut down and start")) \(target)?"
         case .stop:
             return settings.localized("This will shut down the running game. All unsaved progress will be lost.")
         case .deleteGameData:

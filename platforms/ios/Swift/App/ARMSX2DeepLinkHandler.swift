@@ -254,7 +254,7 @@ enum ARMSX2DeepLinkHandler {
             UIApplicationShortcutItem(
                 type: "last-game",
                 localizedTitle: SettingsStore.shared.localized("Continue"),
-                localizedSubtitle: GameDisplayNameStore.shared.displayName(for: game, fallback: GameListView.cleanGameFileName(game)),
+                localizedSubtitle: GameDisplayNameStore.shared.displayName(for: game),
                 icon: UIApplicationShortcutIcon(type: .play),
                 userInfo: ["game": game as NSString]
             )

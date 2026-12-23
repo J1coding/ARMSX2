@@ -175,6 +175,7 @@ ARMSX2GameLibraryKey const ARMSX2GameLibraryKeyExternal = @"external";
 ARMSX2GameLibraryKey const ARMSX2GameLibraryKeySource = @"source";
 ARMSX2GameLibraryKey const ARMSX2GameLibraryKeyFileTitle = @"fileTitle";
 ARMSX2GameLibraryKey const ARMSX2GameLibraryKeyTitle = @"title";
+ARMSX2GameLibraryKey const ARMSX2GameLibraryKeyEnglishTitle = @"englishTitle";
 ARMSX2GameLibraryKey const ARMSX2GameLibraryKeySerial = @"serial";
 ARMSX2GameLibraryKey const ARMSX2GameLibraryKeyRegion = @"region";
 ARMSX2GameLibraryKey const ARMSX2GameLibraryKeyCrc = @"crc";

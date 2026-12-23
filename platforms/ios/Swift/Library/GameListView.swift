@@ -707,7 +707,7 @@ struct GameListView: View {
                 ) {
                     CheatsPatchesManagerView(
                         isoName: game.bootName,
-                        gameTitle: game.name,
+                        gameTitle: game.displayName,
                         launchContext: .library,
                         controllerInput: controllerInput
                     )
@@ -806,13 +806,4 @@ struct GameListView: View {
         controller.layoutDirection = layoutDirection
         controller.sharedMenuControllerInput = sharedMenuControllerInput
     }
-
-    /// Last path component with its disc extension (`.iso`, `.bin`, `.cue`, …) removed,
-    /// used when no matching library entry is available.
-    static func cleanGameFileName(_ value: String) -> String {
-        let fileName = (value as NSString).lastPathComponent
-        guard !fileName.isEmpty else { return value }
-        return (fileName as NSString).deletingPathExtension
-    }
-
 }

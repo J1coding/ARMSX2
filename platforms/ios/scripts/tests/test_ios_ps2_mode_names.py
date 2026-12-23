@@ -23,17 +23,17 @@ final class UserDefaults {
 @main struct Checks {
     @MainActor static func main() {
         let names = GameDisplayNameStore.shared
-        func shown() -> String { names.displayName(for: "a.iso", fallback: "a") }
-        names.setDisplayName("Mine", for: "a.iso", fallback: "a")
+        func shown() -> String { names.displayName(for: "a.iso") }
+        names.setDisplayName("Mine", for: "a.iso")
         precondition(shown() == "Mine")
         GameDisplayNameStore.showsCustomNames = false
         precondition(shown() == "a")
         // Rename opens with the given name all the same: leaving it as it is keeps it.
         precondition(names.givenName(for: "a.iso") == "Mine")
-        names.setDisplayName(names.givenName(for: "a.iso")!, for: "a.iso", fallback: "a")
+        names.setDisplayName(names.givenName(for: "a.iso")!, for: "a.iso")
         GameDisplayNameStore.showsCustomNames = true
         precondition(shown() == "Mine")
-        names.setDisplayName("a", for: "a.iso", fallback: "a")
+        names.setDisplayName("a", for: "a.iso")
         precondition(shown() == "a")
         print("OK")
     }

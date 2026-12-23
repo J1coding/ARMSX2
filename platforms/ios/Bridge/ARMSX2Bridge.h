@@ -119,6 +119,7 @@ typedef void (^ARMSX2RetroAchievementsLeaderboardCompletion)(NSArray<NSDictionar
 // True for a file the library lists, so an import can't report one that never appears.
 + (BOOL)isGameImageAtPath:(nonnull NSString *)path NS_SWIFT_NAME(isGameImage(atPath:));
 + (nonnull NSDictionary<ARMSX2GameLibraryKey, NSString *> *)gameMetadataForISO:(nonnull NSString *)isoName;
++ (nullable NSString *)englishTitleForSerial:(nonnull NSString *)serial NS_SWIFT_NAME(englishTitle(forSerial:));
 + (nullable NSString *)linkedDiscPathForELF:(nonnull NSString *)elfName NS_SWIFT_NAME(linkedDiscPath(forELF:));
 + (void)setLinkedDiscPath:(nullable NSString *)discPath forELF:(nonnull NSString *)elfName NS_SWIFT_NAME(setLinkedDiscPath(_:forELF:));
 + (nonnull NSString *)clearCacheForISO:(nonnull NSString *)isoName NS_SWIFT_NAME(clearCache(forISO:));

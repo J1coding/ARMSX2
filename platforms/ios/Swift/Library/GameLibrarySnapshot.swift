@@ -216,7 +216,7 @@ enum GameLibraryBackgroundScanner {
                 size: size
             )
 
-            let metadata: [ARMSX2GameLibraryKey: String]
+            var metadata: [ARMSX2GameLibraryKey: String]
             if allowFullMetadata, forceMetadataRefresh || cached == nil {
                 // ISO metadata parsing can open every image in a large library,
                 // so it stays off the main actor.
@@ -236,6 +236,9 @@ enum GameLibraryBackgroundScanner {
                 metadata = cached ?? [
                     .fileTitle: (name as NSString).deletingPathExtension
                 ]
+            }
+            if let title = metadata[.title], ISOEntry.isEastAsian(title), let serial = metadata[.serial] {
+                metadata[.englishTitle] = ARMSX2Bridge.englishTitle(forSerial: serial)
             }
 
             result.append(

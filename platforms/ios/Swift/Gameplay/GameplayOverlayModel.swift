@@ -256,9 +256,13 @@ final class GameplayOverlayModel {
     /// Read off the main thread, once per visit: an external drive can sleep.
     func readDiscSwapNames() async {
         discSwapNames = nil
-        discSwapNames = await Task.detached(priority: .userInitiated) {
+        let (own, others) = await Task.detached(priority: .userInitiated) {
             GameSession.readDiscSwapNames()
         }.value
+        discSwapNames = own + others.sorted {
+            GameDisplayNameStore.shared.displayName(for: $0)
+                .localizedCaseInsensitiveCompare(GameDisplayNameStore.shared.displayName(for: $1)) == .orderedAscending
+        }
     }
 
     private func openRuntimeControllerSkinPicker() {
@@ -336,6 +340,7 @@ final class GameplayOverlayModel {
         }
         // Use the VM-safe bridge path to avoid a disc-image scan while the game is running.
         guard let gameName = session.currentRuntimeGameName(gameMenuAvailable: gameMenuAvailable),
+              let gameTitle = session.currentRuntimeGameTitle(gameMenuAvailable: gameMenuAvailable),
               let info = ARMSX2Bridge.gameSettingsForCurrentGame() else {
             runtimePerGameSettingsEntry = nil
             runtimePerGameSettings = nil
@@ -355,7 +360,8 @@ final class GameplayOverlayModel {
             coverSignature: nil,
             metadata: [.serial: serial, .crc: (info[.crc] as? String) ?? ""].filter { !$0.value.isEmpty },
             size: 0,
-            isFavorite: false
+            isFavorite: false,
+            displayName: gameTitle
         )
         runtimePerGameSettings = info
         withAnimation(.spring(response: 0.32, dampingFraction: 0.88)) {
@@ -396,8 +402,7 @@ final class GameplayOverlayModel {
             Task { @MainActor in
                 if success {
                     session.discs.append(discName)
-                    feedback.presentStatusMessage(String(format: settings.localized("%@ inserted. Use the game's disc-swap prompt if needed."),
-                                                         (discName as NSString).lastPathComponent))
+                    feedback.presentStatusMessage(String(format: settings.localized("%@ inserted. Use the game's disc-swap prompt if needed."), GameDisplayNameStore.shared.displayName(for: discName)))
                 } else {
                     feedback.presentImportantStatusMessage(settings.localized("Could not change discs. Open the game's disc-swap prompt first, or restart with the target disc."))
                 }
@@ -408,7 +413,7 @@ final class GameplayOverlayModel {
     func restartWithDisc(_ discName: String) {
         // Leave the overlay first, so the pause state cannot fight the teardown.
         overlayRoute = .hidden
-        feedback.presentStatusMessage(String(format: settings.localized("Restarting with %@..."), (discName as NSString).lastPathComponent))
+        feedback.presentStatusMessage(String(format: settings.localized("Restarting with %@..."), GameDisplayNameStore.shared.displayName(for: discName)))
         session.shutdownAndBoot(isoName: discName)
     }
 
