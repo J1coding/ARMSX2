@@ -281,7 +281,9 @@ struct GameListView: View {
                                 .environment(\.uiAccentColour, folder?.color?.color ?? accentColour)
                                 // A stable identity per page, so rotation never reuses the old scroll offset.
                                 .id(libraryPresentationIdentity(for: geo.size) + (folder?.id ?? ""))
-                                .transition(reduceMotion ? .opacity : .scale(scale: 0.88).combined(with: .opacity))
+                                // A list that scales is back at its top once the animation ends.
+                                .transition(reduceMotion || appearance.libraryLayout != "grid"
+                                    ? .opacity : .scale(scale: 0.88).combined(with: .opacity))
                         }
                         .animation(.smooth(duration: reduceMotion ? 0.15 : 0.3), value: folder?.id)
                         // A game let go between two tiles goes where the tiles already made room.
