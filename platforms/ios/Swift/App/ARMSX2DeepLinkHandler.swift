@@ -238,14 +238,10 @@ enum ARMSX2DeepLinkHandler {
 }
 
 @objc class DeepLinkBridge: NSObject {
-    @objc @discardableResult
-    static func handle(_ url: URL) -> Bool {
+    @objc static func handle(_ urls: [URL]) {
         Task { @MainActor in
-            if DiscordPresence.shared.handles(url) { return }
-            if !ARMSX2DeepLinkHandler.handle(url) {
-                FileImportHandler.shared.handleURL(url)
-            }
+            let files = urls.filter { !DiscordPresence.shared.handles($0) && !ARMSX2DeepLinkHandler.handle($0) }
+            if !files.isEmpty { FileImportHandler.shared.openFiles(files) }
         }
-        return true
     }
 }

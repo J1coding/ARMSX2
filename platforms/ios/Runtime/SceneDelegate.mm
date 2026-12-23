@@ -194,10 +194,8 @@ std::atomic<bool> s_loadLastSaveStateOnBoot{false};
     NSSet<UIOpenURLContext *> *launchURLContexts = connectionOptions.URLContexts;
     if (launchURLContexts.count > 0) {
         dispatch_async(dispatch_get_main_queue(), ^{
-            for (UIOpenURLContext *ctx in launchURLContexts) {
-                NSLog(@"[ARMSX2 iOS DeepLink] cold-launch host=%@", ctx.URL.host);
-                [DeepLinkBridge handle:ctx.URL];
-            }
+            NSLog(@"[ARMSX2 iOS DeepLink] cold-launch hosts=%@", [launchURLContexts.allObjects valueForKeyPath:@"URL.host"]);
+            [DeepLinkBridge handle:[launchURLContexts.allObjects valueForKey:@"URL"]];
         });
     }
 }
@@ -410,10 +408,7 @@ static void ARMSX2MoveSecretsOutOfDocuments(const std::string& oldPath, const st
 
 #pragma mark - Deep-link handling
 - (void)scene:(UIScene *)scene openURLContexts:(NSSet<UIOpenURLContext *> *)URLContexts {
-    for (UIOpenURLContext *context in URLContexts) {
-        NSURL *url = context.URL;
-        [DeepLinkBridge handle:url];
-    }
+    [DeepLinkBridge handle:[URLContexts.allObjects valueForKey:@"URL"]];
 }
 
 #pragma mark - BIOS discovery

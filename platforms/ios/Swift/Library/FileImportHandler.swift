@@ -44,9 +44,32 @@ final class FileImportHandler {
 
     private init() {}
 
-    @discardableResult
-    func handleURL(_ url: URL) -> [ImportedGame] {
-        handleURLs([url], preferredDestination: .automatic)
+    /// Files opened from Files or AirDrop, all in one go so the player gets one question and one result.
+    func openFiles(_ urls: [URL]) {
+        let existing = existingFileNames(for: urls, preferredDestination: .automatic)
+        guard !existing.isEmpty else { return importOpened(urls) }
+        let settings = SettingsStore.shared
+        ControllerPrompt.shared.ask(
+            settings.localized("Replace existing files?"),
+            message: Self.replacementConfirmationMessage(for: existing),
+            actions: [
+                .init(title: settings.localized("Cancel"), isCancel: true) {
+                    self.importOpened(urls.filter { !existing.contains($0.lastPathComponent) })
+                },
+                .init(title: settings.localized("Replace"), isDestructive: true) { self.importOpened(urls) },
+            ]
+        )
+    }
+
+    private func importOpened(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        let unread = showImportAlert ? lastImportMessage : nil
+        _ = GameLibraryModel.shared.importGames(
+            urls,
+            preferredDestination: .automatic,
+            allowReplacingExistingFiles: true
+        )
+        if let unread, let result = lastImportMessage { lastImportMessage = "\(unread)\n\(result)" }
     }
 
     @discardableResult
@@ -119,6 +142,7 @@ final class FileImportHandler {
             guard let destination = target(for: url, preferredDestination: preferredDestination)?.url else { continue }
             let fileName = url.lastPathComponent
             if FileManager.default.fileExists(atPath: destination.path),
+               !ImportFileCopier.isSameFile(url, destination),
                seenFileNames.insert(fileName).inserted {
                 existingFileNames.append(fileName)
             }
@@ -210,6 +234,9 @@ final class FileImportHandler {
         // Copy file
         do {
             try ImportFileCopier.copy(from: url, to: destination)
+            if category == "BIOS" {
+                BIOSLibraryState.shared.refresh()
+            }
             NSLog("[ARMSX2 iOS Import] %@ imported: %@ -> %@", category, fileName, destination.path)
             let importedGame = category == "Game" ? ImportedGame(name: fileName, fileURL: destination) : nil
             return .success("\(category) imported: \(fileName)", importedGame: importedGame)

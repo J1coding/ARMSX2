@@ -147,7 +147,7 @@ class DeepLinkLaunch(unittest.TestCase):
         through DeepLinkBridge, which has to pass anything that is not a link to the importer."""
         bridge = self.source[self.source.find("class DeepLinkBridge"):]
         self.assertIn(
-            "FileImportHandler.shared.handleURL(url)", bridge,
+            "FileImportHandler.shared.openFiles(files)", bridge,
             "DeepLinkBridge does not pass URLs that are not armsx2 links to FileImportHandler")
         self.assertNotIn(
             ".onOpenURL",
