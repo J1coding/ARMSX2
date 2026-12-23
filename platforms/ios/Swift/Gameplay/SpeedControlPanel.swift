@@ -58,6 +58,7 @@ struct SpeedControlPanel: View {
             }
             .scrollContentBackground(.hidden)
             .navigationTitle(settings.localized("Speed / Fast Forward"))
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(settings.localized("Done")) {

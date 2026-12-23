@@ -142,6 +142,7 @@ struct RetroAchievementsGamePanel: View {
             // Hosted beside the fold, the panel's glass shows through as it does in Cheats.
             .scrollContentBackground(.hidden)
             .navigationTitle(settings.localized("RetroAchievements"))
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(settings.localized("Done")) {
