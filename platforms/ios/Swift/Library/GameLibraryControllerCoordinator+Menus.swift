@@ -226,7 +226,7 @@ extension GameLibraryControllerCoordinator {
                 ),
                 ControllerNavigationAlertAction(
                     id: "reset-cover-template",
-                    title: settings.localized("Reset Cover Template"),
+                    title: settings.localized("Reset Cover Source"),
                     systemImage: "arrow.counterclockwise"
                 ),
                 ControllerNavigationAlertAction(
@@ -340,9 +340,7 @@ extension GameLibraryControllerCoordinator {
             }
             controllerInput?.playFeedback(.contextMenu)
         case "reset-cover-template":
-            presentMenuPanel { [self] in
-                coverStore.resetCoverURLTemplate()
-            }
+            presentMenuPanel { [self] in askToResetCoverSource() }
             controllerInput?.playFeedback(.activate)
         case "refresh-library":
             library.loadGames(forceMetadataRefresh: true)
@@ -421,5 +419,16 @@ extension GameLibraryControllerCoordinator {
 
     func selectAlternateLibraryLayout() {
         appearance.libraryLayout = appearance.libraryLayout == "grid" ? "list" : "grid"
+    }
+
+    func askToResetCoverSource() {
+        ControllerPrompt.shared.ask(
+            settings.localized("Reset Cover Source?"),
+            message: settings.localized("New covers come from the built-in source again. The covers you have stay."),
+            actions: [
+                .cancel,
+                .init(title: settings.localized("Reset"), isDestructive: true) { [self] in coverStore.resetCoverURLTemplate() },
+            ]
+        )
     }
 }

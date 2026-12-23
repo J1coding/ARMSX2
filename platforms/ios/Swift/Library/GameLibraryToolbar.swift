@@ -179,10 +179,10 @@ struct GameLibraryToolbar: ToolbarContent {
 
                 Button {
                     coordinator.presentMenuPanel {
-                        coverStore.resetCoverURLTemplate()
+                        coordinator.askToResetCoverSource()
                     }
                 } label: {
-                    Label(settings.localized("Reset Cover Template"), systemImage: "arrow.counterclockwise")
+                    Label(settings.localized("Reset Cover Source"), systemImage: "arrow.counterclockwise")
                 }
                 Divider()
                 Button {

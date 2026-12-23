@@ -16316,71 +16316,6 @@
         }
       }
     },
-    "This copy of ARMSX2 was built without Discord's SDK, so it can't show your game on Discord." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "بُنيت هذه النسخة من ARMSX2 دون حزمة تطوير Discord، لذا لا يمكنها إظهار لعبتك على Discord."
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ئەم وەشانەی ARMSX2 بەبێ SDKی Discord دروست کراوە، بۆیە ناتوانێت یارییەکەت لە Discord پیشان بدات."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Diese ARMSX2-Version wurde ohne das Discord-SDK gebaut und kann dein Spiel daher nicht auf Discord zeigen."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Esta copia de ARMSX2 se compiló sin el SDK de Discord, así que no puede mostrar tu juego en Discord."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cette copie d'ARMSX2 a été compilée sans le SDK de Discord : elle ne peut pas afficher votre jeu sur Discord."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Questa copia di ARMSX2 è stata compilata senza l'SDK di Discord, quindi non può mostrare il tuo gioco su Discord."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "この ARMSX2 は Discord の SDK なしでビルドされているため、Discord にゲームを表示できません。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "이 ARMSX2는 Discord SDK 없이 빌드되어 Discord에 게임을 표시할 수 없습니다."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Esta cópia do ARMSX2 foi compilada sem o SDK do Discord, então não pode mostrar seu jogo no Discord."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此 ARMSX2 构建未包含 Discord SDK，因此无法在 Discord 上显示你的游戏。"
-          }
-        }
-      }
-    },
     "This removes the graphics captures kept from the pause menu." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -55080,7 +55015,6 @@
         }
       }
     },
-    "Use ${serial}, ${title}, or ${filetitle}. Default: %@" : {},
     "Use Default HDD Image" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -190934,71 +190868,6 @@
         }
       }
     },
-    "Reset Cover Template" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cover-Vorlage zurücksetzen"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Réinitialiser le modèle de jaquette"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Restablecer plantilla de carátula"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Reimposta modello copertina"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Redefinir modelo de capa"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "重置封面模板"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "カバーのテンプレートをリセット"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "커버 템플릿 재설정"
-          }
-        },
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "إعادة تعيين قالب الغلاف"
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "گەڕاندنەوەی قاڵبی بەرگ"
-          }
-        }
-      }
-    },
     "Visible Content" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -242215,6 +242084,266 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "سڕینەوەی یاری و داتاکەی"
+          }
+        }
+      }
+    },
+    "Reset Cover Source" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cover-Quelle zurücksetzen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réinitialiser la source des jaquettes"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reimposta origine copertine"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restablecer fuente de carátulas"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Redefinir fonte das capas"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重置封面来源"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إعادة ضبط مصدر الأغلفة"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "カバーの取得元をリセット"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "커버 출처 재설정"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ڕێکخستنەوەی سەرچاوەی بەرگ"
+          }
+        }
+      }
+    },
+    "Reset Cover Source?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cover-Quelle zurücksetzen?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réinitialiser la source des jaquettes ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reimpostare l'origine copertine?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Restablecer la fuente de carátulas?"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Redefinir a fonte das capas?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重置封面来源？"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هل تريد إعادة ضبط مصدر الأغلفة؟"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "カバーの取得元をリセットしますか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "커버 출처를 재설정할까요?"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "سەرچاوەی بەرگ ڕێک بخرێتەوە؟"
+          }
+        }
+      }
+    },
+    "New covers come from the built-in source again. The covers you have stay." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neue Cover kommen wieder aus der eingebauten Quelle. Deine vorhandenen Cover bleiben."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les nouvelles jaquettes viennent de nouveau de la source intégrée. Celles que vous avez restent."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le nuove copertine arrivano di nuovo dall'origine integrata. Quelle che hai restano."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las carátulas nuevas vuelven a venir de la fuente incluida. Las que ya tienes se quedan."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As capas novas voltam a vir da fonte integrada. As que você já tem ficam."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新封面将重新从内置来源获取。已有的封面会保留。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ستأتي الأغلفة الجديدة من المصدر المدمج مجددًا. وتبقى الأغلفة التي لديك."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新しいカバーは内蔵の取得元から取得されます。今あるカバーは残ります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "새 커버는 다시 기본 제공 출처에서 가져옵니다. 이미 있는 커버는 그대로 남습니다."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "بەرگە نوێیەکان دووبارە لە سەرچاوەی ناوخۆوە دێن. ئەو بەرگانەی هەتە دەمێننەوە."
+          }
+        }
+      }
+    },
+    "The web address covers are downloaded from. ${serial} stands for the game's serial, ${title} for its name and ${filetitle} for its file name. Leave it empty for the built-in source." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Webadresse, von der Cover geladen werden. ${serial} steht für die Seriennummer des Spiels, ${title} für seinen Namen und ${filetitle} für seinen Dateinamen. Leer lassen für die eingebaute Quelle."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L'adresse web d'où viennent les jaquettes. ${serial} représente le numéro de série du jeu, ${title} son nom et ${filetitle} son nom de fichier. Laissez vide pour la source intégrée."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L'indirizzo web da cui si scaricano le copertine. ${serial} sta per il seriale del gioco, ${title} per il nome e ${filetitle} per il nome del file. Lascia vuoto per l'origine integrata."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La dirección web de la que se descargan las carátulas. ${serial} es el número de serie del juego, ${title} su nombre y ${filetitle} el nombre de su archivo. Déjala vacía para usar la fuente incluida."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O endereço da web de onde vêm as capas. ${serial} é o número de série do jogo, ${title} o nome e ${filetitle} o nome do arquivo. Deixe vazio para usar a fonte integrada."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下载封面的网址。${serial} 代表游戏序列号，${title} 代表游戏名称，${filetitle} 代表文件名。留空则使用内置来源。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "عنوان الويب الذي تُنزَّل منه الأغلفة. يمثّل ⁨${serial}⁩ الرقم التسلسلي للعبة، و⁨${title}⁩ اسمها، و⁨${filetitle}⁩ اسم ملفها. اتركه فارغًا لاستخدام المصدر المدمج."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "カバーをダウンロードするウェブアドレスです。${serial} はゲームのシリアル、${title} は名前、${filetitle} はファイル名に置き換わります。空にすると内蔵の取得元を使います。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "커버를 내려받는 웹 주소입니다. ${serial}은 게임의 시리얼, ${title}은 이름, ${filetitle}은 파일 이름을 뜻합니다. 비워 두면 기본 제공 출처를 씁니다."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ناونیشانی وێبی داگرتنی بەرگەکان. ⁨${serial}⁩ واتە ژمارەی زنجیرەیی یاری، ⁨${title}⁩ ناوەکەی و ⁨${filetitle}⁩ ناوی پەڕگەکەی. بۆ سەرچاوەی ناوخۆ بە بەتاڵی جێی بهێڵە."
           }
         }
       }

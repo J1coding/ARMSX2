@@ -466,7 +466,7 @@ struct GameListView: View {
                     }
                 }
             } message: {
-                Text("Use ${serial}, ${title}, or ${filetitle}. Default: \(CoverStore.defaultCoverURLTemplate)")
+                Text(settings.localized("The web address covers are downloaded from. ${serial} stands for the game's serial, ${title} for its name and ${filetitle} for its file name. Leave it empty for the built-in source."))
             }
             .alert(settings.localized("Search Games"), isPresented: $controller.showsSearchField) {
                 TextField(settings.localized("Search Games"), text: $controller.searchDraft)
@@ -659,7 +659,7 @@ struct GameListView: View {
                 ) {
                     DiscLinkPicker(
                         discs: library.games.filter { !$0.isELF && $0.id != game.id },
-                        hasLinkedDisc: ARMSX2Bridge.linkedDiscPath(forELF: game.bootName)?.isEmpty == false
+                        linkedPath: ARMSX2Bridge.linkedDiscPath(forELF: game.bootName)
                     ) { selected in
                         library.setLinkedDisc(selected, for: game)
                     }
