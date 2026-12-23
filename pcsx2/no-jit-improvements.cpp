@@ -705,7 +705,7 @@ namespace NoJITImprovements
 			cycle += cost;
 			if (rem != 0) [[unlikely]]
 			{
-				cycle += rem >> 3;
+				cycle += std::max<s64>(rem >> 3, 1 - cost);
 				rem &= 7;
 			}
 			if (static_cast<s64>(cycle - Ee(gpr).nextEventCycle) >= 0) [[unlikely]]
@@ -1881,7 +1881,7 @@ namespace NoJITImprovements
 				cycle += cost;
 				if (rem != 0) [[unlikely]]
 				{
-					cycle += rem >> 3;
+					cycle += std::max<s64>(rem >> 3, 1 - cost);
 					rem &= 7;
 				}
 
