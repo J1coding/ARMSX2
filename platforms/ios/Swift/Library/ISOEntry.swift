@@ -53,6 +53,8 @@ struct ISOEntry: Identifiable, Equatable, Sendable {
     var isExternal: Bool = false
     var sourceName: String? = nil
     let hasOwnSettings: Bool
+    /// Boot names. A playlist has several, any other game its own.
+    let discs: [String]
     let displayName: String
     let sizeLabel: String
     let regionFlag: String?
@@ -70,6 +72,7 @@ struct ISOEntry: Identifiable, Equatable, Sendable {
         isExternal: Bool = false,
         sourceName: String? = nil,
         hasOwnSettings: Bool = false,
+        discs: [String] = [],
         displayNameOverride: String? = nil
     ) {
         self.name = name
@@ -83,6 +86,7 @@ struct ISOEntry: Identifiable, Equatable, Sendable {
         self.isExternal = isExternal
         self.sourceName = sourceName
         self.hasOwnSettings = hasOwnSettings
+        self.discs = discs
         let fallbackDisplayName = URL(fileURLWithPath: name)
             .deletingPathExtension()
             .lastPathComponent
@@ -114,7 +118,7 @@ struct ISOEntry: Identifiable, Equatable, Sendable {
             name,
             fileURL?.path,
         ]
-        let identifiers: [String] = identifierCandidates.compactMap { $0 }
+        let identifiers: [String] = identifierCandidates.compactMap { $0 } + discs
         normalizedIdentifiers = identifiers.reduce(into: Set<String>()) {
             result, identifier in
             result.formUnion(Self.normalizedIdentifierKeys(for: identifier))

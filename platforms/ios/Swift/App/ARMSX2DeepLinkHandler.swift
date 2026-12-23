@@ -154,7 +154,7 @@ enum ARMSX2DeepLinkHandler {
         ]
     }
 
-    private nonisolated static func listedGames() -> [(name: String, bootName: String, path: String)] {
+    private nonisolated static func listedGames() -> [(name: String, bootName: String, path: String, discs: [String])] {
         var seen = Set<String>()
         return ARMSX2Bridge.availableISOEntries().compactMap { entry in
             // First entry per name wins: the iso folder, then Documents, then external folders.
@@ -163,7 +163,7 @@ enum ARMSX2DeepLinkHandler {
                 return nil
             }
             let external = (entry[.external] as? NSNumber)?.boolValue == true
-            return (name: name, bootName: external ? path : name, path: path)
+            return (name: name, bootName: external ? path : name, path: path, discs: entry[.discs] as? [String] ?? [])
         }
     }
 
@@ -195,7 +195,9 @@ enum ARMSX2DeepLinkHandler {
     }
 
     private nonisolated static func bootName(forListedName name: String) -> String? {
-        listedGames().first { $0.name == name }?.bootName
+        let games = listedGames()
+        // The link can be older than the playlist that lists its disc.
+        return (games.first { $0.name == name } ?? games.first { $0.discs.contains { $0.hasSuffix("/" + name) } })?.bootName
     }
 
     private static func callbackURL(base: String, payload: String) -> URL? {

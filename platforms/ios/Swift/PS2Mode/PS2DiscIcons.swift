@@ -281,7 +281,9 @@ extension PS2DiscIcons {
         if let known = file.flatMap({ try? Data(contentsOf: $0) }).map({ [UInt8]($0) }), verdict(known, serial) != .otherGame {
             return PS2Icon(known)
         }
-        let found = find(game, serial: serial)
+        let isPlaylist = game.pathExtension.lowercased() == "m3u"
+        guard let disc = isPlaylist ? M3uPlaylist.discs(atPath: game.path).first.map({ URL(fileURLWithPath: $0) }) : game else { return nil }
+        let found = find(disc, serial: serial)
         if let file, let found {
             try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? Data(found).write(to: file, options: .atomic)

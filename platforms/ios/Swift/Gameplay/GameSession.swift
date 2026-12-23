@@ -97,8 +97,8 @@ final class GameSession {
             userVirtualPadVisible = true
             runtimeShortcutSpeedPercent = nil
             SaveStateAutoSave.shared.restart()
-            discs = [runningGameName].compactMap { $0 }
-            continueOfferPending = !settings.automaticLoadLastSaveState && unfinishedGames.contains(runningGameName ?? "")
+            discs = []
+            continueOfferPending = false
             // The library left the last game paused. A restart keeps the pause its menu may hold.
             if currentScreen == .menu { ARMSX2Bridge.setVMPaused(false) }
             deviceSlowdownNoted = false
@@ -106,9 +106,9 @@ final class GameSession {
     }
     /// The game that just booted was cut off last time: iOS closed the app, it crashed or the battery died.
     @ObservationIgnored var continueOfferPending = false
-    /// The boot names of the discs this session had in its drive, the current one last. Auto-saves carry its serial.
+    /// Boot names: the discs of the game that was started, then each one that was in the drive. Auto-saves carry the last one's serial.
     @ObservationIgnored var discs: [String] = []
-    /// Games with an Auto-save since their last Stop.
+    /// The discs to go on with: of games with an Auto-save since their last Stop and, with automatic loading, of those stopped on a later disc.
     private var unfinishedGames: [String] {
         get { UserDefaults.standard.stringArray(forKey: "ARMSX2iOSUnfinishedGames") ?? [] }
         set { UserDefaults.standard.set(newValue, forKey: "ARMSX2iOSUnfinishedGames") }
@@ -382,13 +382,18 @@ final class GameSession {
 #endif
         // Before bootISO, which reads the per-game file and its absolute preset path.
         PerGameShaderSelection.repair(forISO: isoName)
-        ARMSX2Bridge.bootISO(isoName)
+        // A later disc of a playlist only starts to load its state.
+        let playlist = ARMSX2Bridge.discNames(forGame: isoName)
+        let disc = (automaticallyLoadLastState && saveState == nil ? playlist.first(where: unfinishedGames.contains) : nil) ?? playlist.first ?? isoName
+        ARMSX2Bridge.bootISO(disc, ofGame: isoName)
         ARMSX2Bridge.prepareGameRenderViewForCurrentRenderer()
 #if !ARMSX2_APP_STORE
         if let gameplayPadSerial { PS2History.record(serial: gameplayPadSerial) }
 #endif
         runningGameName = isoName
         emulationSessionID = UUID()
+        discs = playlist + [disc]
+        continueOfferPending = saveState == nil && unfinishedGames.contains(disc)
         currentScreen = .playing
         automaticGameStartupPending = false
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
@@ -587,8 +592,18 @@ final class GameSession {
     }
 
     func didAutoSave() {
-        guard !vmShutdownPending, runningGameName != nil, let disc = discs.last else { return }
-        unfinishedGames = unfinishedGames.filter { !discs.contains($0) } + [disc]
+        guard !vmShutdownPending, runningGameName != nil else { return }
+        goOn(with: discs.last)
+    }
+
+    private func goOn(with disc: String?) {
+        unfinishedGames = unfinishedGames.filter { !discs.contains($0) } + [disc].compactMap(\.self)
+    }
+
+    /// When the state of a playlist's later disc is not loaded after all.
+    func startFirstDisc() {
+        guard let runningGameName, !vmShutdownPending, discs.last != discs.first else { return }
+        performShutdownAndBoot(isoName: runningGameName, launchTransition: nil, automaticallyLoadLastState: false)
     }
 
     private func requestShutdownIfNeeded() {
@@ -601,7 +616,7 @@ final class GameSession {
         }
         guard !vmShutdownPending else { return }
         vmShutdownPending = true
-        unfinishedGames.removeAll { discs.contains($0) }
+        goOn(with: settings.automaticLoadLastSaveState && discs.last != discs.first ? discs.last : nil)
         watchStop()
         Task { @MainActor in
             // Undo can't reach a closed game, so a deleted state goes for good now.
@@ -938,10 +953,17 @@ final class GameSession {
 
     /// Boot names, as in the library: a local disc's file name, an external disc's path.
     nonisolated static func readDiscSwapNames() -> [String] {
-        ARMSX2Bridge.availableISOEntries().compactMap { entry in
-            guard let name = entry[.name] as? String, let path = entry[.path] as? String,
-                  !path.lowercased().hasSuffix(".elf") else { return nil }
-            return (entry[.external] as? NSNumber)?.boolValue == true ? path : name
+        let current = ARMSX2Bridge.currentGameISOName() ?? ""
+        var names: [String] = []
+        for entry in ARMSX2Bridge.availableISOEntries() {
+            guard let path = entry[.path] as? String, !path.lowercased().hasSuffix(".elf") else { continue }
+            let discs = (entry[.discs] as? [String] ?? [path]).map(ARMSX2Bridge.libraryName(forPath:))
+            // The other discs of the running game come first.
+            let isRunning = discs.count > 1 && (discs.contains(current) || ARMSX2Bridge.libraryName(forPath: path) == current)
+            names.insert(contentsOf: discs, at: isRunning ? 0 : names.endIndex)
         }
+        // Two playlists can list the same disc.
+        var seen: Set<String> = []
+        return names.filter { seen.insert($0).inserted }
     }
 }

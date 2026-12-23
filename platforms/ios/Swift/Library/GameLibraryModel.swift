@@ -216,6 +216,7 @@ final class GameLibraryModel {
                         isExternal: record.external,
                         sourceName: record.source,
                         hasOwnSettings: record.hasOwnSettings,
+                        discs: record.discs,
                         displayNameOverride: displayName
                     )
                 )
@@ -398,18 +399,20 @@ final class GameLibraryModel {
 
     func deleteGame(_ game: ISOEntry, deleteData: Bool) -> (title: String, message: String?) {
         // Change Disc can put another game's disc in the drive.
-        if isRunning(game) || game.bootName == ARMSX2Bridge.discInDriveName() {
+        if isRunning(game) || game.discs.contains(ARMSX2Bridge.discInDriveName() ?? "") {
             return ("Delete Game", settings.localized("Stop this game before deleting it."))
         }
         if deleteData, let discReadBlockedMessage {
             return ("Delete Game", discReadBlockedMessage)
         }
 
-        let success = ARMSX2Bridge.deleteISO(game.bootName, deleteGameData: deleteData)
-        if success {
-            coverStore.removeManagedCovers(forGameNamed: game.name)
-            loadGames()
+        // A playlist's discs go with it, except one in another playlist or outside the app's folder.
+        let files = [game.bootName] + game.discs.filter { disc in
+            disc != game.bootName && !disc.hasPrefix("/") && !games.contains { $0.id != game.id && $0.discs.contains(disc) }
         }
+        let success = files.allSatisfy { ARMSX2Bridge.deleteISO($0, deleteGameData: deleteData && $0 == game.bootName) }
+        if success { files.forEach { coverStore.removeManagedCovers(forGameNamed: $0) } }
+        loadGames()
         return ("Delete Game", success ? settings.localized("Game deleted.") : settings.localized("Could not delete this game file."))
     }
 

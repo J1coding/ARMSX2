@@ -712,16 +712,22 @@ struct GameScreenView: View {
 
     /// The game waits for the answer, and Emulation-Only Mode with it.
     private func offerToContinue() {
-        guard session.continueOfferPending, ARMSX2Bridge.hasValidSaveStateGame() else { return }
+        let asks = !settings.automaticLoadLastSaveState && !ARMSX2Bridge.isRetroAchievementsHardcoreActive()
+        // Automatic loading is done once the game runs.
+        guard session.continueOfferPending, asks ? ARMSX2Bridge.hasValidSaveStateGame() : ARMSX2Bridge.isVMRunning() else { return }
         session.continueOfferPending = false
-        guard !ARMSX2Bridge.isRetroAchievementsHardcoreActive() else { return }
+        guard asks else {
+            if !ARMSX2Bridge.saveStateLoadedSinceBoot() { session.startFirstDisc() }
+            return
+        }
         overlay.continueOfferOpen = true
         updateRuntimeControllerMenuOwnership()
         Task { @MainActor in
             let rows = SaveStateSlot.rows(from: await SaveStateFile.current()) { _ in nil }
             guard SaveStateSlot.latest(in: rows) == SaveStateSlot.autoSlot,
                   let auto = rows.first(where: { $0.kind == .auto }), let savedAt = auto.modifiedDate else {
-                return closeContinueOffer()
+                closeContinueOffer()
+                return session.startFirstDisc()
             }
             ControllerPrompt.shared.ask(
                 settings.localized("Continue where you left off?"),
@@ -731,6 +737,7 @@ struct GameScreenView: View {
                     .init(title: settings.localized("Start from the beginning"), isCancel: true) {
                         overlay.overlayRoute = .hidden
                         closeContinueOffer()
+                        session.startFirstDisc()
                     },
                 ],
                 stacked: true

@@ -31,7 +31,7 @@ final class FileImportHandler {
     @ObservationIgnored private var backgroundTask = UIBackgroundTaskIdentifier.invalid
 
     private nonisolated static let biosExtensionList = ["bin", "rom"]
-    private nonisolated static let gameExtensionList = ["iso", "chd", "img", "bin", "mdf", "cso", "zso", "gz", "elf"]
+    private nonisolated static let gameExtensionList = ["iso", "chd", "img", "bin", "mdf", "cso", "zso", "gz", "elf", "m3u"]
     private static let pnachExtensionList = ["pnach"]
     private nonisolated static let biosExtensions = Set(biosExtensionList)
     nonisolated static let gameExtensions = Set(gameExtensionList)
@@ -179,6 +179,11 @@ final class FileImportHandler {
             case .failure(let message):
                 if !progress.isCancelled { failed.append(message) }
             }
+        }
+
+        for game in importedGames where game.name.lowercased().hasSuffix(".m3u") && M3uPlaylist.discs(atPath: game.fileURL.path).isEmpty {
+            let missing = M3uPlaylist.lines(atPath: game.fileURL.path).first ?? game.name
+            failed.append("\(game.name): " + String(format: SettingsStore.shared.localized("It can't load because %@ is missing or broken."), missing))
         }
 
         // The .cue of a game that came along is not a failure.

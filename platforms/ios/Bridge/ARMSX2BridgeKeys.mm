@@ -184,6 +184,7 @@ ARMSX2GameLibraryKey const ARMSX2GameLibraryKeyDisplayName = @"displayName";
 ARMSX2GameLibraryKey const ARMSX2GameLibraryKeyBookmarkData = @"bookmarkData";
 ARMSX2GameLibraryKey const ARMSX2GameLibraryKeyId = @"id";
 ARMSX2GameLibraryKey const ARMSX2GameLibraryKeyScanDisabled = @"scanDisabled";
+ARMSX2GameLibraryKey const ARMSX2GameLibraryKeyDiscs = @"discs";
 
 ARMSX2UISound const ARMSX2UISoundStartup = @"startup";
 ARMSX2UISound const ARMSX2UISoundBackground = @"background";

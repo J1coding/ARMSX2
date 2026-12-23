@@ -111,6 +111,8 @@ typedef void (^ARMSX2RetroAchievementsLeaderboardCompletion)(NSArray<NSDictionar
 + (nullable NSString *)currentISOPath;
 + (nullable NSString *)currentGameISOName;
 + (nullable NSString *)discInDriveName;
++ (nonnull NSString *)libraryNameForPath:(nonnull NSString *)path NS_SWIFT_NAME(libraryName(forPath:));
++ (nonnull NSArray<NSString *> *)discNamesForGame:(nonnull NSString *)isoName NS_SWIFT_NAME(discNames(forGame:));
 + (nonnull NSString *)isoDirectory;
 + (nonnull NSString *)documentsDirectory;
 + (nonnull NSArray<NSDictionary<ARMSX2GameLibraryKey, id> *> *)availableISOEntries;
@@ -127,7 +129,8 @@ typedef void (^ARMSX2RetroAchievementsLeaderboardCompletion)(NSArray<NSDictionar
 
 // ISO boot
 + (BOOL)canResolveISO:(nonnull NSString *)isoName NS_SWIFT_NAME(canResolveISO(_:));
-+ (void)bootISO:(nonnull NSString *)isoName;
+/// The game is a playlist, or the disc itself.
++ (void)bootISO:(nonnull NSString *)isoName ofGame:(nonnull NSString *)game NS_SWIFT_NAME(bootISO(_:ofGame:));
 
 // Favorites
 + (BOOL)isFavorite:(nonnull NSString *)isoName;

@@ -41,7 +41,10 @@ extension GameLibraryControllerCoordinator {
         case .deleteGameData:
             return settings.localized("This clears save states, PNACH files, per-game settings, compatibility overrides, and generated cache for this game. Memory card contents are not deleted.")
         case .deleteGame:
-            return settings.localized("Delete the selected game file? You can also remove its generated game data at the same time.")
+            let question = settings.localized("Delete the selected game file? You can also remove its generated game data at the same time.")
+            // A playlist takes its discs with it.
+            guard let discs = pendingDeleteGame?.discs, discs.count > 1 else { return question }
+            return ([question, ""] + discs).joined(separator: "\n")
         case .gameAction:
             return gameActionMessage ?? ""
         case .coverResult:
