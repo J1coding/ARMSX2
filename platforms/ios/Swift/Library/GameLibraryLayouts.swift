@@ -68,36 +68,13 @@ struct GameLibraryListLayout: View {
                     ) { controllerFocused in
                         switch item {
                         case .game(let game):
-                            gameRow(
-                                game,
-                                controllerFocused: controllerFocused,
-                                visualEffectsEnabled: true
-                            )
-                            .gameCardTintMenuBackgroundListRow(
-                                true,
-                                contentPaddingScale:
-                                    style.resolvedGameCardContentPaddingScale,
-                                verticalPaddingScale:
-                                    style.resolvedGameCardVerticalPaddingScale
-                            )
-                            // Outside the row's glass, which has no scroll view above it.
-                            .observeGameLibraryCardLongPress(
-                                onTouchBegan: controller.suppressThemeShortcutForGameCardTouch
-                            ) {
-                                controller.handleGameContextMenuLongPress(for: game)
-                            }
-                            .modifier(
-                                GameLibraryControllerFocusModifier(
-                                    isFocused: controllerFocused,
-                                    cornerRadius: 16,
-                                    isFavorite: game.isFavorite,
-                                    favoriteGlowEnabled:
-                                        style.favoriteGlowEnabled,
-                                    isEnabled: controllerInput != nil
-                                        || (game.isFavorite
-                                            && style
-                                                .favoriteGlowEnabled)
-                                )
+                            GameLibraryListCard(
+                                game: game,
+                                library: library,
+                                controller: controller,
+                                style: style,
+                                controllerInput: controllerInput,
+                                controllerFocused: controllerFocused
                             )
                         case .folder(let folder, let games):
                             LibraryFolderButton(
@@ -166,13 +143,41 @@ struct GameLibraryListLayout: View {
             }
         }
     }
+}
+
+/// One game in the list, also in the two columns of a phone held sideways.
+private struct GameLibraryListCard: View {
+    let game: ISOEntry
+    let library: GameLibraryModel
+    let controller: GameLibraryControllerCoordinator
+    let style: GameLibraryCardStyle
+    let controllerInput: MenuControllerInputRouter?
+    let controllerFocused: Bool
+
+    var body: some View {
+        row
+            .gameCardTintMenuBackgroundListRow(
+                true,
+                contentPaddingScale: style.resolvedGameCardContentPaddingScale,
+                verticalPaddingScale: style.resolvedGameCardVerticalPaddingScale
+            )
+            // Outside the row's glass, which has no scroll view above it.
+            .observeGameLibraryCardLongPress(onTouchBegan: controller.suppressThemeShortcutForGameCardTouch) {
+                controller.handleGameContextMenuLongPress(for: game)
+            }
+            .modifier(
+                GameLibraryControllerFocusModifier(
+                    isFocused: controllerFocused,
+                    cornerRadius: 16,
+                    isFavorite: game.isFavorite,
+                    favoriteGlowEnabled: style.favoriteGlowEnabled,
+                    isEnabled: controllerInput != nil || (game.isFavorite && style.favoriteGlowEnabled)
+                )
+            )
+    }
 
     @ViewBuilder
-    private func gameRow(
-        _ game: ISOEntry,
-        controllerFocused: Bool,
-        visualEffectsEnabled: Bool
-    ) -> some View {
+    private var row: some View {
         let running = library.isRunning(game)
         if controllerInput == nil {
             GameLibraryTouchRow(
@@ -196,7 +201,7 @@ struct GameLibraryListLayout: View {
                 registry: controller.gameplayLaunchCardRegistry,
                 actions: controller,
                 controllerFocused: controllerFocused,
-                visualEffectsEnabled: visualEffectsEnabled
+                visualEffectsEnabled: true
             )
         }
     }
@@ -213,6 +218,8 @@ struct GameLibraryGridLayout: View {
     let showsPageOwnedLargeTitle: Bool
     let useGamesLogo: Bool
     let hasCustomBackground: Bool
+    /// The list of a phone held sideways: the same rows, in two columns.
+    var rows = false
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -254,7 +261,7 @@ struct GameLibraryGridLayout: View {
 
                     LazyVGrid(
                         columns: gameGridColumns(for: containerSize.width),
-                        spacing: 18 * style.resolvedGameCardGapScale
+                        spacing: rows ? 12 : 18 * style.resolvedGameCardGapScale
                     ) {
                         ForEach(items) { item in
                             GameLibraryControllerFocusScope(
@@ -263,6 +270,15 @@ struct GameLibraryGridLayout: View {
                                 isEnabled: controllerInput != nil
                             ) { controllerFocused in
                                 switch item {
+                                case .game(let game) where rows:
+                                    GameLibraryListCard(
+                                        game: game,
+                                        library: library,
+                                        controller: controller,
+                                        style: style,
+                                        controllerInput: controllerInput,
+                                        controllerFocused: controllerFocused
+                                    )
                                 case .game(let game):
                                     gameGridCard(
                                         game,
@@ -276,13 +292,14 @@ struct GameLibraryGridLayout: View {
                                         controller: controller,
                                         style: style,
                                         focused: controllerFocused,
+                                        row: rows,
                                         height: style.gameGridCardHeight(controllerOptimized: controllerInput != nil)
                                     )
                                 }
                             }
-                                .modifier(LibraryTileEditing(item: item, controller: controller, style: style))
+                                .modifier(LibraryTileEditing(item: item, controller: controller, style: style, row: rows))
                                 .id(item.id)
-                                .offset(y: style.resolvedGameLibraryVerticalPosition)
+                                .offset(y: rows ? 0 : style.resolvedGameLibraryVerticalPosition)
                                 .registerGameLibraryFocusScrollTarget(
                                     for: item.id,
                                     in: controller.focusScrollCoordinator,
@@ -294,7 +311,7 @@ struct GameLibraryGridLayout: View {
                     .padding(.bottom, 20)
                 }
                 .background(alignment: .top) {
-                    if controllerInput == nil {
+                    if controllerInput == nil && !rows {
                         GameLibraryTouchLongPressLayer(library: library, controller: controller)
                     }
                     if controllerInput != nil {
@@ -313,7 +330,7 @@ struct GameLibraryGridLayout: View {
                         .frame(height: 0)
                     }
                 }
-                .padding(.top, showsPageOwnedLargeTitle ? 0 : 12)
+                .padding(.top, showsPageOwnedLargeTitle || rows ? 0 : 12)
             }
             .contentMargins(.top, 0, for: .scrollContent)
             .scrollIndicators(.hidden)
@@ -354,7 +371,7 @@ struct GameLibraryGridLayout: View {
     }
 
     private func gameGridColumns(for containerWidth: CGFloat) -> [GridItem] {
-        let minimumCardWidth = 142 * style.resolvedGameCardScale
+        let minimumCardWidth = rows ? 0 : 142 * style.resolvedGameCardScale
             * style.resolvedGameCardWidthScale
         return Array(
             repeating: GridItem(
@@ -362,7 +379,7 @@ struct GameLibraryGridLayout: View {
                 spacing: 14 * style.resolvedGameCardGapScale,
                 alignment: .top
             ),
-            count: Self.gameGridColumnCount(
+            count: rows ? 2 : Self.gameGridColumnCount(
                 for: containerWidth,
                 cardScale: style.resolvedGameCardScale,
                 widthScale: style.resolvedGameCardWidthScale,

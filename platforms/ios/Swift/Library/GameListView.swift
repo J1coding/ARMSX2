@@ -195,7 +195,7 @@ struct GameListView: View {
                 displayedRunningGameName: folder == nil ? controller.displayedRunningGameName : nil,
                 hasCustomBackground: hasCustomBackground
             )
-        } else if appearance.libraryLayout == "grid" {
+        } else if appearance.libraryLayout == "grid" || controller.usesTwoColumnList {
             GameLibraryGridLayout(
                 library: library,
                 items: library.arrangement.items,
@@ -206,7 +206,8 @@ struct GameListView: View {
                 displayedRunningGameName: folder == nil ? controller.displayedRunningGameName : nil,
                 showsPageOwnedLargeTitle: showsPageOwnedLargeTitle && folder == nil,
                 useGamesLogo: useGamesLogo,
-                hasCustomBackground: hasCustomBackground
+                hasCustomBackground: hasCustomBackground,
+                rows: controller.usesTwoColumnList
             )
         } else {
             GameLibraryListLayout(

@@ -67,8 +67,10 @@ struct GameplayOverlayHost: View {
                         let insets = geo.safeAreaInsets
                         let window = CGSize(width: geo.size.width + insets.leading + insets.trailing,
                                             height: geo.size.height + insets.top + insets.bottom)
+                        let large = usesLargeLayout(windowSize: window)
+                        let metrics = OverlayMetrics(size: geo.size, isIPad: large, reduceTransparency: false)
                         // iPhone Duo's inner pause card shows the tiles in its footer instead.
-                        if !(appState.hingePresent && usesLargeLayout(windowSize: window)), !usesPS2Menu {
+                        if !(appState.hingePresent && large), !metrics.showsHintsInTopRow, !usesPS2Menu {
                             GameplayControllerShortcutHelpOverlay(
                                 settings: settings,
                                 controllerInput: controllerInput,
@@ -105,6 +107,7 @@ struct GameplayOverlayHost: View {
                     shaderChainAvailable: true,
                     gameTitle: session.currentRuntimeGameTitle(gameMenuAvailable: gameMenuAvailable),
                     variant: metrics.variant,
+                    showsHintsInTopRow: metrics.showsHintsInTopRow,
                     returningFrom: overlay.pauseMenuChild,
                     foldMemory: Bindable(overlay).pauseCardFoldMemory,
                     activePadLayoutName: activePadLayoutDisplayName,

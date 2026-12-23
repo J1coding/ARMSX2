@@ -190,13 +190,31 @@ private struct SettingsRowBackground: ViewModifier {
     let isPlain: Bool
     let isCapturing: Bool
     @Environment(\.usesPerGamePanelRows) private var usesPanelRows
+    @Environment(\.settingsRowIsHalf) private var isHalf
+
+    /// What the list gives its own rows.
+    private static var halfRadius: CGFloat {
+        if #available(iOS 26.0, *) { 26 } else { 10 }
+    }
 
     func body(content: Content) -> some View {
-        content.listRowBackground(usesPanelRows && !isCapturing ? nil : ZStack {
-            if !usesPanelRows { SettingsCardBackground(rowID: rowID, isPlain: isPlain) }
-            Color.orange.opacity(isCapturing ? 0.25 : 0)
-        })
+        if isHalf {
+            content
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background { SettingsCardBackground(rowID: rowID).clipShape(.rect(cornerRadius: Self.halfRadius)) }
+        } else {
+            content.listRowBackground(usesPanelRows && !isCapturing ? nil : ZStack {
+                if !usesPanelRows { SettingsCardBackground(rowID: rowID, isPlain: isPlain) }
+                Color.orange.opacity(isCapturing ? 0.25 : 0)
+            })
+        }
     }
+}
+
+private struct SettingsRowIsHalfKey: EnvironmentKey {
+    static let defaultValue = false
 }
 
 private struct UsesPerGamePanelRowsKey: EnvironmentKey {
@@ -204,6 +222,11 @@ private struct UsesPerGamePanelRowsKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
+    fileprivate var settingsRowIsHalf: Bool {
+        get { self[SettingsRowIsHalfKey.self] }
+        set { self[SettingsRowIsHalfKey.self] = newValue }
+    }
+
     /// One game's panel keeps the system's joined rows, so more of them fit while playing.
     var usesPerGamePanelRows: Bool {
         get { self[UsesPerGamePanelRowsKey.self] }
@@ -217,6 +240,13 @@ extension View {
         rowID: String? = nil, isPlain: Bool = false, isCapturing: Bool = false
     ) -> some View {
         modifier(SettingsRowBackground(rowID: rowID, isPlain: isPlain, isCapturing: isCapturing))
+    }
+
+    /// For a stack of rows that share one row of the list. Each draws its own card.
+    func settingsRowsSideBySide() -> some View {
+        environment(\.settingsRowIsHalf, true)
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
     }
 
     /// Row look for a Section that needs its own header. Everything else uses SettingsGroup.

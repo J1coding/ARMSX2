@@ -144,11 +144,29 @@ final class GameLibraryControllerCoordinator {
             }
     }
 
-    var usesLandscapeGameCardScale: Bool {
+    private var currentContainerSize: CGSize {
         // The read of libraryContainerSize keeps views outside the geometry pass subscribed to rotations.
         let observed = libraryContainerSize
-        let size = seededContainerSize == .zero ? observed : seededContainerSize
-        return size.width > size.height
+        return seededContainerSize == .zero ? observed : seededContainerSize
+    }
+
+    var usesLandscapeGameCardScale: Bool {
+        currentContainerSize.width > currentContainerSize.height
+    }
+
+    /// The list of a phone held sideways. A controller moves through it as through the grid.
+    var usesTwoColumnList: Bool {
+        appearance.libraryLayout != "grid" && usesLandscapeGameCardScale
+            && UIDevice.current.userInterfaceIdiom == .phone && currentContainerSize.height < 500
+    }
+
+    var gridColumnCount: Int {
+        usesTwoColumnList ? 2 : GameLibraryGridLayout.gameGridColumnCount(
+            for: libraryContainerSize.width,
+            cardScale: resolvedGameCardScale,
+            widthScale: resolvedGameCardWidthScale,
+            gapScale: resolvedGameCardGapScale
+        )
     }
 
     func seedLibraryContainerSize(_ size: CGSize) {
