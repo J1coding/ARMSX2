@@ -139,14 +139,10 @@ static GSTextureCache::BlockHashStats s_block_hash_stats;
 static GSTextureCache::BlockHashVerifyReport s_block_hash_verify_report;
 static constexpr u64 BLOCK_HASH_VERIFY_PRINT_LIMIT = 20; // lines printed per kind of finding
 
-/// Levels keyed through the cache so far; a counter that HashCacheKey::Create reads before and after a key to
-/// tell whether the key used the cache at all.
-static u64 s_block_hash_levels_cached = 0;
-
 /// The block hashes of the level being keyed, in the order they are fed to the hash. Sized for a level of 1024
 /// texels each way with the smallest block (the 32-bit formats', 8 x 8 texels), plus one block each way for a
-/// window that starts away from a block edge. A level with more blocks is keyed without the cache (see
-/// HashTextureLevel); no real level is that large.
+/// window that starts away from a block edge. No level has more; HashTextureLevel keeps one that did out of the
+/// arrays.
 static constexpr u32 BLOCK_HASH_GATHER_MAX = (1024 / 8 + 1) * (1024 / 8 + 1);
 static u64 s_block_hash_gather[BLOCK_HASH_GATHER_MAX];
 /// The blocks of the level being keyed: every block in visiting order (s_block_hash_pending_slot), and those whose
@@ -156,17 +152,10 @@ static u32 s_block_hash_pending_slot[BLOCK_HASH_GATHER_MAX];
 static u32 s_block_hash_pending_block[BLOCK_HASH_GATHER_MAX];
 static u64 s_block_hash_pending_id[BLOCK_HASH_GATHER_MAX];
 
-/// What verify mode has seen of the keys of both forms: the key without the cache to the key with it, and back.
-/// Two lookups have the same window if and only if both maps keep one answer for the key.
-static std::unordered_map<GSTextureCache::HashCacheKey, u64, GSTextureCache::HashCacheKeyHash> s_block_hash_verify_forward;
-static std::unordered_map<GSTextureCache::HashCacheKey, u64, GSTextureCache::HashCacheKeyHash> s_block_hash_verify_reverse;
-
 void GSTextureCache::SetBlockHashVerify(bool enable)
 {
 	s_block_hash_verify = enable;
 	s_block_hash_verify_report = {};
-	s_block_hash_verify_forward.clear();
-	s_block_hash_verify_reverse.clear();
 }
 
 GSTextureCache::BlockHashVerifyReport GSTextureCache::GetBlockHashVerifyReport()
@@ -246,7 +235,7 @@ void GSTextureCache::BlockHashes(GSLocalMemory& mem, const u32* blocks, u64* out
 
 void GSTextureCache::NoteBlocksFilled(GSLocalMemory& mem, u32 first_page, u32 count, u32 word)
 {
-	if (!s_block_hash_cache_enabled || count == 0)
+	if (count == 0)
 		return;
 
 	// The identity of a block of `word`, kept for the next fill of the same word (a game clears with few colours).
@@ -269,30 +258,18 @@ void GSTextureCache::NoteBlocksFilled(GSLocalMemory& mem, u32 first_page, u32 co
 	}
 }
 
-/// Verify mode, one lookup: the key the cache gave the window (`cached`, whose TEX0Hash is the cached form) and
-/// the hash it has without the cache. Checks that the two forms agree on which windows are one.
-static void VerifyBlockHashKey(const GSTextureCache::HashCacheKey& cached, u64 uncached_hash)
+/// Verify mode, one lookup: compares the window's hash made through the cache with the one made without it.
+static void VerifyBlockHashKey(const GIFRegTEX0& TEX0, u64 cached, u64 fresh)
 {
 	GSTextureCache::BlockHashVerifyReport& report = s_block_hash_verify_report;
 	report.lookups++;
+	if (cached == fresh)
+		return;
 
-	GSTextureCache::HashCacheKey uncached = cached;
-	uncached.TEX0Hash = uncached_hash;
-
-	// Two windows with one key without the cache must have one with it, or a hit is lost.
-	const auto forward = s_block_hash_verify_forward.emplace(uncached, cached.TEX0Hash);
-	if (!forward.second && forward.first->second != cached.TEX0Hash)
+	if (++report.mismatches <= BLOCK_HASH_VERIFY_PRINT_LIMIT)
 	{
-		if (++report.extra_misses <= BLOCK_HASH_VERIFY_PRINT_LIMIT)
-			Console.Error("TC: block hash cache EXTRA MISS: tbp0 0x%x psm %u: one key without the cache, two with it", static_cast<u32>(cached.TEX0.TBP0), static_cast<u32>(cached.TEX0.PSM));
-	}
-
-	// Two windows with one key with the cache must have one without it, or a wrong texture is used.
-	const auto reverse = s_block_hash_verify_reverse.emplace(cached, uncached_hash);
-	if (!reverse.second && reverse.first->second != uncached_hash)
-	{
-		if (++report.false_hits <= BLOCK_HASH_VERIFY_PRINT_LIMIT)
-			Console.Error("TC: block hash cache FALSE HIT: tbp0 0x%x psm %u: one key with the cache, two without it", static_cast<u32>(cached.TEX0.TBP0), static_cast<u32>(cached.TEX0.PSM));
+		Console.Error("TC: block hash cache MISMATCH: tbp0 0x%x psm %u tw %u th %u cached %016" PRIx64 " fresh %016" PRIx64,
+			static_cast<u32>(TEX0.TBP0), static_cast<u32>(TEX0.PSM), static_cast<u32>(TEX0.TW), static_cast<u32>(TEX0.TH), cached, fresh);
 	}
 }
 
@@ -1565,6 +1542,8 @@ GSTextureCache::Source* GSTextureCache::LookupSource(const bool is_color, const 
 
 		bool found_t = false;
 		bool tex_merge_rt = false;
+		const u32 first_block = GSLocalMemory::FirstBlockNoWrap(bp, bw, psm, block_boundary_rect);
+		const u32 last_block = GSLocalMemory::LastBlockNoWrap(bp, bw, psm, block_boundary_rect);
 		auto& list = m_dst[RenderTarget];
 		for (auto i = list.begin(); i != list.end(); ++i)
 		{
@@ -1572,8 +1551,7 @@ GSTextureCache::Source* GSTextureCache::LookupSource(const bool is_color, const 
 			// Make sure it is page aligned, otherwise things get messy with the pixel order (Tomb Raider Legend).
 			if (t->m_used)
 			{
-				//const bool overlaps = t->Inside(bp, bw, psm, block_boundary_rect);
-				const bool overlaps = t->Overlaps(bp, bw, psm, block_boundary_rect);
+				const bool overlaps = CheckOverlap(t->m_TEX0.TBP0, t->UnwrappedEndBlock(), first_block, last_block);
 				// Try to make sure the target has available what we need, be careful of self referencing frames with font in the alpha.
 				// Also is we have already found a target which we had to offset in to by using a region or exact address,
 				// it's probable that's more correct than being inside (Tomb Raider Legends + Project Snowblind)
@@ -2516,27 +2494,18 @@ bool GSTextureCache::SourceMemoHolds(SourceMemo& e, const GIFRegTEX0& TEX0, cons
 		return false;
 	}
 	if (s->m_target || s->m_from_target || s->m_palette != e.palette || s->m_palette_obj.get() != e.palette_obj)
-	{
-		st.miss_source++;
 		return false;
-	}
 	if (pal && e.clut_serial != serial)
 	{
 		// The palette was loaded again since: the answer stands if its contents are those of the source's palette.
 		if (!s->ClutMatch({g_gs_renderer->m_mem.m_clut, static_cast<u16>(pal)}))
-		{
-			st.miss_palette++;
 			return false;
-		}
 		if (!s_memo_check)
 			e.clut_serial = serial;
 	}
 	const bool complete = s->m_from_hash_cache || (s->m_complete_layers & 1);
 	if (!complete && s->CanPreload())
-	{
-		st.miss_source++;
 		return false;
-	}
 	if (!(e.flags & MEMO_ANY_RECT) && !RectInside(r, e.r))
 	{
 		st.miss_rect++;
@@ -2567,7 +2536,6 @@ bool GSTextureCache::SourceMemoHolds(SourceMemo& e, const GIFRegTEX0& TEX0, cons
 		          (GSLocalMemory::m_psm[TEX0.PSM].fmt == 0 || t->m_TEXA.U64 == e.texa))
 			break;
 	}
-	st.miss_list++;
 	return false;
 }
 
@@ -2595,13 +2563,8 @@ GSTextureCache::Source* GSTextureCache::LookupSourceForDraw(const GIFRegTEX0& TE
 	const u32 way = key_matches(m_source_memo[set * 2 + 1]) ? 1 : key_matches(m_source_memo[set * 2]) ? 0 : (m_source_memo_used[set] ^ 1);
 	SourceMemo& e = m_source_memo[set * 2 + way];
 
-	bool holds = false;
-	if (!key_matches(e) || (pal && clut.GetGPUTexture()))
-		st.miss_key++;
-	else if (e.gen != s_generation)
-		st.miss_gen++;
-	else
-		holds = SourceMemoHolds(e, TEX0, r, pal, serial);
+	const bool holds = key_matches(e) && !(pal && clut.GetGPUTexture()) && e.gen == s_generation &&
+	                   SourceMemoHolds(e, TEX0, r, pal, serial);
 	m_source_memo_used[set] = static_cast<u8>(way);
 
 	if (holds)
@@ -3145,7 +3108,11 @@ GSTextureCache::Target* GSTextureCache::LookupDrawTargetWalk(GIFRegTEX0 TEX0, co
 				const bool was_used_last_draw = t->m_last_draw == (GSRendererHW::GetInstance()->s_n - 1);
 				// if it's a shuffle, some games tend to offset back by a page, such as Tomb Raider, for no disernable reason, but it then causes problems.
 				// This can also happen horizontally (Catwoman moves everything one page left with shuffles), but this is too messy to deal with right now.
-				const bool overlaps = t->Overlaps(bp, TEX0.TBW, TEX0.PSM, min_rect) || (is_shuffle && src && GSLocalMemory::m_psm[src->m_TEX0.PSM].bpp == 8 && t->Overlaps(bp, TEX0.TBW, TEX0.PSM, min_rect + GSVector4i(0, 0, 0, s_psm.pgs.y - (min_rect.w & (s_psm.pgs.y - 1)))));
+				// Here too without the pixel the scissor is over by: it is on the page after the target's last row.
+				const bool pixel_over = t->m_valid.z == static_cast<int>(t->m_TEX0.TBW * 64) + 1;
+				const u32 target_end = pixel_over ? GSLocalMemory::GetUnwrappedEndBlockAddress(t->m_TEX0.TBP0, t->m_TEX0.TBW, t->m_TEX0.PSM,
+					GSVector4i(t->m_valid.x, t->m_valid.y, t->m_valid.z - 1, t->m_valid.w)) : t->UnwrappedEndBlock();
+				const bool overlaps = t->OverlapsUpTo(target_end, bp, TEX0.TBW, TEX0.PSM, min_rect) || (is_shuffle && src && GSLocalMemory::m_psm[src->m_TEX0.PSM].bpp == 8 && t->OverlapsUpTo(target_end, bp, TEX0.TBW, TEX0.PSM, min_rect + GSVector4i(0, 0, 0, s_psm.pgs.y - (min_rect.w & (s_psm.pgs.y - 1)))));
 				if (source_match || (no_target_or_newer && is_aligned_ok && width_match && overlaps && (is_shuffle || ds_offset || is_double_buffer || was_used_last_draw)))
 				{
 					// If it overlaps but the target is huge and the Z isn't offset, we need to split the buffer, so let's shrink this one down.
@@ -5495,7 +5462,6 @@ void GSTextureCache::InvalidateVideoMemType(int type, u32 bp, u32 write_psm, u32
 	// The same call changed nothing at this target generation: the list and its block addresses are as they were, so
 	// it finds the same target (or none), and does nothing again if that target's PSM and valid channels stand.
 	MemoStats& st = s_memo_stats;
-	st.ivmt_calls++;
 	TypeMemo& m = m_type_memo[(static_cast<u32>(type) + (bp >> 5)) & 3];
 	if (m.gen == s_target_generation && m.type == static_cast<u32>(type) && m.bp == bp && m.psm == write_psm &&
 		m.fbmsk == write_fbmsk && (!m.t || (m.t->m_TEX0.PSM == m.t_psm && TargetValidBits(m.t) == m.t_valid)))
@@ -5658,7 +5624,6 @@ void GSTextureCache::InvalidateVideoMem(const GSOffset& off, const GSVector4i& r
 	// among them. The area must end before the end of local memory, where a start block wraps and the first walk
 	// would cover more. This is the test NoSourceUnderWrite makes, without the block addresses and the page looper.
 	MemoStats& st = s_memo_stats;
-	st.ivm_calls++;
 	const u32 bp = off.bp();
 	const u32 bw = off.bw();
 	const GSVector2i& pgs = GSLocalMemory::m_psm[off.psm()].pgs;
@@ -5771,7 +5736,11 @@ void GSTextureCache::InvalidateVideoMemFull(const GSOffset& off, const GSVector4
 	// But this causes rects to be too big, especially in WRC games, I don't think there's any need to align them here.
 	GSVector4i r = rect;
 
-	off.loopPages(rect, [this, &rect, bp, bw, psm, &found](u32 page) {
+	// Found once for every source and target below, as each of them may have to be compared.
+	const u32 first_block = GSLocalMemory::FirstBlockNoWrap(bp, bw, psm, rect);
+	const u32 last_block = GSLocalMemory::LastBlockNoWrap(bp, bw, psm, rect);
+
+	off.loopPages(rect, [this, bp, psm, first_block, last_block, &found](u32 page) {
 		const auto& list = m_src.List(page);
 		for (auto i = list.begin(); i != list.end();)
 		{
@@ -5803,7 +5772,7 @@ void GSTextureCache::InvalidateVideoMemFull(const GSOffset& off, const GSVector4
 					b |= bp == s->m_from_target_TEX0.TBP0;
 
 					if (!b)
-						b = s->Overlaps(bp, bw, psm, rect);
+						b = CheckOverlap(s->m_TEX0.TBP0, s->UnwrappedEndBlock(), first_block, last_block);
 
 					if (b)
 					{
@@ -5874,7 +5843,7 @@ void GSTextureCache::InvalidateVideoMemFull(const GSOffset& off, const GSVector4
 					}
 				}
 
-				if (t->Overlaps(bp, bw, psm, r))
+				if (CheckOverlap(t->m_TEX0.TBP0, t->UnwrappedEndBlock(), first_block, last_block))
 				{
 					// The blocks of the target's valid area whose memory the write touched.
 					if (!written_built)
@@ -5898,7 +5867,8 @@ void GSTextureCache::InvalidateVideoMemFull(const GSOffset& off, const GSVector4
 			}
 			// This is a situation where it is uploading in to the alpha channel but that is not part of the mask for the target format.
 			// So we need to make sure the alpha is not marked as valid. (Juiced does a shuffle on the Z24 depth, making the alpha valid data).
-			else if (GSUtil::GetChannelMask(psm) == 0x8 && GSUtil::GetChannelMask(t->m_TEX0.PSM) == 0x7 && t->Overlaps(bp, bw, psm, r))
+			else if (GSUtil::GetChannelMask(psm) == 0x8 && GSUtil::GetChannelMask(t->m_TEX0.PSM) == 0x7 &&
+				CheckOverlap(t->m_TEX0.TBP0, t->UnwrappedEndBlock(), first_block, last_block))
 			{
 				t->m_valid_alpha_high &= !(psm == PSMT8H || psm == PSMT4HH);
 				t->m_valid_alpha_low &= !(psm == PSMT8H || psm == PSMT4HL);
@@ -8576,7 +8546,7 @@ GSTextureCache::HashCacheEntry* GSTextureCache::LookupHashCache(const GIFRegTEX0
 	// need the hash either for replacing, dumping or caching.
 	// if dumping/replacing is on, we compute the clut hash regardless, since replacements aren't indexed
 	// Textures that are dumped, replaced or upscaled are named by the hash of their texels, so those lookups
-	// hash texels. Every other paletted window is keyed by the bytes of its blocks, which needs no unswizzle.
+	// hash texels. Every other window of at least a block each way is keyed by its blocks, which needs no unswizzle.
 	HashCacheKey key{HashCacheKey::Create(TEX0, TEXA, (dump || replace || upscale || !paltex) ? clut : nullptr, lod, region,
 		!dump && !replace && !upscale)};
 
@@ -9449,45 +9419,24 @@ GSTextureCache::Surface::~Surface() = default;
 
 bool GSTextureCache::Surface::Inside(u32 bp, u32 bw, u32 psm, const GSVector4i& rect) const
 {
-	// Valid only for color formats.
-	const GSOffset off(GSLocalMemory::m_psm[psm].info, bp, bw, psm);
-	const u32 start_block = off.bnNoWrap(rect.x, rect.y);
-	const u32 end_block = off.bnNoWrap(rect.z - 1, rect.w - 1);
-	return start_block >= m_TEX0.TBP0 && end_block <= UnwrappedEndBlock();
+	return GSLocalMemory::FirstBlockNoWrap(bp, bw, psm, rect) >= m_TEX0.TBP0 &&
+		GSLocalMemory::LastBlockNoWrap(bp, bw, psm, rect) <= UnwrappedEndBlock();
 }
 
 bool GSTextureCache::Surface::OverlapsHelper(u32 start_block0, u32 end_block0, u32 bp, u32 bw, u32 psm, const GSVector4i& rect) const
 {
-	const GSOffset off(GSLocalMemory::m_psm[psm].info, bp, bw, psm);
-
-	// Computing the end block from the bottom-right pixel will not be correct for Z formats,
-	// as the block swizzle is not sequential.
-	u32 end_block = off.bnNoWrap(rect.z - 1, rect.w - 1);
-	u32 start_block = off.bnNoWrap(rect.x, rect.y);
-
-	// So, if the rectangle we're checking is page-aligned, round the block number up to the end of the page.
-	const GSVector2i page_size = GSLocalMemory::m_psm[psm].pgs;
-	if ((rect.z & (page_size.x - 1)) == 0 && (rect.w & (page_size.y - 1)) == 0)
-	{
-		constexpr u32 page_mask = (1 << 5) - 1;
-		end_block = (((end_block + page_mask) & ~page_mask)) - 1;
-	}
-	// Due to block ordering, end can be below start in a page, so if it's within a page, swap them.
-	else if (end_block < start_block && ((start_block - end_block) < (1 << 5)))
-	{
-		std::swap(start_block, end_block);
-	}
-
-	// Wrapping around to the beginning of memory.
-	if (end_block > GS_MAX_BLOCKS && bp < EndBlock() && EndBlock() < m_TEX0.TBP0)
-		bp += GS_MAX_BLOCKS;
-
-	return GSTextureCache::CheckOverlap(start_block0, end_block0, start_block, end_block);
+	return GSTextureCache::CheckOverlap(start_block0, end_block0,
+		GSLocalMemory::FirstBlockNoWrap(bp, bw, psm, rect), GSLocalMemory::LastBlockNoWrap(bp, bw, psm, rect));
 }
 
 bool GSTextureCache::Surface::Overlaps(u32 bp, u32 bw, u32 psm, const GSVector4i& rect) const
 {
-	return OverlapsHelper(m_TEX0.TBP0, UnwrappedEndBlock(), bp, bw, psm, rect);
+	return OverlapsUpTo(UnwrappedEndBlock(), bp, bw, psm, rect);
+}
+
+bool GSTextureCache::Surface::OverlapsUpTo(u32 end_block, u32 bp, u32 bw, u32 psm, const GSVector4i& rect) const
+{
+	return OverlapsHelper(m_TEX0.TBP0, end_block, bp, bw, psm, rect);
 }
 
 // GSTextureCache::Source
@@ -10550,14 +10499,12 @@ GSTextureCache::SurfaceOffset GSTextureCache::ComputeSurfaceOffset(const uint32_
 	if (so.is_valid && !t->m_dirty.empty())
 	{
 		const SurfaceOffsetKeyElem& t_sok = sok.elems[1];
-		const GSLocalMemory::psm_t& t_psm_s = GSLocalMemory::m_psm[t_sok.psm];
-		const u32 so_bp = t_psm_s.info.bn(so.b2a_offset.x, so.b2a_offset.y, t_sok.bp, t_sok.bw);
-		const u32 so_bp_end = t_psm_s.info.bn(so.b2a_offset.z - 1, so.b2a_offset.w - 1, t_sok.bp, t_sok.bw);
+		const u32 so_bp = GSLocalMemory::FirstBlockNoWrap(t_sok.bp, t_sok.bw, t_sok.psm, so.b2a_offset);
+		const u32 so_bp_end = GSLocalMemory::LastBlockNoWrap(t_sok.bp, t_sok.bw, t_sok.psm, so.b2a_offset);
 		for (const auto& dr : t->m_dirty)
 		{
-			const GSLocalMemory::psm_t& dr_psm_s = GSLocalMemory::m_psm[dr.psm];
-			const u32 dr_bp = dr_psm_s.info.bn(dr.r.x, dr.r.y, t_sok.bp, dr.bw);
-			const u32 dr_bp_end = dr_psm_s.info.bn(dr.r.z - 1, dr.r.w - 1, t_sok.bp, dr.bw);
+			const u32 dr_bp = GSLocalMemory::FirstBlockNoWrap(t_sok.bp, dr.bw, dr.psm, dr.r);
+			const u32 dr_bp_end = GSLocalMemory::LastBlockNoWrap(t_sok.bp, dr.bw, dr.psm, dr.r);
 			const bool overlap = GSTextureCache::CheckOverlap(dr_bp, dr_bp_end, so_bp, so_bp_end);
 			if (overlap)
 			{
@@ -11289,7 +11236,6 @@ static u32 HashTextureLevel(const GIFRegTEX0& TEX0, const GIFRegTEXA& TEXA, GSTe
 
 		if (block_hashes)
 		{
-			s_block_hash_levels_cached++;
 			s_block_hash_stats.levels++;
 			s_block_hash_stats.blocks += count;
 			s_block_hash_stats.rehashed += rehashed;
@@ -11369,40 +11315,17 @@ static u32 HashTextureLevel(const GIFRegTEX0& TEX0, const GIFRegTEXA& TEXA, GSTe
 		return 0;
 	}
 
+	// The blocks' bytes, whole. Only a texel level of a format whose words are all its own comes here: one of any other
+	// format is expanded above, and a raw level fits the gather, since it is at most 1024 texels each way.
+	pxAssert(!raw);
 	GSOffset::BNHelper bn = off.bnMulti(block_rect.left, block_rect.top);
-
-	// Only a raw level too large for the gather comes here with a format whose words are not all its own (a texel
-	// level of one is expanded above), so the mask is the memory mask.
-	if (HashMemoryMask(psm) == 0xFFFFFFFFu)
+	for (; bn.blkY() < bottom; bn.nextBlockY())
 	{
-		for (; bn.blkY() < bottom; bn.nextBlockY())
-		{
-			for (; bn.blkX() < right; bn.nextBlockX())
-			{
-				BlockHashAccumulate(hash_st, mem.BlockPtr(bn.value()));
-			}
-		}
-	}
-	else
-	{
-		// The H formats keep their indices in some bits of 32-bit words and share the rest with other data,
-		// often a frame buffer's colour. Hash only the format's bits. The update copies what it is given, so
-		// the masked block does not have to outlive the call.
-		const u32 fmsk = HashMemoryMask(psm);
-		alignas(16) u32 masked[GS_BLOCK_SIZE / sizeof(u32)];
-		for (; bn.blkY() < bottom; bn.nextBlockY())
-		{
-			for (; bn.blkX() < right; bn.nextBlockX())
-			{
-				const u32* block = reinterpret_cast<const u32*>(mem.BlockPtr(bn.value()));
-				for (u32 i = 0; i < GS_BLOCK_SIZE / sizeof(u32); i++)
-					masked[i] = block[i] & fmsk;
-				BlockHashAccumulate(hash_st, reinterpret_cast<const u8*>(masked), GS_BLOCK_SIZE);
-			}
-		}
+		for (; bn.blkX() < right; bn.nextBlockX())
+			BlockHashAccumulate(hash_st, mem.BlockPtr(bn.value()));
 	}
 
-	return raw ? static_cast<u32>(rect.left - block_rect.left) | (static_cast<u32>(rect.top - block_rect.top) << 8) : 0;
+	return 0;
 }
 
 GSTextureCache::HashType GSTextureCache::HashTexture(const GIFRegTEX0& TEX0, const GIFRegTEXA& TEXA, SourceRegion region)
@@ -11556,10 +11479,10 @@ GSTextureCache::HashCacheKey GSTextureCache::HashCacheKey::Create(const GIFRegTE
 	for (u32 i = 1; i < std::min(levels, HASH_MEMO_MAX_LEVELS); i++)
 		level_tex0[i] = g_gs_renderer->GetTex0Layer(basemip + i);
 
-	// The raw levels of a lookup are keyed through the block hash cache when it is on.
+	// The raw levels of a lookup are keyed through the block hash cache.
 	GSTextureCache* const tc = g_texture_cache.get();
 	GSTextureCache::BlockHashCache* const block_hashes =
-		(raw_blocks && s_block_hash_cache_enabled && tc) ? &tc->SyncBlockHashCache(g_gs_renderer->m_mem) : nullptr;
+		(raw_blocks && tc) ? &tc->SyncBlockHashCache(g_gs_renderer->m_mem) : nullptr;
 
 	const auto hash_levels = [&](GSTextureCache::BlockHashCache* cache) {
 		BlockHashState hash_st;
@@ -11596,10 +11519,10 @@ GSTextureCache::HashCacheKey GSTextureCache::HashCacheKey::Create(const GIFRegTE
 	// Verify mode of the block hash cache: every lookup, memo or not, is keyed both ways and the two are compared.
 	if (s_block_hash_verify && block_hashes) [[unlikely]]
 	{
-		const u64 cached_levels = s_block_hash_levels_cached;
+		const u64 levels_before = s_block_hash_stats.levels;
 		ret.TEX0Hash = hash_levels(block_hashes);
-		if (s_block_hash_levels_cached != cached_levels)
-			VerifyBlockHashKey(ret, hash_levels(nullptr));
+		if (s_block_hash_stats.levels != levels_before) // a level went through the cache
+			VerifyBlockHashKey(TEX0, ret.TEX0Hash, hash_levels(nullptr));
 		return ret;
 	}
 
@@ -11619,8 +11542,7 @@ GSTextureCache::HashCacheKey GSTextureCache::HashCacheKey::Create(const GIFRegTE
 	static_assert(HASH_MEMO_ENTRIES == 32, "the index above takes 5 bits");
 	memo.stats.lookups++;
 
-	bool key_matches = entry.levels == levels && entry.texa == texa && entry.region == region.bits && entry.raw_blocks == raw_blocks &&
-	                   entry.block_hash_cache == (block_hashes != nullptr);
+	bool key_matches = entry.levels == levels && entry.texa == texa && entry.region == region.bits && entry.raw_blocks == raw_blocks;
 	for (u32 i = 0; key_matches && i < levels; i++)
 		key_matches = entry.tex0[i] == (level_tex0[i].U64 & HASH_MEMO_TEX0_BITS);
 
@@ -11669,7 +11591,6 @@ GSTextureCache::HashCacheKey GSTextureCache::HashCacheKey::Create(const GIFRegTE
 		entry.texa = texa;
 		entry.region = region.bits;
 		entry.raw_blocks = raw_blocks;
-		entry.block_hash_cache = (block_hashes != nullptr);
 		entry.levels = levels;
 		for (u32 i = 0; i < levels; i++)
 			entry.tex0[i] = level_tex0[i].U64 & HASH_MEMO_TEX0_BITS;

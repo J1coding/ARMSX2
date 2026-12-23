@@ -10,13 +10,12 @@
 #include "GS/GSUtil.h"
 #include "GS/Renderers/Vulkan/GSDeviceVK.h"
 #include "GSPace.h"
-#include "GS/Renderers/HW/GSDrawRow.h"
 #include "GS/Renderers/Vulkan/GSLsfg.h"
 #include "GS/Renderers/Vulkan/VKBuilders.h"
 #include "GS/Renderers/Vulkan/VKCalibratedTimestamps.h"
 #include "GS/Renderers/Vulkan/VKShaderCache.h"
 #include "GS/Renderers/Vulkan/VKSwapChain.h"
-#include "GS/Renderers/Vulkan/VKPanelPolicy.h"
+#include "GS/PanelRecord.h"
 #include "GS/Renderers/Vulkan/VKLibretro.h"
 #include "GS/Renderers/Common/GSHeadlessPresent.h"
 
@@ -103,19 +102,6 @@ namespace
 // Tweakables
 enum : u32
 {
-	MAX_DRAW_CALLS_PER_FRAME = 8192,
-	MAX_COMBINED_IMAGE_SAMPLER_DESCRIPTORS_PER_FRAME = 2 * MAX_DRAW_CALLS_PER_FRAME,
-	MAX_SAMPLED_IMAGE_DESCRIPTORS_PER_FRAME =
-		MAX_DRAW_CALLS_PER_FRAME, // assume at least half our draws aren't going to be shuffle/blending
-	// CAS uses one storage image per frame, but the TFX texture set also carries the
-	// two ROV storage-image bindings (TFX_TEXTURE_RT_ROV / _DEPTH_ROV), and every
-	// vkAllocateDescriptorSets of that layout reserves both whether written or not.
-	// On the ROV-without-push-descriptor path that is two per TFX draw, so
-	// size to match the draw budget rather than the old CAS-only value of 4.
-	MAX_STORAGE_IMAGE_DESCRIPTORS_PER_FRAME = 2 * MAX_DRAW_CALLS_PER_FRAME,
-	MAX_INPUT_ATTACHMENT_IMAGE_DESCRIPTORS_PER_FRAME = MAX_DRAW_CALLS_PER_FRAME,
-	MAX_DESCRIPTOR_SETS_PER_FRAME = MAX_DRAW_CALLS_PER_FRAME * 2,
-
 	// Halved from the original 32/16/8/8/64 MiB sizing on the ring-size sweep
 	// (two-device corpus run, MQ65 + SD865): zero stream-ring waits and
 	// byte-identical frames at this size on both devices. At this size the
@@ -1713,9 +1699,7 @@ VkDescriptorPool GSDeviceVK::CreateFrameDescriptorPool()
 	// The two feedback rows are mutually exclusive per device and both are reserved anyway: which
 	// one applies is decided at layout-build time from the vendor ID, and a link that reserved only
 	// the other one would refuse every TFX set on that device rather than merely waste a few
-	// descriptors. The old fixed pool reserved 3 SAMPLED_IMAGE per set, one short of the TFX
-	// layout's 4, and only got away with it because it was sized for 8192 sets and the frame never
-	// came close.
+	// descriptors.
 	const u32 sets = FRAME_DESCRIPTOR_POOL_CHUNK_SETS;
 	const VkDescriptorPoolSize pool_sizes[] = {
 		{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, sets * 1},
@@ -1751,8 +1735,7 @@ VkDescriptorSet GSDeviceVK::AllocateDescriptorSetFromFramePool(VkDescriptorSetLa
 		// A link is full once it has served the sets it was created for -- our count, not the
 		// driver's answer. A driver may serve past its pool's maxSets and one we test on does,
 		// handing out thousands of sets from a pool created for one; waiting to be refused would
-		// leave this path dead on every device we can run here and live only on the ones we ship
-		// to, which is the whole reason the fixed pool's ceiling went unnoticed.
+		// leave this path dead on every device we can run here and live only on the ones we ship to.
 		if (resources.descriptor_pool_cursor < resources.descriptor_pools.size() &&
 			resources.descriptor_pool_cursor_sets >= FRAME_DESCRIPTOR_POOL_CHUNK_SETS)
 		{
@@ -2082,7 +2065,6 @@ void GSDeviceVK::WaitForCommandBufferCompletion(u32 index)
 		LOG_VULKAN_ERROR(res, "vkWaitForFences failed: ");
 		if (res == VK_ERROR_DEVICE_LOST)
 			ReportDeviceFault();
-		PanelSync::InvalidatePresentation();
 		m_last_submit_failed = true;
 		return;
 	}
@@ -2243,7 +2225,6 @@ void GSDeviceVK::SubmitCommandBuffer(VKSwapChain* present_swap_chain)
 		LOG_VULKAN_ERROR(res, "vkQueueSubmit failed: ");
 		if (res == VK_ERROR_DEVICE_LOST)
 			ReportDeviceFault();
-		PanelSync::InvalidatePresentation();
 		m_last_submit_failed = true;
 		return;
 	}
@@ -2257,6 +2238,7 @@ void GSDeviceVK::SubmitCommandBuffer(VKSwapChain* present_swap_chain)
 		// without going through BeginPresent at all, so a flag left set by the last real frame
 		// would tell frame generation that a cleared image was fresh game output.
 		const bool has_new_frame = std::exchange(m_present_has_new_frame, false);
+		const bool has_new_picture = std::exchange(m_present_has_new_picture, false);
 
 		// Frame generation replaces this present entirely: it consumes the rendering-finished
 		// semaphore for its own copy, then presents the interpolated frames and the real one in
@@ -2270,11 +2252,23 @@ void GSDeviceVK::SubmitCommandBuffer(VKSwapChain* present_swap_chain)
 			return;
 		}
 
-		WaitForPresentBefore();
+		WaitForPresentBefore(has_new_picture);
 		if (m_last_submit_failed)
 			return;
 
-		const VkPresentInfoKHR present_info = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, nullptr, 1,
+		// With Panel Sync on, every present carries an ID and no desired time (a desired time halves the render rate
+		// of some compositors): the compositor's report of each one steers the panel lock's phase. Off, a present is
+		// as it was before there was a lock.
+		VkPresentTimeGOOGLE present_time = {};
+		const VkPresentTimesInfoGOOGLE present_times = {VK_STRUCTURE_TYPE_PRESENT_TIMES_INFO_GOOGLE, nullptr, 1, &present_time};
+#ifdef __ANDROID__
+		const bool timed = GSConfig.PanelSync && m_optional_extensions.vk_google_display_timing && vkGetPastPresentationTimingGOOGLE;
+		if (timed)
+			present_time.presentID = ++m_present_id;
+#else
+		constexpr bool timed = false;
+#endif
+		const VkPresentInfoKHR present_info = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, timed ? &present_times : nullptr, 1,
 			present_swap_chain->GetRenderingFinishedSemaphorePtr(), 1, present_swap_chain->GetSwapChainPtr(),
 			present_swap_chain->GetCurrentImageIndexPtr(), nullptr};
 
@@ -2291,7 +2285,6 @@ void GSDeviceVK::SubmitCommandBuffer(VKSwapChain* present_swap_chain)
 		}
 		if (res != VK_SUCCESS && res != VK_SUBOPTIMAL_KHR)
 		{
-			PanelSync::InvalidatePresentation();
 #ifdef __ANDROID__
 			// Keep surface loss ahead of an optional rebuild on the next frame.
 			if (res == VK_ERROR_SURFACE_LOST_KHR)
@@ -2310,10 +2303,13 @@ void GSDeviceVK::SubmitCommandBuffer(VKSwapChain* present_swap_chain)
 		// The surface turned (device rotated, window moved to a display mounted the other way):
 		// rebuild with the new pre-rotation next frame. Other SUBOPTIMALs keep the swap chain.
 		if (res == VK_SUBOPTIMAL_KHR && present_swap_chain->HasSurfaceRotationChanged())
-		{
-			PanelSync::InvalidatePresentation();
 			m_resize_requested = true;
-		}
+#ifdef __ANDROID__
+		if (timed)
+			FollowPresentation(present_swap_chain, present_time.presentID, has_new_picture);
+		else if (m_phase_chain != VK_NULL_HANDLE)
+			ResetPhaseLoop(VK_NULL_HANDLE);
+#endif
 
 		// Grab the next image as soon as possible, that way we spend less time blocked on the next
 		// submission. Don't care if it fails, we'll deal with that at the presentation call site.
@@ -2322,18 +2318,76 @@ void GSDeviceVK::SubmitCommandBuffer(VKSwapChain* present_swap_chain)
 	}
 }
 
-void GSDeviceVK::WaitForPresentBefore()
+#ifdef __ANDROID__
+void GSDeviceVK::ResetPhaseLoop(VkSwapchainKHR chain)
 {
-	ScanForCommandBufferCompletion();
-	const u64 before = std::exchange(m_last_present_fence_counter, GetCurrentFenceCounter());
-	const bool unfinished = before > m_completed_fence_counter;
-	// An earlier chain wait can have completed the previous present.
-	const bool found_behind = std::exchange(m_chain_found_behind, false);
-	m_unfinished_presents = (m_unfinished_presents << 1) | ((unfinished || found_behind) ? 1u : 0u);
+	m_phase_chain = chain;
+	m_phase_loop = {};
+	PanelSync::phase_offset.store(0, std::memory_order_relaxed);
+	PanelSync::record.margin.store(0, std::memory_order_relaxed);
+	PanelSync::record.shown.store(0, std::memory_order_relaxed);
+	PanelSync::record.held.store(false, std::memory_order_relaxed);
+}
 
+void GSDeviceVK::FollowPresentation(VKSwapChain* swap_chain, u32 id, bool new_picture)
+{
+	// A new swap chain starts the phase again from the vsync; over a stop of the lock with the same chain, the
+	// offset stays (the loop drops it when the display's period changes).
+	if (const VkSwapchainKHR chain = swap_chain->GetSwapChain(); chain != m_phase_chain)
+		ResetPhaseLoop(chain);
+	const PanelSync::Follow follow = PanelSync::following.load(std::memory_order_relaxed);
+	m_phase_loop.present(id, new_picture, follow, static_cast<u64>(Common::Timer::GetCurrentValue()),
+		PanelSync::display_changes.load(std::memory_order_relaxed));
+	if (follow == PanelSync::Follow::No)
+	{
+		PanelSync::record.held.store(false, std::memory_order_relaxed);
+		return;
+	}
+
+	// The compositor reports a present a few refreshes after showing it; VK_INCOMPLETE keeps the rest for
+	// the next present.
+	VkPastPresentationTimingGOOGLE past[8];
+	u32 count = static_cast<u32>(std::size(past));
+	if (vkGetPastPresentationTimingGOOGLE(m_device, swap_chain->GetSwapChain(), &count, past) < 0)
+		return;
+	const s64 period = PanelSync::record.period.load(std::memory_order_relaxed);
+	for (u32 i = 0; i < count; i++)
+	{
+		if (m_phase_loop.record(past[i].presentID,
+				PanelSync::ShownMargin(static_cast<s64>(past[i].presentMargin), past[i].actualPresentTime, past[i].earliestPresentTime), period,
+				past[i].actualPresentTime))
+			PanelSync::phase_offset.store(m_phase_loop.offset, std::memory_order_relaxed);
+	}
+	PanelSync::record.margin.store(m_phase_loop.judged, std::memory_order_relaxed);
+	PanelSync::record.shown.store(m_phase_loop.to_screen, std::memory_order_relaxed);
+	PanelSync::record.held.store(m_phase_loop.held, std::memory_order_relaxed);
+}
+#endif
+
+void GSDeviceVK::WaitForPresentBefore(bool new_picture)
+{
+	// A present of the same picture again (a game that draws every second field and changes a display register on every
+	// field) comes right after its picture and always finds it unfinished. Counted, it would make a GPU that finishes
+	// each picture within the game's two fields look behind, and the GS thread would wait for every picture before it
+	// draws the next one, taking turns with the GPU.
+	bool unfinished = false;
+	bool found_behind = false;
+	if (new_picture)
+	{
+		ScanForCommandBufferCompletion();
+		unfinished = m_last_present_fence_counter > m_completed_fence_counter;
+		// An earlier chain wait can have completed the previous present.
+		found_behind = std::exchange(m_chain_found_behind, false);
+	}
+	const PresentJudgement judgement = JudgePresent(m_unfinished_presents, new_picture, unfinished, found_behind);
+	if (!judgement.counts)
+		return;
+
+	m_unfinished_presents = judgement.unfinished_presents;
+	const u64 before = std::exchange(m_last_present_fence_counter, GetCurrentFenceCounter());
 	// Not a GSPerfMon::GpuBlockingWaits, like the ring's wait in ActivateCommandBuffer, which it comes ahead of: the GPU
 	// keeps the frame just submitted to work on.
-	if (unfinished && IsGPUBehind(m_unfinished_presents))
+	if (judgement.waits)
 		WaitForSubmission(before);
 }
 
@@ -2795,15 +2849,13 @@ VkRenderPass GSDeviceVK::CreateCachedRenderPass(RenderPassCacheKey requested)
 	// it binds it and the transition barrier carries the real scopes. It costs where the layout does
 	// NOT move: GSTextureVK::TransitionToLayout returns early when the layout is unchanged, so two
 	// render passes in a row that use the same image as the same kind of attachment emit no barrier
-	// of any kind, and the second pass's LOAD races the first pass's stores. TileGpu meets that on
-	// every byte-road seed -- the seed pass fills the target's pages and the geometry pass it was
-	// emitted for LOADs exactly those pages, ~94 times a frame on FlatOut 2 -- and the plain
-	// pass-to-pass split of one target's draws has the same shape.
+	// of any kind, and the second pass's LOAD races the first pass's stores. That can happen when a
+	// pass ends for something other than a change of target and the next one opens on the same target.
 	//
 	// So declare what the implicit dependency only pretends to be: its destination scope unchanged,
 	// with a first scope that actually names the framebuffer-space stages the earlier pass wrote in.
 	// BY_REGION keeps it framebuffer-LOCAL, which is the point on a tiler -- the ordering wanted is
-	// per-tile (the seed writes pixel (x,y) and the pass loads pixel (x,y)), so an implementation is
+	// per-tile (one pass writes pixel (x,y) and the next loads pixel (x,y)), so an implementation is
 	// still free to keep the attachment resident in tile memory across the two passes instead of
 	// storing and reloading it. A blanket barrier between passes forbids exactly that.
 	//
@@ -2862,16 +2914,11 @@ VkRenderPass GSDeviceVK::CreateCachedRenderPass(RenderPassCacheKey requested)
 		dep.dependencyFlags = VK_DEPENDENCY_BY_REGION_BIT;
 	}
 
-	// ⚠️ The `!UseFeedbackLoopLayout()` term is not redundant, and it is a no-op on every device
-	// that exists today. The rasterization-order subpass flag is legal only when every pipeline
-	// bound in the subpass carries the matching blend flag, and CreateTFXPipeline gates that one on
-	// m_features.framebuffer_fetch. Those two agree everywhere today because the layout road
-	// requires the rasterization-order extension to be ABSENT, so this condition already implies
-	// UseFeedbackLoopLayout() is false. The declared-loop road breaks that
-	// implication -- extension present, layout road forced, in-tile read off -- and without this
-	// term the subpass would declare rasterization-order access that no pipeline in it has.
-	// The declared-loop road that requests order per pipeline binds rasterization-order pipelines in
-	// this subpass, so the subpass declares it too.
+	// The flag says that the subpass may hold pipelines created with the rasterization-order blend flag
+	// (AddFeedbackLoopState). The in-tile read binds such pipelines, and never uses the feedback loop
+	// layout. A declared loop uses that layout even where the extension is present, and binds them only on
+	// a driver that orders overlapping primitives on request. On any other driver no pipeline in a declared
+	// loop carries the blend flag, so the subpass does not declare it.
 	VkSubpassDescriptionFlags subpass_flags =
 		(key.color_feedback_loop && m_optional_extensions.vk_ext_rasterization_order_attachment_access &&
 			(!UseFeedbackLoopLayout() || m_features.declared_loop_overlap_needs_raster_order)) ?
@@ -3099,7 +3146,6 @@ void GSDeviceVK::WaitForSpinCompletion(u32 index)
 		LOG_VULKAN_ERROR(res, "vkWaitForFences failed: ");
 		if (res == VK_ERROR_DEVICE_LOST)
 			ReportDeviceFault();
-		PanelSync::InvalidatePresentation();
 		m_last_submit_failed = true;
 		return;
 	}
@@ -3362,10 +3408,7 @@ bool GSDeviceVK::HasSurface() const
 
 bool GSDeviceVK::Create(GSVSyncMode vsync_mode, bool allow_present_throttle)
 {
-#ifdef __ANDROID__
-	PanelSync::request.Invalidate();
 	m_requested_vsync_mode = vsync_mode;
-#endif
 	if (!GSDevice::Create(vsync_mode, allow_present_throttle))
 		return false;
 
@@ -3475,7 +3518,6 @@ bool GSDeviceVK::Create(GSVSyncMode vsync_mode, bool allow_present_throttle)
 void GSDeviceVK::Destroy()
 {
 #ifdef __ANDROID__
-	PanelSync::request.Invalidate();
 	GSRemotePlay::g_renderer_captures.store(false, std::memory_order_release);
 #endif
 
@@ -3566,21 +3608,9 @@ bool GSDeviceVK::UpdateWindow()
 		return false;
 	}
 
-	// make sure previous frames are presented
+	// submit what has been recorded, and let the GPU finish it before there is a new swap chain
 	ExecuteCommandBuffer(false);
 	WaitForGPUIdle();
-
-	// recreate surface in existing swap chain if it already exists
-	if (m_swap_chain)
-	{
-		if (m_swap_chain->RecreateSurface(m_window_info, ResetPanelPresentation(true)))
-		{
-			m_window_info = m_swap_chain->GetWindowInfo();
-			return true;
-		}
-
-		m_swap_chain.reset();
-	}
 
 	VkSurfaceKHR surface = VKSwapChain::CreateVulkanSurface(m_instance, m_physical_device, &m_window_info);
 	if (surface == VK_NULL_HANDLE)
@@ -3637,7 +3667,7 @@ void GSDeviceVK::ResizeWindow(u32 new_window_width, u32 new_window_height, float
 	// make sure previous frames are presented
 	WaitForGPUIdle();
 
-	if (!m_swap_chain->ResizeSwapChain(new_window_width, new_window_height, new_window_scale, ResetPanelPresentation(false)))
+	if (!m_swap_chain->ResizeSwapChain(new_window_width, new_window_height, new_window_scale))
 	{
 		// AcquireNextImage() will fail, and we'll recreate the surface.
 		Console.Error("VK: Failed to resize swap chain. Next present will fail.");
@@ -3657,23 +3687,8 @@ DisplayRotation GSDeviceVK::GetSurfacePreRotation() const
 	return m_swap_chain ? m_swap_chain->GetPreRotation() : DisplayRotation::Rot0;
 }
 
-GSVSyncMode* GSDeviceVK::ResetPanelPresentation(bool new_surface)
-{
-#ifdef __ANDROID__
-	PanelSync::request.Invalidate();
-	m_panel_queue.changed = false;
-	if (new_surface)
-		m_panel_queue.failed = false;
-	m_vsync_mode = m_requested_vsync_mode;
-	return &m_vsync_mode;
-#else
-	return nullptr;
-#endif
-}
-
 void GSDeviceVK::DestroySurface()
 {
-	ResetPanelPresentation(true);
 	WaitForGPUIdle();
 	m_swap_chain.reset();
 }
@@ -3706,12 +3721,7 @@ std::string GSDeviceVK::GetDriverInfo() const
 void GSDeviceVK::SetVSyncMode(GSVSyncMode mode, bool allow_present_throttle)
 {
 	m_allow_present_throttle = allow_present_throttle;
-#ifdef __ANDROID__
 	m_requested_vsync_mode = mode;
-	// Resolve the latest ordinary request on withdrawal, even if it changed while forced.
-	if (m_panel_queue.changed)
-		return;
-#endif
 	if (!m_swap_chain)
 	{
 		// For when it is re-created.
@@ -3732,7 +3742,6 @@ void GSDeviceVK::SetVSyncMode(GSVSyncMode mode, bool allow_present_throttle)
 
 	m_vsync_mode = mode;
 
-	PanelSync::InvalidatePresentation();
 	// This swap chain should not be used by the current buffer, thus safe to destroy.
 	WaitForGPUIdle();
 	if (!m_swap_chain->SetPresentMode(present_mode))
@@ -3742,7 +3751,7 @@ void GSDeviceVK::SetVSyncMode(GSVSyncMode mode, bool allow_present_throttle)
 	}
 }
 
-bool GSDeviceVK::UpdatePresentation()
+void GSDeviceVK::UpdateFrameGeneration()
 {
 	// Bring frame generation up or down to match the settings, once per presented frame. Both calls
 	// are cheap no-ops in the steady state; the work happens only when the toggle, the multiplier, or
@@ -3753,59 +3762,18 @@ bool GSDeviceVK::UpdatePresentation()
 	if (!generate && GSLsfg::IsActive())
 		GSLsfg::Shutdown();
 
-#ifdef __ANDROID__
-	// A failed or rotated prefetch belongs to the normal recovery path below.
-	const VkResult prefetch = m_swap_chain->GetPrefetchResult();
-	if (prefetch == VK_SUBOPTIMAL_KHR && m_swap_chain->HasSurfaceRotationChanged())
-		m_resize_requested = true;
-	const bool recovering = m_resize_requested || !m_swap_chain->GetSwapChain() ||
-		(prefetch != VK_SUCCESS && prefetch != VK_SUBOPTIMAL_KHR);
-	const bool eligible = !GSConfig.LsfgEnabled && GSIsHardwareRenderer() && !GSHeadless::IsEnabled() &&
-		!VKLibretro::Active && m_window_info.type == WindowInfo::Type::Android && m_window_info.window_handle &&
-		m_window_info.surface_width && m_window_info.surface_height;
-
-	const auto matches = [this]() {
-		return PanelSync::PanelQueue::Matches(m_swap_chain->GetPresentMode() == VK_PRESENT_MODE_FIFO_KHR,
-			m_swap_chain->GetImageCount());
-	};
-	const auto rebuild = [this](bool panel) {
-		VkPresentModeKHR present = VK_PRESENT_MODE_FIFO_KHR;
-		GSVSyncMode mode = panel ? GSVSyncMode::FIFO : m_requested_vsync_mode;
-		if (!panel && !VKSwapChain::SelectPresentMode(m_swap_chain->GetSurface(), &mode, &present))
-			return false;
-
-		WaitForGPUIdle();
-		if (!m_swap_chain->RebuildSwapChain(present, panel))
-			return false;
-		m_vsync_mode = mode;
-		m_window_info = m_swap_chain->GetWindowInfo();
-		return true;
-	};
-
-	// Frame generation can also have changed both the mode and the image budget.
-	if (!generate && m_swap_chain->IsSizedForFrameGeneration())
-		m_panel_queue.changed = true;
-	if (!m_panel_queue.Update(PanelSync::request, recovering, eligible, m_swap_chain->GetMaxImageCount(), matches, rebuild))
-		return false;
-	if (recovering)
-		return true;
-#endif
-
-	if (!generate)
-		return true;
-
-	if (GSLsfg::SwapChainNeedsRebuild(m_swap_chain->GetPresentMode(), m_swap_chain->GetExtraAcquirableImages(),
+	if (GSLsfg::SwapChainNeedsRebuild(generate, m_swap_chain->GetPresentMode(), m_swap_chain->GetExtraAcquirableImages(),
 			m_swap_chain->IsSizedForFrameGeneration()) &&
-		!RebuildSwapChainForFrameGeneration())
+		!RebuildSwapChainForFrameGeneration(generate))
 	{
-		return true; // AcquireNextImage handles surface recovery.
+		return;
 	}
 
-	GSLsfg::Initialize(m_swap_chain.get(), GSConfig.LsfgMultiplier);
-	return true;
+	if (generate)
+		GSLsfg::Initialize(m_swap_chain.get(), GSConfig.LsfgMultiplier);
 }
 
-bool GSDeviceVK::RebuildSwapChainForFrameGeneration()
+bool GSDeviceVK::RebuildSwapChainForFrameGeneration(bool generate)
 {
 	// The swap chain asks for frame generation's extra images, and SelectPresentMode forces FIFO,
 	// only when GSLsfg::SwapChainWanted() as the chain is built. Turned on later (the pause menu, a
@@ -3817,11 +3785,14 @@ bool GSDeviceVK::RebuildSwapChainForFrameGeneration()
 	// the one recording holds only this frame's GS work, and the wait below covers earlier ones.
 	// It used to run inside GSLsfg::Initialize, called from EndPresent after the present was
 	// recorded, which crashed the drivers (see Initialize).
-	Console.WriteLn("LSFG: swap chain has no spare images or is not FIFO; rebuilding it.");
+	//
+	// Turned off, the chain it was built for goes back to the mode the user asked for.
+	Console.WriteLn(generate ? "LSFG: swap chain has no spare images or is not FIFO; rebuilding it." :
+							   "LSFG: off; rebuilding the swap chain for the vsync mode asked for.");
 
 	// m_vsync_mode keeps the mode SelectPresentMode resolved to, as SetVSyncMode does, so a later
 	// vsync change compares against the mode in use.
-	GSVSyncMode mode = m_vsync_mode;
+	GSVSyncMode mode = generate ? m_vsync_mode : m_requested_vsync_mode;
 	VkPresentModeKHR present_mode;
 	if (!VKSwapChain::SelectPresentMode(m_swap_chain->GetSurface(), &mode, &present_mode))
 	{
@@ -3861,10 +3832,7 @@ GSDevice::PresentResult GSDeviceVK::DoBeginPresent(bool frame_skip)
 
 	// Check if the device was lost.
 	if (m_last_submit_failed)
-	{
-		PanelSync::InvalidatePresentation();
 		return PresentResult::DeviceLost;
-	}
 
 	// Once a frame, on every road out of here (presented, skipped, surfaceless), not once a command buffer. VMA only
 	// stores the index, but with the memory budget extension it also fetches the budget from the driver, which on
@@ -3951,12 +3919,7 @@ GSDevice::PresentResult GSDeviceVK::DoBeginPresent(bool frame_skip)
 	}
 
 	// Before anything below records a use of the swap chain: this may rebuild it.
-	if (!UpdatePresentation())
-	{
-		DestroySurface();
-		ExecuteCommandBuffer(false);
-		return PresentResult::FrameSkipped;
-	}
+	UpdateFrameGeneration();
 
 	// SUBOPTIMAL is a success: the image is acquired and presentable. Adreno returns it when the
 	// compositor changes state (the touch overlay redrawing), and rebuilding the swap chain for it
@@ -3965,13 +3928,9 @@ GSDevice::PresentResult GSDeviceVK::DoBeginPresent(bool frame_skip)
 	// resize, an Android surface change, or OUT_OF_DATE.
 	VkResult res = m_resize_requested ? VK_ERROR_OUT_OF_DATE_KHR : m_swap_chain->AcquireNextImage();
 	if (res == VK_SUBOPTIMAL_KHR && m_swap_chain->HasSurfaceRotationChanged())
-	{
-		PanelSync::InvalidatePresentation();
 		m_resize_requested = true;
-	}
 	if (res != VK_SUCCESS && res != VK_SUBOPTIMAL_KHR)
 	{
-		PanelSync::InvalidatePresentation();
 		m_swap_chain->ReleaseCurrentImage();
 
 		if (res == VK_ERROR_OUT_OF_DATE_KHR)
@@ -3996,7 +3955,7 @@ GSDevice::PresentResult GSDeviceVK::DoBeginPresent(bool frame_skip)
 				ExecuteCommandBuffer(false);
 				return PresentResult::FrameSkipped;
 			}
-			if (!m_swap_chain->RecreateSurface(m_window_info, ResetPanelPresentation(true)))
+			if (!m_swap_chain->RecreateSurface(m_window_info))
 			{
 				Console.Error("VK: Failed to recreate surface after loss");
 				// Do NOT keep the half-dead swap chain and retry the inline recreate:
@@ -4138,7 +4097,7 @@ void GSDeviceVK::EndPresent()
 
 	// Frame generation takes the game's own image instead of the finished screen when the present
 	// was only the plain scaled blit, which it can repeat for each generated frame (the ImGui overlay
-	// is drawn onto those afresh). This runs after this frame's Initialize/Shutdown (UpdatePresentation,
+	// is drawn onto those afresh). This runs after this frame's Initialize/Shutdown (UpdateFrameGeneration,
 	// in DoBeginPresent), which may replace the image copied into, and in this frame's command buffer,
 	// where the game texture's layout is tracked.
 	if (GSLsfg::IsActive() && !screen_captured)
@@ -4817,8 +4776,9 @@ void GSDeviceVK::ResolveFeatureTable()
 	// Which spelling of the in-pass self-read this backend uses, published so GSRendererHW can tell
 	// the two apart without knowing about Vulkan extensions. The layout road samples the attachment
 	// through an ordinary sampler in ATTACHMENT_FEEDBACK_LOOP_OPTIMAL; the fetch road reads it in
-	// tile memory through subpassLoad. UseFeedbackLoopLayout() requires the rasterization-order
-	// extension to be ABSENT, so the two are mutually exclusive -- the renderer is told anyway
+	// tile memory through subpassLoad. The two are never on together: the layout is used where the
+	// rasterization-order extension is absent, or where the self-read road forces it
+	// (m_force_feedback_loop_layout), and that road has fetch off. The renderer is told anyway
 	// rather than being left to rely on that.
 	m_features.feedback_loop_layout = UseFeedbackLoopLayout();
 
@@ -5608,7 +5568,7 @@ void GSDeviceVK::DoMultiStretchRects(
 		if (!m_vertex_stream_buffer.ReserveMemory(vertex_reserve_size, sizeof(GSVertexPT1)) ||
 			!m_index_stream_buffer.ReserveMemory(index_reserve_size, sizeof(u16)))
 		{
-			pxFailRel("Failed to reserve space for vertices");
+			pxFailRel("Failed to reserve space for vertices or indices");
 		}
 	}
 
@@ -6386,7 +6346,7 @@ void GSDeviceVK::UploadIndices(VKStreamBuffer& buffer, const void* index, size_t
 		else
 			ExecuteCommandBufferAndRestartRenderPass(false, "Uploading bytes to index buffer");
 		if (!buffer.ReserveMemory(size, sizeof(u16)))
-			pxFailRel("Failed to reserve space for vertices");
+			pxFailRel("Failed to reserve space for indices");
 	}
 
 	m_index.start = buffer.GetCurrentOffset() / sizeof(u16);
@@ -6396,6 +6356,19 @@ void GSDeviceVK::UploadIndices(VKStreamBuffer& buffer, const void* index, size_t
 	buffer.CommitMemory(size);
 }
 
+/// The smallest and largest of `count` indices, at least one: what vkCmdSetIndexRangeMALISX2 is told about a draw.
+static __fi void FindIndexRange(const u16* indices, size_t count, u16& out_min, u16& out_max)
+{
+	u16 lo = indices[0], hi = indices[0];
+	for (size_t i = 1; i < count; i++)
+	{
+		lo = std::min(lo, indices[i]);
+		hi = std::max(hi, indices[i]);
+	}
+	out_min = lo;
+	out_max = hi;
+}
+
 void GSDeviceVK::IASetIndexBuffer(const void* index, size_t count)
 {
 	UploadIndices(m_index_stream_buffer, index, count);
@@ -6403,15 +6376,7 @@ void GSDeviceVK::IASetIndexBuffer(const void* index, size_t count)
 	m_index_range_valid = false;
 	if (m_cmd_set_index_range && count > 0)
 	{
-		const u16* indices = static_cast<const u16*>(index);
-		u16 lo = indices[0], hi = indices[0];
-		for (size_t i = 1; i < count; i++)
-		{
-			lo = std::min(lo, indices[i]);
-			hi = std::max(hi, indices[i]);
-		}
-		m_index_min = lo;
-		m_index_max = hi;
+		FindIndexRange(static_cast<const u16*>(index), count, m_index_min, m_index_max);
 		m_index_range_valid = true;
 	}
 
@@ -8580,21 +8545,10 @@ VkPipeline GSDeviceVK::CreateTFXPipeline(const PipelineSelector& p)
 
 	// IA
 	if (p.vs.expand == GSHWDrawConfig::VSExpand::None)
-	{
-		gpb.AddVertexBuffer(0, sizeof(GSVertex));
-		gpb.AddVertexAttribute(0, 0, VK_FORMAT_R32G32_SFLOAT, 0); // ST
-		gpb.AddVertexAttribute(1, 0, VK_FORMAT_R8G8B8A8_UINT, 8); // RGBA
-		gpb.AddVertexAttribute(2, 0, VK_FORMAT_R32_SFLOAT, 12); // Q
-		gpb.AddVertexAttribute(3, 0, VK_FORMAT_R16G16_UINT, 16); // XY
-		gpb.AddVertexAttribute(4, 0, VK_FORMAT_R32_UINT, 20); // Z
-		gpb.AddVertexAttribute(5, 0, VK_FORMAT_R16G16_UINT, 24); // UV
-		gpb.AddVertexAttribute(6, 0, VK_FORMAT_R8G8B8A8_UNORM, 28); // FOG
-	}
+		AddVertexLayout(gpb);
 
 	// DepthStencil
-	static const VkCompareOp ztst[] = {
-		VK_COMPARE_OP_NEVER, VK_COMPARE_OP_ALWAYS, VK_COMPARE_OP_GREATER_OR_EQUAL, VK_COMPARE_OP_GREATER};
-	gpb.SetDepthState((p.dss.ztst != ZTST_ALWAYS || p.dss.zwe), p.dss.zwe, ztst[p.dss.ztst]);
+	SetDepthTest(gpb, p.dss);
 	if (p.dss.date)
 	{
 		const VkStencilOpState sos{VK_STENCIL_OP_KEEP, p.dss.date_one ? VK_STENCIL_OP_ZERO : VK_STENCIL_OP_KEEP,
@@ -9439,8 +9393,6 @@ void GSDeviceVK::InvalidateCachedState()
 
 	m_current_pipeline_layout = PipelineLayout::Undefined;
 	m_tfx_texture_descriptor_set = VK_NULL_HANDLE;
-	m_tfx_rt_descriptor_set = VK_NULL_HANDLE;
-	m_utility_descriptor_set = VK_NULL_HANDLE;
 }
 
 void GSDeviceVK::SetIndexBuffer(VkBuffer buffer)
@@ -10146,16 +10098,35 @@ void GSDeviceVK::AddCachedDynamicState(Vulkan::GraphicsPipelineBuilder& gpb)
 	gpb.AddDynamicState(VK_DYNAMIC_STATE_LINE_WIDTH);
 }
 
+void GSDeviceVK::AddVertexLayout(Vulkan::GraphicsPipelineBuilder& gpb)
+{
+	gpb.AddVertexBuffer(0, sizeof(GSVertex));
+	gpb.AddVertexAttribute(0, 0, VK_FORMAT_R32G32_SFLOAT, 0); // ST
+	gpb.AddVertexAttribute(1, 0, VK_FORMAT_R8G8B8A8_UINT, 8); // RGBA
+	gpb.AddVertexAttribute(2, 0, VK_FORMAT_R32_SFLOAT, 12); // Q
+	gpb.AddVertexAttribute(3, 0, VK_FORMAT_R16G16_UINT, 16); // XY
+	gpb.AddVertexAttribute(4, 0, VK_FORMAT_R32_UINT, 20); // Z
+	gpb.AddVertexAttribute(5, 0, VK_FORMAT_R16G16_UINT, 24); // UV
+	gpb.AddVertexAttribute(6, 0, VK_FORMAT_R8G8B8A8_UNORM, 28); // FOG
+}
+
+void GSDeviceVK::SetDepthTest(Vulkan::GraphicsPipelineBuilder& gpb, GSHWDrawConfig::DepthStencilSelector dss)
+{
+	static constexpr VkCompareOp ztst[] = {
+		VK_COMPARE_OP_NEVER, VK_COMPARE_OP_ALWAYS, VK_COMPARE_OP_GREATER_OR_EQUAL, VK_COMPARE_OP_GREATER};
+	gpb.SetDepthState((dss.ztst != ZTST_ALWAYS || dss.zwe), dss.zwe, ztst[dss.ztst]);
+}
+
 void GSDeviceVK::AddFeedbackLoopState(Vulkan::GraphicsPipelineBuilder& gpb, bool rt_loop, bool depth_loop,
 	bool raster_order) const
 {
 	// Declare the feedback loops on the PIPELINE, not just on the image layout and render pass.
 	//
-	// We put attachments into VK_IMAGE_LAYOUT_ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT (see
-	// UseFeedbackLoopLayout()) but never set the matching pipeline create flags. The spec requires
-	// them on any pipeline used while its attachments are in that layout, so omitting them is
-	// undefined behaviour rather than a missing optimisation — and strict mobile drivers (Adreno)
-	// are exactly where undefined shows up as intermittently stale attachment reads.
+	// Attachments go into VK_IMAGE_LAYOUT_ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT (see
+	// UseFeedbackLoopLayout()), and the spec requires the matching declaration on any pipeline used
+	// while its attachments are in that layout. Omitting it is undefined behaviour rather than a
+	// missing optimisation — and strict mobile drivers (Adreno) are exactly where undefined shows up
+	// as intermittently stale attachment reads.
 	// Ported from sashkinbro/EmuCoreX ("Fix Vulkan attachment feedback pipelines").
 	if (UseFeedbackLoopLayout())
 	{
@@ -10590,7 +10561,7 @@ void GSDeviceVK::DoRenderHW(GSHWDrawConfig& config)
 	// the GS thread's clock, so kicking at every boundary costs more there than the earlier
 	// start saves.
 	//
-	// Frames count as readback-prone for readback_window_frames after a synchronous readback,
+	// Frames count as readback-prone for READBACK_WINDOW_FRAMES after a synchronous readback,
 	// so a game that never reads back sees zero change.
 	//
 	// Do not read the threshold as a submit budget. It sets how often we *offer* to kick;
@@ -10622,8 +10593,7 @@ void GSDeviceVK::DoRenderHW(GSHWDrawConfig& config)
 	// 1 ms on the Duo whether the frame before kicked or not. The wait per draw does not shrink as
 	// kicks are added; the time budget this replaced compared kicks with the whole wait, which they
 	// shrink, and stopped kicking after about 28 a frame on The Getaway (RG 476H).
-	constexpr u32 readback_window_frames = 3;
-	const bool near_readback = m_readback_frame != ~0u && (m_frame - m_readback_frame) <= readback_window_frames;
+	const bool near_readback = NearReadback();
 	const bool no_pass_state = !config.ps.HasColorROV() && !config.ps.HasDepthROV() && !g_gs_device->GetColorClipTexture();
 	const bool at_pass_boundary = !InRenderPass() ||
 		(no_pass_state && !(config.rt && config.rt == m_current_render_target) && !(config.ds && config.ds == m_current_depth_target));
@@ -11405,32 +11375,17 @@ bool GSDeviceVK::RowIsPlain(const GSHWDrawConfig& config, GSTextureVK*& draw_rt,
 	// Nothing deferred or set up around the draw: no coalescing, no depth-as-colour sequence, no colour clip target, no
 	// kept target copy. Whether the in-pass kick is due is asked apart (RowKickDue): it depends on the GPU's progress,
 	// and what the row emitter decides from this answer must not.
-	const auto refuse = [](u32 why) {
-		if (GSDrawRows::s_stats) [[unlikely]]
-			GSDrawRows::stats.device_rows_refused[why]++;
+	if (GSConfig.CoalesceRenderPasses || IsDSInRTActive() || !InRenderPass() || GetColorClipTexture() || m_run_snapshot.tex)
 		return false;
-	};
-	if (GSConfig.CoalesceRenderPasses || IsDSInRTActive() || !InRenderPass())
-		return refuse(0);
-	if (m_run_snapshot.tex)
-		return refuse(6);
-	if (GetColorClipTexture())
-		return refuse(7);
 	// A plain draw: one pass of one pipeline, nothing read from the targets.
-	if (config.stencil_counter.enable || config.destination_alpha != GSHWDrawConfig::DestinationAlphaMode::Off ||
-		config.date_copy != GSAlphaBitLogicOp::NoDateCopy || config.require_one_barrier || config.require_full_barrier ||
-		config.blend_multi_pass.enable || config.alpha_second_pass.enable || config.colormask.logic_op != GSAlphaBitLogicOp::Off ||
-		config.ps.HasColorROV() || config.ps.HasDepthROV() || config.ps.colclip_hw || config.colclip_native_scale > 1.0f ||
-		config.tex_hazard != GSHWDrawConfig::TEX_HAZARD_NONE || config.road.clone_rt || config.road.rt_loop ||
-		config.road.depth_loop || config.road.depth_read || config.raster_order || config.IsFeedbackLoopRT(config.ps) ||
-		config.IsFeedbackLoopDepth(config.ps))
-		return refuse(1);
+	if (GSRunsPolicy::NeedsMoreThanADraw(config) || config.IsFeedbackLoopRT(config.ps) || config.IsFeedbackLoopDepth(config.ps))
+		return false;
 	// The open pass's own targets, as DoRenderHW keeps them: a draw without one of the two keeps the pass's.
 	draw_rt = static_cast<GSTextureVK*>(config.rt);
 	draw_ds = static_cast<GSTextureVK*>(config.ds);
 	keep_rt = keep_ds = false;
 	if (!((draw_rt && m_current_render_target == draw_rt) || (draw_ds && m_current_depth_target == draw_ds)))
-		return refuse(2);
+		return false;
 	if (!draw_rt && m_current_render_target && config.tex != m_current_render_target && draw_ds &&
 		m_current_render_target->GetSize() == draw_ds->GetSize())
 	{
@@ -11445,12 +11400,12 @@ bool GSDeviceVK::RowIsPlain(const GSHWDrawConfig& config, GSTextureVK*& draw_rt,
 	}
 	if (draw_rt != m_current_render_target || draw_ds != m_current_depth_target ||
 		(draw_rt && draw_rt->GetState() != GSTexture::State::Dirty) || (draw_ds && draw_ds->GetState() != GSTexture::State::Dirty))
-		return refuse(3);
+		return false;
 	// A pass opened over its draws holds only the rows inside it, as DoRenderHW keeps only such draws in it: nothing may
 	// render outside a pass's area. The others take the full path, which opens a wider pass.
 	if (m_narrow_render_area &&
 		!m_current_render_pass_area.rcontains(NarrowRenderArea(config.drawarea, (draw_rt ? draw_rt : draw_ds)->GetSize())))
-		return refuse(9);
+		return false;
 	// The open pass's feedback bits, kept on the draw where its road carries them (the draw reads nothing itself).
 	// Anything else would end the pass.
 	u32 loop = FeedbackLoopFlag_None;
@@ -11459,7 +11414,7 @@ bool GSDeviceVK::RowIsPlain(const GSHWDrawConfig& config, GSTextureVK*& draw_rt,
 	if (config.road.carry_depth && draw_ds)
 		loop |= m_current_framebuffer_feedback_loop & (FeedbackLoopFlag_ReadAndWriteDepth | FeedbackLoopFlag_ReadDepth);
 	if (loop != m_current_framebuffer_feedback_loop)
-		return refuse(5);
+		return false;
 	// Textures ready to sample without a clear or a transition, which would end the pass; none bound for ROV.
 	const auto ready = [](const GSTexture* t) {
 		const GSTextureVK* vt = static_cast<const GSTextureVK*>(t);
@@ -11468,7 +11423,7 @@ bool GSDeviceVK::RowIsPlain(const GSHWDrawConfig& config, GSTextureVK*& draw_rt,
 	const auto bound = [this](const GSTextureVK* t) { return t && t != m_null_texture.get(); };
 	if ((config.tex && (config.tex == config.rt || config.tex == config.ds || !ready(config.tex))) || (config.pal && !ready(config.pal)) ||
 		bound(m_tfx_textures[TFX_TEXTURE_RT_ROV]) || bound(m_tfx_textures[TFX_TEXTURE_DEPTH_ROV]))
-		return refuse(4);
+		return false;
 	return true;
 }
 
@@ -11476,13 +11431,7 @@ bool GSDeviceVK::RowKickDue()
 {
 	// In a readback-prone frame DoRenderHW may end the pass to submit (its in-pass kick). A draw the open pass keeps
 	// is never at a pass boundary, so only the in-pass offer can fire: the full path takes the draws where it would.
-	constexpr u32 readback_window_frames = 3;
-	if (m_readback_frame == ~0u || (m_frame - m_readback_frame) > readback_window_frames)
-		return false;
-	const bool due = m_draws_since_submit >= m_next_in_pass_kick_offer;
-	if (due && GSDrawRows::s_stats) [[unlikely]]
-		GSDrawRows::stats.device_rows_refused[8]++;
-	return due;
+	return NearReadback() && m_draws_since_submit >= m_next_in_pass_kick_offer;
 }
 
 bool GSDeviceVK::RowIsPlainOnce(const GSHWDrawConfig& config, GSTextureVK*& draw_rt, GSTextureVK*& draw_ds, bool& keep_rt,
@@ -11540,13 +11489,7 @@ void GSDeviceVK::DoDrawRow(GSHWDrawConfig& config, GSRowDeviceCache& cache)
 	GSTextureVK* draw_rt;
 	GSTextureVK* draw_ds;
 	bool keep_rt, keep_ds;
-	const bool plain = RowIsPlainOnce(config, draw_rt, draw_ds, keep_rt, keep_ds);
-	if (GSDrawRows::s_stats) [[unlikely]]
-	{
-		GSDrawRows::stats.device_rows++;
-		GSDrawRows::stats.device_rows_plain += plain;
-	}
-	if (!plain)
+	if (!RowIsPlainOnce(config, draw_rt, draw_ds, keep_rt, keep_ds))
 	{
 		RenderHW(config);
 		return;
@@ -11562,10 +11505,7 @@ void GSDeviceVK::DoDrawRow(GSHWDrawConfig& config, GSRowDeviceCache& cache)
 	}
 
 	// DoRenderHW's plain path, in its order.
-	m_draws_since_submit++;
-	m_frame_draws++;
-	if (m_date_copy.valid && config.colormask.wa)
-		m_date_copy.valid = false;
+	NoteRowDrawn(config);
 
 	const GSVector2i rtsize(config.rt ? config.rt->GetSize() : config.ds->GetSize());
 	SetVSConstantBuffer(config.cb_vs);
@@ -11622,8 +11562,9 @@ bool GSDeviceVK::RowFitsRunProgram(const GSHWDrawConfig& config, GSRunsPolicy::D
 	// The run program draws in the open pass, with the pipeline its feedback loop asks for where it has one (the row
 	// reads neither target: RowIsPlain); a row without a depth buffer draws with the pass's, which its depth state
 	// neither tests nor writes.
-	if (config.ps.colclip_hw || GSRunsPolicy::OutsidePS(config.ps) || GSRunsPolicy::OutsideVS(config.vs))
+	if (GSRunsPolicy::OutsidePS(config.ps) || GSRunsPolicy::OutsideVS(config.vs))
 		return false;
+	pxAssert(!GSRunsPolicy::NeedsMoreThanADraw(config) && !GetColorClipTexture());
 	GSRunsPolicy::TextureFacts tex;
 	if (config.tex)
 	{
@@ -11631,7 +11572,7 @@ bool GSDeviceVK::RowFitsRunProgram(const GSHWDrawConfig& config, GSRunsPolicy::D
 		tex.is_target = config.tex->IsRenderTargetOrDepthStencil();
 		tex.rgba8 = config.tex->GetFormat() == GSTexture::Format::Color;
 	}
-	d = GSRunsPolicy::Classify(config, tex, GetColorClipTexture() != nullptr);
+	d = GSRunsPolicy::Classify(config, tex);
 	return d.why == GSRunsPolicy::Refusal::None;
 }
 
@@ -11645,16 +11586,6 @@ VkSampler GSDeviceVK::RowSampler(const GSHWDrawConfig& config)
 		m_row_sampler = GetSampler(config.sampler);
 	}
 	return m_row_sampler;
-}
-
-void GSDeviceVK::NoteRowDrawn(const GSHWDrawConfig& config)
-{
-	// Still a draw waiting for the next submit, for the in-pass kick. It writes alpha: the shared DATE stencil copy is no
-	// longer true.
-	m_draws_since_submit++;
-	m_frame_draws++;
-	if (m_date_copy.valid && config.colormask.wa)
-		m_date_copy.valid = false;
 }
 
 bool GSDeviceVK::RowsJoin(GSHWDrawConfig& config, GSRowDeviceCache&)
@@ -11821,16 +11752,7 @@ bool GSDeviceVK::WriteHeldClassic(GSHWDrawConfig& config, GSRowDeviceCache& cach
 	}
 	h->index_range = m_cmd_set_index_range && !fixed_expand && config.nindices > 0;
 	if (h->index_range)
-	{
-		u16 lo = config.indices[0], hi = config.indices[0];
-		for (u32 i = 1; i < config.nindices; i++)
-		{
-			lo = std::min(lo, config.indices[i]);
-			hi = std::max(hi, config.indices[i]);
-		}
-		h->index_min = lo;
-		h->index_max = hi;
-	}
+		FindIndexRange(config.indices, config.nindices, h->index_min, h->index_max);
 	if (same_cb)
 	{
 		h->ubo[0] = hs.ubo[0];

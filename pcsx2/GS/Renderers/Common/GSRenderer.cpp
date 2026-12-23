@@ -10,6 +10,7 @@
 #include "GS/Renderers/Common/GSInterlaceModePolicy.h"
 #include "GS/Renderers/Common/GSPresentationPolicy.h"
 #include "GS/Renderers/Common/GSSnapshotPolicy.h"
+#include "GS/Renderers/Common/LibretroHandoff.h"
 #include "GS/DriverReport/GSDriverReport.h"
 #include "GS/GSDump.h"
 #include "GS/GSDumpBundle.h"
@@ -21,6 +22,9 @@
 #ifdef ENABLE_VULKAN
 #include "GS/Renderers/Vulkan/GSLsfg.h"
 #include "GS/Renderers/Vulkan/VKLibretro.h"
+#endif
+#ifdef ENABLE_OPENGL
+#include "GS/Renderers/OpenGL/GLLibretro.h"
 #endif
 #include "Host.h"
 #include "PerformanceMetrics.h"
@@ -1048,23 +1052,14 @@ void GSRenderer::SubmitVsync(u32 field, bool registers_written, const std::optio
 {
 	m_show_at_vsync = show;
 
-	// VSYNC is never queued: present runs on the MTGS thread behind a drain, so
+	// The vsync is never queued: present runs on the MTGS thread behind a drain, so
 	// the back thread stays off the GSDevice on present paths entirely (which
 	// is also what keeps SW + GL-present devices legal in queued modes).
 	DrainBackQueue();
 
-	GSBackQueue::VsyncRecord rec;
-	rec.field = field;
-	rec.registers_written = registers_written;
-	// The back thread advances the draw and transfer serials as it executes records, so this has
-	// to follow the drain.
-	rec.idle_frame = IsIdleFrame();
-	ExecVsyncRecord(rec);
-}
-
-void GSRenderer::ExecVsyncRecord(const GSBackQueue::VsyncRecord& rec)
-{
-	VSync(rec.field, rec.registers_written, rec.idle_frame);
+	// The back thread advances the draw and transfer serials as it executes records, so IsIdleFrame()
+	// has to follow the drain.
+	VSync(field, registers_written, IsIdleFrame());
 }
 
 #ifdef __ANDROID__
@@ -1092,11 +1087,25 @@ static GSVector4 RemotePlayArea(const GSVector4& draw_rect)
 }
 #endif
 
+static bool HasLibretroCanvas()
+{
+#ifdef ENABLE_VULKAN
+	if (VKLibretro::Active)
+		return true;
+#endif
+#ifdef ENABLE_OPENGL
+	if (GLLibretro::Active)
+		return true;
+#endif
+	return false;
+}
+
 void GSRenderer::ShowField(const GSFieldShow::Field& show)
 {
 	const u32 field = show.field;
 	const bool idle_frame = IsIdleFrame();
 	m_new_picture |= show.new_picture;
+	m_picture_since_present |= show.new_picture;
 
 	bool skip_frame = false;
 	if (GSConfig.SkipDuplicateFrames)
@@ -1126,29 +1135,19 @@ void GSRenderer::ShowField(const GSFieldShow::Field& show)
 		}
 	}
 
-	// ★ Manual frame skip and the max-presented-FPS cap. Both were fully implemented in GS.cpp with
-	// JNI setters wired to live UI controls, and both had ZERO readers — GSGetManualFrameSkip() and
-	// GSGetMaxPresentInterval() were never called, so the in-game "Frame Skip" picker (0..5) and the
-	// FPS cap silently did nothing. The GS.cpp comments named this exact function as the reader, so
-	// the consumer was lost rather than never written. Restored here.
-	//
-	// Manual skipping omits presentation only. Platform-opted FPS caps may additionally omit final
-	// composition after Merge() has verified the current outputs; emulation and GS writes still run.
-	m_fps_cap_present_skip = false;
+	// Frame Skip N presents one in every N + 1 of the fields duplicate skipping keeps. A field that was left out above is
+	// not counted: if it were, a game that repeats each picture could have a repeat at every field that is due, and none
+	// of its pictures would be presented.
+	if (!skip_frame)
 	{
-		const u32 manual_skip = GSGetManualFrameSkip();
-		if (manual_skip > 0)
-		{
-			// Present 1 frame in every (manual_skip + 1).
-			m_manual_frameskip_phase = (m_manual_frameskip_phase + 1) % (manual_skip + 1);
-			if (m_manual_frameskip_phase != 0)
-				skip_frame = true;
-		}
-		else
-		{
-			m_manual_frameskip_phase = 0;
-		}
+		m_manual_frameskip_phase = (m_manual_frameskip_phase + 1) % (GSGetManualFrameSkip() + 1);
+		skip_frame = m_manual_frameskip_phase != 0;
 	}
+
+	// The presented-FPS cap thins what is left. Duplicate skipping and Frame Skip omit presentation only. A field the cap
+	// leaves out may also go without its final composition, on platforms that opt in, once Merge() has verified the current
+	// outputs. Emulation and GS writes always run.
+	m_fps_cap_present_skip = false;
 	if (!skip_frame)
 	{
 		if (!GSGetPresentCapSuspended())
@@ -1261,8 +1260,7 @@ void GSRenderer::ShowField(const GSFieldShow::Field& show)
 	// this disjunction and nowhere else in the function — see its declaration.
 	if (skip_frame || skip_blank || g_gs_device->ShouldSkipPresentingFrame())
 	{
-		if (BeginPresentFrame(true))
-			EndPresentFrame();
+		BeginPresentFrame(true);
 
 		if (!skip_frame)
 			PerformanceMetrics::OnFrameShown();
@@ -1282,14 +1280,13 @@ void GSRenderer::ShowField(const GSFieldShow::Field& show)
 		bool metalfx_ran = false;
 		if (current && !blank_frame)
 		{
-#ifdef ENABLE_VULKAN
 			// Libretro: the output canvas is a backbuffer this side sizes, not
 			// a real window, so track the merged frame — expanded to the target
 			// aspect ratio (the internal-resolution screenshot rule) and
 			// clamped to the geometry advertised to the frontend — so internal
 			// upscale survives the present pass. Resize before the draw rect
 			// below is computed so the whole frame stays consistent.
-			if (VKLibretro::Active)
+			if (HasLibretroCanvas())
 			{
 				const float aspect = GetCurrentAspectRatioFloat(GetVideoMode() == GSVideoMode::SDTV_480P);
 				float fwidth = static_cast<float>(current->GetWidth());
@@ -1299,8 +1296,8 @@ void GSRenderer::ShowField(const GSFieldShow::Field& show)
 				else
 					fwidth = fheight * aspect;
 				const float clamp_scale = std::min({1.0f,
-					static_cast<float>(VKLibretro::kMaxCanvasWidth) / fwidth,
-					static_cast<float>(VKLibretro::kMaxCanvasHeight) / fheight});
+					static_cast<float>(LIBRETRO_MAX_CANVAS_WIDTH) / fwidth,
+					static_cast<float>(LIBRETRO_MAX_CANVAS_HEIGHT) / fheight});
 				const u32 canvas_width = std::max(1, static_cast<int>(std::lround(fwidth * clamp_scale)));
 				const u32 canvas_height = std::max(1, static_cast<int>(std::lround(fheight * clamp_scale)));
 				if (canvas_width != static_cast<u32>(g_gs_device->GetWindowWidth()) ||
@@ -1310,7 +1307,6 @@ void GSRenderer::ShowField(const GSFieldShow::Field& show)
 					ImGuiManager::WindowResized();
 				}
 			}
-#endif
 
 			src_rect = CalculateDrawSrcRect(current, m_real_size);
 			src_uv = GSVector4(src_rect) / GSVector4(current->GetSize()).xyxy();
@@ -1415,6 +1411,9 @@ void GSRenderer::ShowField(const GSFieldShow::Field& show)
 
 		if (BeginPresentFrame(false))
 		{
+			if (std::exchange(m_picture_since_present, false))
+				g_gs_device->NotePresentHasNewPicture();
+
 			if (current && !blank_frame)
 			{
 				const u64 current_time = Common::Timer::GetCurrentValue();
@@ -1468,12 +1467,9 @@ void GSRenderer::VSync(u32 field, bool registers_written, bool idle_frame)
 			DumpTransferImages();
 
 		if (GSConfig.SaveFrameStats)
-		{
-			m_perfmon_frame = g_perfmon - m_perfmon_frame;
-			m_perfmon_frame.Dump(GetDrawDumpPath("%05lld_f%05lld_frame_stats.txt", s_n, g_perfmon.GetFrame()), GSIsHardwareRenderer());
-			m_perfmon_frame = g_perfmon;
-		}
+			(g_perfmon - m_perfmon_frame).Dump(GetDrawDumpPath("%05lld_f%05lld_frame_stats.txt", s_n, g_perfmon.GetFrame()), GSIsHardwareRenderer());
 	}
+	m_perfmon_frame = g_perfmon;
 
 	if (m_show_at_vsync)
 		ShowField(*m_show_at_vsync);

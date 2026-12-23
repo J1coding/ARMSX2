@@ -33,7 +33,8 @@
 #include "GameList.h"
 #include "GameDatabase.h"
 #include "GS/GSPerfMon.h"
-#include "GS/PanelRequest.h"
+#include "GS/PanelRecord.h"
+#include "GS/PanelSync.h"
 #include "GS/GSUtil.h" // GSUtil::AndroidAutoPrefersVulkan (Auto renderer steering)
 #include "GS/Renderers/Common/GSDevice.h" // GSDevice::SetShaderChainParams (shader chain params)
 #include "GS/Renderers/Vulkan/VKShaderCache.h"
@@ -203,6 +204,7 @@ static JNIEnv env_main;
 static JavaVM*    s_jvm              = nullptr;
 static jclass     s_NativeApp_class  = nullptr;  // GlobalRef
 static jmethodID  s_vmSetPaused_mid  = nullptr;
+static jmethodID  s_onDiscProgramStarted_mid = nullptr;
 static jmethodID  s_onPadRumble_mid  = nullptr;
 static jmethodID  s_playSound_mid    = nullptr;
 static jmethodID  s_onAutoTuneCommitted_mid = nullptr;
@@ -459,6 +461,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_initialize(JNIEnv *env, jclass clazz,
         s_NativeApp_class = static_cast<jclass>(env->NewGlobalRef(local));
         env->DeleteLocalRef(local);
         s_vmSetPaused_mid = env->GetStaticMethodID(s_NativeApp_class, "vmSetPaused", "(Z)V");
+        s_onDiscProgramStarted_mid = env->GetStaticMethodID(s_NativeApp_class, "onDiscProgramStarted", "(Ljava/lang/String;)V");
         s_onPadRumble_mid = env->GetStaticMethodID(s_NativeApp_class, "onPadRumble", "(III)V");
         s_playSound_mid   = env->GetStaticMethodID(s_NativeApp_class, "playSound", "(Ljava/lang/String;)V");
         s_onAutoTuneCommitted_mid = env->GetStaticMethodID(s_NativeApp_class, "onAutoTuneCommitted",
@@ -678,7 +681,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_initialize(JNIEnv *env, jclass clazz,
 
     // Bind the JNI-backed HTTP downloader's class + method IDs while we
     // still have a Java-thread env. Worker threads spawned from
-    // HTTPDownloaderAndroid::StartRequest don't have a class loader, so
+    // HTTPDownloaderThreaded::StartRequest don't have a class loader, so
     // FindClass would fail there — these globals must be cached up front.
     HTTPDownloaderAndroid::BindFromJNI(env);
 }
@@ -732,14 +735,18 @@ Java_kr_co_iefriends_pcsx2_NativeApp_getGameTitle(JNIEnv *env, jclass clazz,
         // fast boot (the menu asks for the CRC, which is 0 until the game's ELF runs) that failed the
         // boot's disc read at the BIOS hand-off, and the BIOS menu came up instead of the game.
         // PCSX2's own callers (the game list refresh, IsoHasher) take this lock the same way. An
-        // ELF is read from its own file and never touches the CDVD.
-        const bool is_elf = VMManager::IsElfFileName(_szPath.c_str());
+        // ELF is read from its own file, and touches the CDVD only when the player gave it a disc.
+        // With no game running the lock is held for one image at a time, by the achievements
+        // library's hashing, so wait for that.
+        const bool reads_disc = !VMManager::IsElfFileName(_szPath.c_str()) ||
+            !VMManager::GetDiscOverrideFromGameSettings(_szPath).empty();
         Error cdvd_error;
-        if (is_elf || cdvdLock(&cdvd_error))
+        if (!reads_disc ||
+            cdvdLock(&cdvd_error, VMManager::HasValidVM() ? std::chrono::milliseconds::zero() : CDVD_LOCK_WAIT))
         {
             if (GameList::PopulateEntryFromPath(_szPath, &temp_entry))
                 entry = &temp_entry;
-            if (!is_elf)
+            if (reads_disc)
                 cdvdUnlock();
         }
     }
@@ -1236,6 +1243,116 @@ Java_kr_co_iefriends_pcsx2_NativeApp_getCustomDriverStatus(JNIEnv *env, jclass) 
     return env->NewStringUTF(w.TakeString().c_str());
 }
 
+static std::int64_t PanelRecordNow() {
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+// The surface layer changed its refresh rate request to Android (0 withdraws it).
+extern "C"
+JNIEXPORT void JNICALL
+Java_kr_co_iefriends_pcsx2_NativeApp_notePanelVote(JNIEnv*, jclass, jfloat hz, jboolean accepted) {
+    PanelSync::Record::Change change;
+    change.kind = PanelSync::Record::Kind::Vote;
+    change.event = accepted == JNI_TRUE;
+    change.value = hz;
+    change.display = PanelSync::display_rate.load(std::memory_order_acquire);
+    change.guest = PanelSync::guest_rate.load(std::memory_order_relaxed);
+    PanelSync::record.Note(change, PanelRecordNow());
+}
+
+// Whether to ask Android for the screen's mode at the game's own rate: the panel lock would follow there.
+extern "C"
+JNIEXPORT jboolean JNICALL
+Java_kr_co_iefriends_pcsx2_NativeApp_panelLockWantsMode(JNIEnv*, jclass) {
+    return PanelSync::wants_mode.load(std::memory_order_relaxed) ? JNI_TRUE : JNI_FALSE;
+}
+
+// The display-timing record of this game session, as JSON, for a problem report: the current state of
+// each decision, the last changes oldest first, and counts for the session. Built only when asked.
+extern "C"
+JNIEXPORT jstring JNICALL
+Java_kr_co_iefriends_pcsx2_NativeApp_getPanelReport(JNIEnv *env, jclass) {
+    using Kind = PanelSync::Record::Kind;
+    const PanelSync::Record::Snapshot snap = PanelSync::record.Take(PanelRecordNow());
+    static constexpr const char* kinds[] = {"limiter", "vote", "display"};
+    static constexpr const char* modes[] = {"immediate", "mailbox", "fifo", "fifo_relaxed"};
+    const auto pick = [](const char* const* names, size_t count, unsigned i) { return i < count ? names[i] : "unknown"; };
+    GSDriverReport::JsonWriter w;
+    const auto change_fields = [&](const PanelSync::Record::Change& c) {
+        switch (c.kind) {
+            case Kind::Limiter:
+                w.KeyBool("follows", c.event != 0);
+                w.KeyString("reason", PanelSync::Name(c.reason));
+                break;
+            case Kind::Vote:
+                w.KeyDouble("hz", c.value);
+                w.KeyBool("accepted", c.event != 0);
+                break;
+            default:
+                break;
+        }
+        w.KeyDouble("display_hz", c.display);
+        w.KeyDouble("guest_hz", c.guest);
+    };
+    w.BeginObject();
+    // False in a process that never booted a game, such as a crash report made on the next launch.
+    w.KeyBool("valid", snap.valid);
+    w.KeyInt("now_ms", snap.now / 1000000);
+    w.KeyDouble("display_hz", PanelSync::display_rate.load(std::memory_order_acquire));
+    for (size_t k = 0; k < static_cast<size_t>(Kind::Display); k++) {
+        w.Key(kinds[k]);
+        if (!snap.seen[k]) {
+            w.Null();
+            continue;
+        }
+        w.BeginObject();
+        change_fields(snap.last[k]);
+        w.EndObject();
+    }
+    const s32 present = PanelSync::record.present_mode.load(std::memory_order_relaxed);
+    w.KeyString("present_mode", present < 0 ? "none" : pick(modes, std::size(modes), static_cast<unsigned>(present)));
+    w.KeyUInt("images", PanelSync::record.images.load(std::memory_order_relaxed));
+    w.KeyInt("vsync_period_ns", PanelSync::record.period.load(std::memory_order_relaxed));
+    w.KeyInt("android_period_ns", PanelSync::record.mode.load(std::memory_order_relaxed));
+    // The game's speed against its own rate while the lock follows the panel, the phase loop's offset to
+    // the vsync, the last margin it judged (latch minus finished, tenth percentile), the same pictures' median time
+    // from the present call to the screen, and whether it holds.
+    w.KeyDouble("followed_rate", PanelSync::followed_rate.load(std::memory_order_relaxed));
+    w.KeyInt("phase_offset_ns", PanelSync::phase_offset.load(std::memory_order_relaxed));
+    w.KeyInt("margin_ns", PanelSync::record.margin.load(std::memory_order_relaxed));
+    w.KeyInt("shown_after_ns", PanelSync::record.shown.load(std::memory_order_relaxed));
+    w.KeyBool("phase_held", PanelSync::record.held.load(std::memory_order_relaxed));
+    w.Key("changes");
+    w.BeginArray();
+    for (size_t i = 0; i < snap.count; i++) {
+        const PanelSync::Record::Change& c = snap.changes[i];
+        w.BeginObject();
+        w.KeyInt("t_ms", c.ns / 1000000);
+        w.KeyString("what", pick(kinds, std::size(kinds), static_cast<unsigned>(c.kind)));
+        change_fields(c);
+        if (c.kind == Kind::Display)
+            w.KeyDouble("hz", c.value);
+        w.EndObject();
+    }
+    w.EndArray();
+    w.KeyUInt("changes_total", snap.total);
+    w.Key("reasons");
+    w.BeginObject();
+    for (size_t i = 0; i < snap.reasons.size(); i++)
+        if (snap.reasons[i])
+            w.KeyUInt(PanelSync::Name(static_cast<PanelSync::Reason>(i)), snap.reasons[i]);
+    w.EndObject();
+    w.Key("clock_restarts");
+    w.BeginObject();
+    for (size_t i = 1; i < snap.restarts.size(); i++)
+        w.KeyUInt(PanelSync::Name(static_cast<PanelSync::Restart>(i)), snap.restarts[i]);
+    w.EndObject();
+    w.KeyUInt("vote_changes", snap.votes);
+    w.EndObject();
+    return env->NewStringUTF(w.TakeString().c_str());
+}
+
 // The live clock state and thermal zones, as JSON, for a "running slow" report. Unlike the perf
 // snapshot this needs no VM: the question is whether the device is clamped (governor, policy max,
 // thermal), and the policy fields do not depend on load. Read on the caller's thread; file reads
@@ -1261,6 +1378,8 @@ Java_kr_co_iefriends_pcsx2_NativeApp_getPerfSnapshot(JNIEnv *env, jclass) {
         w.KeyDouble("vps", PerformanceMetrics::GetInternalFPS());
         w.KeyDouble("nominal_fps", VMManager::GetFrameRate());
         w.KeyDouble("speed_percent", PerformanceMetrics::GetSpeed());
+        // Full speed while the panel lock runs the game at the panel's rate.
+        w.KeyDouble("followed_rate", VMManager::GetFollowedRate());
         w.KeyDouble("ee_percent", PerformanceMetrics::GetCPUThreadUsage());
         w.KeyDouble("gs_percent", PerformanceMetrics::GetGSThreadUsage());
         if (PerformanceMetrics::HasGSBackThread())
@@ -1279,6 +1398,8 @@ Java_kr_co_iefriends_pcsx2_NativeApp_getPerfSnapshot(JNIEnv *env, jclass) {
         w.KeyDouble("frame_ms_avg", PerformanceMetrics::GetAverageFrameTime());
         w.KeyDouble("frame_ms_min", PerformanceMetrics::GetMinimumFrameTime());
         w.KeyDouble("frame_ms_max", PerformanceMetrics::GetMaximumFrameTime());
+        // Since the game booted: a swap chain rebuilt in a loop shows as a large count here.
+        w.KeyUInt("swapchain_rebuilds", PerformanceMetrics::GetSwapChainRebuilds());
     }
     w.EndObject();
     return env->NewStringUTF(w.TakeString().c_str());
@@ -2057,23 +2178,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_setFpsCap(JNIEnv *env, jclass clazz,
     // No RetroAchievements guard needed: capping the present rate is not a
     // slowdown (game logic still advances in real time), so hardcore is fine.
     const u32 fps = (p_fps > 0) ? static_cast<u32>(std::min(p_fps, 1000)) : 0u;
-    u64 interval = 0;
-    if (fps > 0)
-    {
-        // Arbitrary present-rate cap: present at most once per (1/fps) seconds. The
-        // GS-thread accumulator pacer (GSRenderer::VSync) holds this average rate
-        // for ANY target (e.g. 47/55 for per-game golden-spot tuning), not just
-        // whole divisions of the source. Capping at/above the game's own rate
-        // can't drop frames (the source produces no more), so treat that as off.
-        const double native = static_cast<double>(VMManager::GetFrameRate()); // ~59.94 / 50
-        if (static_cast<double>(fps) < native - 0.5)
-            interval = static_cast<u64>(static_cast<double>(GetTickFrequency()) / static_cast<double>(fps));
-        // else interval stays 0 → off (no effective cap)
-    }
-    if (interval != GSGetMaxPresentInterval())
-        PanelSync::request.Invalidate();
-    GSSetMaxPresentFps(fps, interval);
-    Console.WriteLnFmt("@@ANDROID_FPSCAP@@ fps={} interval_ticks={}", fps, interval);
+    VMManager::SetAndroidFrameCap(fps);
 }
 
 extern "C"
@@ -2118,12 +2223,10 @@ extern "C"
 JNIEXPORT void JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_setFrameSkip(JNIEnv *env, jclass clazz,
                                                   jint p_skip) {
-    // Manual frameskip for low-end devices: present 1 of every (skip+1) frames.
-    // Applied live on the GS thread via GSRenderer::VSync; emulation still runs
-    // every frame (this is a present/GPU-side skip, not an emulation skip).
+    // Manual frameskip for low-end devices: present 1 of every (skip+1) fields that
+    // duplicate skipping keeps. Applied live on the GS thread in GSRenderer::ShowField;
+    // emulation still runs every frame (this is a present/GPU-side skip, not an emulation skip).
     const u32 skip = static_cast<u32>(std::clamp(static_cast<int>(p_skip), 0, 5));
-    if (skip != GSGetManualFrameSkip())
-        PanelSync::request.Invalidate();
     GSSetManualFrameSkip(skip);
     Console.WriteLnFmt("@@ANDROID_FRAMESKIP@@ frames={}", skip);
 }
@@ -3897,9 +4000,14 @@ Java_kr_co_iefriends_pcsx2_NativeApp_setDisplayRefreshRate(JNIEnv *env, jclass c
     std::lock_guard<std::mutex> lock(s_window_mutex);
     const float rate = p_hz > 1.0f ? p_hz : 0.0f;
     if (s_window_refresh_rate != rate) {
-        PanelSync::request.Invalidate();
         s_window_refresh_rate = rate;
         PanelSync::display_rate.store(rate, std::memory_order_release);
+        PanelSync::display_changes.fetch_add(1, std::memory_order_relaxed);
+        PanelSync::Record::Change change;
+        change.kind = PanelSync::Record::Kind::Display;
+        change.display = change.value = rate;
+        change.guest = PanelSync::guest_rate.load(std::memory_order_relaxed);
+        PanelSync::record.Note(change, PanelRecordNow());
     }
 }
 
@@ -3917,7 +4025,6 @@ Java_kr_co_iefriends_pcsx2_NativeApp_onNativeSurfaceChanged(JNIEnv *env, jclass 
                                                             jobject p_surface, jint p_width, jint p_height) {
     {
         std::lock_guard<std::mutex> lock(s_window_mutex);
-        PanelSync::request.Invalidate();
         if(s_window) {
             ANativeWindow_release(s_window);
             s_window = nullptr;
@@ -3949,7 +4056,6 @@ JNIEXPORT void JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_onNativeSurfaceDestroyed(JNIEnv *env, jclass clazz) {
     {
         std::lock_guard<std::mutex> lock(s_window_mutex);
-        PanelSync::request.Invalidate();
         s_window_refresh_rate = 0.0f;
         PanelSync::display_rate.store(0.0f, std::memory_order_release);
         if(s_window) {
@@ -4066,7 +4172,7 @@ void Host::BeginPresentFrame() {
         const u32 last_uploads = s_total_uploads;
 
         static constexpr auto update_stat = [](GSPerfMon::counter_t counter, u64& dst, double& last) {
-            // perfmon resets every 30 frames to zero
+            // The counters only go back to zero when the GS is reopened.
             const double val = g_perfmon.GetCounter(counter);
             dst += static_cast<u64>((val < last) ? val : (val - last));
             last = val;
@@ -4202,6 +4308,18 @@ void Host::OnGameChanged(const std::string& title, const std::string& elf_overri
     // It is on the call when the game's own program starts.
     if (game_loaded) {
         PostMaliSX2NoticeIfDue();
+    }
+
+    // The program that runs is the boot program of the disc in the drive: a boot has got there, or
+    // the disc Swap Disc put in has started. This is the CPU thread, which the app created in Java.
+    JNIEnv* env = nullptr;
+    if (current_crc != 0 && current_crc == disc_crc && s_jvm && s_onDiscProgramStarted_mid &&
+        s_jvm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) == JNI_OK) {
+        jstring serial = env->NewStringUTF(disc_serial.c_str());
+        env->CallStaticVoidMethod(s_NativeApp_class, s_onDiscProgramStarted_mid, serial);
+        if (env->ExceptionCheck())
+            env->ExceptionClear();
+        env->DeleteLocalRef(serial);
     }
 }
 
@@ -4715,9 +4833,9 @@ Java_kr_co_iefriends_pcsx2_NativeApp_flushShaderCache(JNIEnv *env, jclass clazz)
     //
     // This only asks the shader cache's background writer to save now rather than at its next pass;
     // the serialisation and the write happen on that thread, never on the UI or GS thread. The request
-    // is still posted to the GS thread, through the CPU thread (MTGS::RunOnGSThread writes the EE-owned
-    // MTGS ring and must not be posted from the UI thread), because the GS thread owns the cache's
-    // lifetime: from here it could be destroyed underneath us.
+    // is still posted to the GS thread, through the CPU thread (the only one that may write the MTGS
+    // ring), because the GS thread owns the cache's lifetime: from here it could be destroyed
+    // underneath us.
     //
     // Fire-and-forget: the UI thread never waits (onPause is on a deadline). Rate-limited only against a
     // burst of lifecycle events: a save writes nothing when nothing changed since the last one, and a
@@ -4888,13 +5006,12 @@ Java_kr_co_iefriends_pcsx2_NativeApp_saveStateToSlot(JNIEnv *env, jclass clazz, 
     if (!pause_guard.parked())
         return fail("cpu_thread_not_parked");
     // Parking stops the EE, but it does not make THIS thread the CPU thread — and a save is not
-    // merely a read of VM state. SaveState_DownloadState freezes the GS through MTGS::Freeze, and
-    // the screenshot goes through MTGS::RunOnGSThread; both push to the MTGS ring, whose write
-    // position is single-producer and owned by the CPU thread. Pushing from JNI races whatever the
-    // CPU thread posts from its own paused idle loop, which keeps calling
-    // Host::PumpMessagesOnCPUThread() every 16 ms — a live GS-settings apply or a window resize
-    // queued from the UI lands there and pushes to the same ring. RunOnGSThread asserts exactly
-    // this, which is how it surfaced: an assert-enabled build aborts on the screenshot every time.
+    // merely a read of VM state. SaveState_DownloadState freezes the GS through MTGS::Freeze, which
+    // pushes to the MTGS ring, whose write position is single-producer and owned by the CPU thread.
+    // Pushing from JNI races whatever the CPU thread posts from its own paused idle loop, which keeps
+    // calling Host::PumpMessagesOnCPUThread() every 16 ms — a live GS-settings apply or a window
+    // resize queued from the UI lands there and pushes to the same ring. The freeze and the
+    // screenshot then wait with MTGS::WaitGS, which asserts the CPU thread in a development build.
     //
     // So marshal, the way commitSettings and changeDisc above already do. The park stays: it stops
     // the EE for the inline zip (zip_on_thread=false) and holds the audio pause the picker is built
@@ -5006,8 +5123,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_loadStateFromSlot(JNIEnv *env, jclass clazz
         return fail("cpu_thread_not_parked");
     // Marshalled for the same reason as saveStateToSlot: a load pushes to the single-producer MTGS
     // ring (MTGS::Freeze) and resets the recompiler code caches, both of which belong to the CPU
-    // thread. No assert fires on this one only because Freeze pushes its packet directly instead of
-    // going through RunOnGSThread — the violation is identical, it is just unpoliced.
+    // thread.
     //
     // A normal LoadState does not present (only the input-recording path does), so the restored
     // frame isn't shown until the game draws its next frame. When the game is already running
@@ -5201,6 +5317,36 @@ Java_kr_co_iefriends_pcsx2_NativeApp_getSaveStateImage(JNIEnv *env, jclass clazz
     jbyteArray result = env->NewByteArray(length);
     if (result)
         env->SetByteArrayRegion(result, 0, length, reinterpret_cast<const jbyte*>(data->data()));
+    return result;
+}
+
+// name, text, name, text, ... as bytes: a pnach is not always valid UTF-8, which NewStringUTF needs.
+extern "C"
+JNIEXPORT jobjectArray JNICALL
+Java_kr_co_iefriends_pcsx2_NativeApp_getBundledPnachFiles(JNIEnv *env, jclass, jstring p_prefix) {
+    const std::vector<std::pair<std::string, std::string>> files =
+        Patch::GetBundledPnachFiles(GetJavaString(env, p_prefix));
+
+    const jclass bytes_class = env->FindClass("[B");
+    jobjectArray result = env->NewObjectArray(static_cast<jsize>(files.size() * 2), bytes_class, nullptr);
+    if (!result)
+        return nullptr;
+
+    jsize index = 0;
+    const auto add = [&](const std::string& s) {
+        const jsize length = static_cast<jsize>(s.size());
+        jbyteArray bytes = env->NewByteArray(length);
+        if (!bytes)
+            return false;
+        env->SetByteArrayRegion(bytes, 0, length, reinterpret_cast<const jbyte*>(s.data()));
+        env->SetObjectArrayElement(result, index++, bytes);
+        env->DeleteLocalRef(bytes);
+        return true;
+    };
+    for (const auto& [name, text] : files) {
+        if (!add(name) || !add(text))
+            return nullptr;
+    }
     return result;
 }
 
@@ -5700,12 +5846,10 @@ void Host::RunOnCPUThread(std::function<void()> function, bool block /* = false 
     wait_cv.wait(wait_lock, [&]() { return done; });
 }
 
-// Post to the GS thread from anywhere. Mirrors pcsx2-qt's implementation (QtHost.cpp) — the
-// MTGS ring is single-producer and s_WritePos belongs to the CPU thread, so a UI-thread caller
-// must hop to the CPU thread FIRST and let it push the packet. Our JNI entry points run on the
-// Android UI thread and on Dispatchers.IO, so this is the only correct way for them to reach the
-// GS thread; calling MTGS::RunOnGSThread() directly from JNI is the bug this replaces (and now
-// trips a dev assert inside MTGS::RunOnGSThread).
+// Post to the GS thread from anywhere. The MTGS ring is single-producer and s_WritePos belongs to
+// the CPU thread, so the call hops to the CPU thread first, which pushes the packet. Our JNI entry
+// points run on the Android UI thread and on Dispatchers.IO. MTGS::RunOnGSThread() makes the same
+// hop for a caller on another thread; this one queues for the CPU thread's callers too.
 //
 // Fire-and-forget: the CPU thread drains its queue every vsync via PollInputOnCPUThread(), and
 // while paused via the run loop's 16 ms tick. We deliberately never block the UI thread here —
@@ -6606,7 +6750,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_extractIsoToHostfs(JNIEnv* env, jclass, jst
     }
 
     Error error;
-    if (!cdvdLock(&error)) {
+    if (!cdvdLock(&error, CDVD_LOCK_WAIT)) {
         Console.Error("extractIsoToHostfs: cdvdLock failed");
         return -1;
     }
@@ -6626,7 +6770,8 @@ Java_kr_co_iefriends_pcsx2_NativeApp_extractIsoToHostfs(JNIEnv* env, jclass, jst
             // disc keeps plenty below the root (Outbreak has /PROG and /NTGUI2). A flat copy of
             // the root silently produced a folder missing most of the game.
             std::function<void(const std::string&)> copy_dir = [&](const std::string& dir) {
-                for (const std::string& name : iso.GetFilesInDirectory(dir, &error)) {
+                Error list_error;
+                for (const std::string& name : iso.GetFilesInDirectory(dir, &list_error)) {
                     // Discs list files as NAME;1 -- the ISO9660 version suffix. Strip it, or every
                     // filename the game asks for by name misses.
                     const std::string clean(IsoReader::RemoveVersionIdentifierFromPath(name));
@@ -6700,15 +6845,18 @@ Java_kr_co_iefriends_pcsx2_NativeApp_extractIsoToHostfs(JNIEnv* env, jclass, jst
                     }
                     written++;
                 }
+                if (list_error.IsValid())
+                    Console.ErrorFmt("extractIsoToHostfs: files of directory '{}' are missing: {}", dir, list_error.GetDescription());
             };
             copy_dir(std::string());
             Console.WriteLnFmt("extractIsoToHostfs: wrote {} file(s) to {}", written, dest);
         }
         DoCDVDclose();
     }
-    cdvdUnlock();
-    // Leave CDVD pointing at nothing, so a later boot cannot inherit this ISO by accident.
+    // Leave CDVD pointing at nothing, so a later boot cannot inherit this ISO by accident. Before the
+    // unlock: a boot that waits for the lock opens its own disc as soon as it is free.
     CDVDsys_ChangeSource(CDVD_SourceType::NoDisc);
+    cdvdUnlock();
     return written;
 }
 

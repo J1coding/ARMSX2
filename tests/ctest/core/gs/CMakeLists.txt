@@ -33,6 +33,8 @@ add_pcsx2_test(gs_vertex_tests
 	gs_stream_ring_growth_tests.cpp
 	gs_gpu_driver_profile_tests.cpp
 	gs_driver_report_tests.cpp
+	gs_perfmon_tests.cpp
+	gs_draw_config_dump_tests.cpp
 	gs_vulkan_device_rules_tests.cpp
 	gs_vk_cached_dynamic_state_tests.cpp
 	gs_vk_builder_limits_tests.cpp
@@ -73,6 +75,7 @@ add_pcsx2_test(gs_vertex_tests
 	gs_sw_depth_walk_tests.cpp
 	gs_sw_span_seed_tests.cpp
 	gs_sw_fog_blend_tests.cpp
+	gs_block_range_tests.cpp
 	gs_local_memory_move_tests.cpp
 	gs_local_memory_write_stamp_tests.cpp
 	gs_local_memory_write_source_bounds_tests.cpp

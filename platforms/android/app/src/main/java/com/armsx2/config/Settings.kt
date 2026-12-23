@@ -414,8 +414,9 @@ data class DisplaySettings(
     val antiBlur: Boolean = true,
     /** EmuCore/GS/disable_interlace_offset — disable interlace offset. Default off. */
     val disableInterlaceOffset: Boolean = false,
-    /** EmuCore/GS/SyncToHostRefreshRate — pace emulation to the host refresh. Default off. */
-    val syncToHostRefresh: Boolean = false,
+    /** EmuCore/GS/PanelSync — time the game to the screen's refresh. Default on. Replaces
+     *  EmuCore/GS/SyncToHostRefreshRate, which Android no longer uses. */
+    val panelSync: Boolean = true,
     /** EmuCore/GS/DisableFramebufferFetch — disable the framebuffer-fetch path. Default off. */
     val disableFramebufferFetch: Boolean = false,
     /** EmuCore/GS/DisableSwapChainPreRotation — leave the screen's rotation to the compositor instead
@@ -698,8 +699,8 @@ data class NetworkSettings(
     val dev9Dns2: String = "0.0.0.0",
     val dev9AutoMask: Boolean = true,
     val dev9AutoGateway: Boolean = true,
-    val dev9ModeDns1: String = "Auto",
-    val dev9ModeDns2: String = "Auto",
+    val dev9ModeDns1: String = "Internal",
+    val dev9ModeDns2: String = "None",
     /** DEV9/Eth/Hosts — hostname->IP overrides consulted by the INTERNAL DNS server
      *  (DNS mode = Internal). For private/fan servers that redirect specific hostnames. */
     val dev9EthHosts: List<Dev9HostMapping> = emptyList(),
@@ -1135,11 +1136,11 @@ data class Settings(
         put("DEV9/Eth", "Mask", "string", network.dev9Mask.ifEmpty { "0.0.0.0" })
         put("DEV9/Eth", "Gateway", "string", network.dev9Gateway.ifEmpty { "0.0.0.0" })
         put("DEV9/Eth", "DNS1", "string", network.dev9Dns1.ifEmpty { "0.0.0.0" })
-        put("DEV9/Eth", "DNS2", "string", network.dev9Dns2.ifEmpty { "0.0.0.0" })
+        put("DEV9/Eth", "DNS2", "string", if (network.dev9ModeDns2 == "None" || network.dev9ModeDns2.isEmpty()) "0.0.0.0" else network.dev9Dns2.ifEmpty { "0.0.0.0" })
         put("DEV9/Eth", "AutoMask", "bool", network.dev9AutoMask.toString())
         put("DEV9/Eth", "AutoGateway", "bool", network.dev9AutoGateway.toString())
-        put("DEV9/Eth", "ModeDNS1", "string", network.dev9ModeDns1.ifEmpty { "Auto" })
-        put("DEV9/Eth", "ModeDNS2", "string", network.dev9ModeDns2.ifEmpty { "Auto" })
+        put("DEV9/Eth", "ModeDNS1", "string", network.dev9ModeDns1.ifEmpty { "Internal" })
+        put("DEV9/Eth", "ModeDNS2", "string", if (network.dev9ModeDns2 == "None") "Manual" else network.dev9ModeDns2.ifEmpty { "Manual" })
         // Internal-DNS host overrides. Count gates how many Host{i} sections the core reads.
         put("DEV9/Eth/Hosts", "Count", "int", network.dev9EthHosts.size.toString())
         network.dev9EthHosts.forEachIndexed { i, h ->
@@ -1450,7 +1451,8 @@ data class Settings(
                 showOverscan = boolAt("EmuCore/GS/pcrtc_overscan") ?: this.display.showOverscan,
                 antiBlur = boolAt("EmuCore/GS/pcrtc_antiblur") ?: this.display.antiBlur,
                 disableInterlaceOffset = boolAt("EmuCore/GS/disable_interlace_offset") ?: this.display.disableInterlaceOffset,
-                syncToHostRefresh = boolAt("EmuCore/GS/SyncToHostRefreshRate") ?: this.display.syncToHostRefresh,
+                panelSync = boolAt("EmuCore/GS/PanelSync") ?: boolAt("EmuCore/GS/SyncToHostRefreshRate")?.not()
+                    ?: this.display.panelSync,
                 disableFramebufferFetch = boolAt("EmuCore/GS/DisableFramebufferFetch") ?: this.display.disableFramebufferFetch,
                 disableSwapChainPreRotation = boolAt("EmuCore/GS/DisableSwapChainPreRotation") ?: this.display.disableSwapChainPreRotation,
                 hwRov = boolAt("EmuCore/GS/HWROV") ?: this.display.hwRov,
@@ -1579,7 +1581,11 @@ data class Settings(
                 dev9AutoMask = boolAt("DEV9/Eth/AutoMask") ?: this.network.dev9AutoMask,
                 dev9AutoGateway = boolAt("DEV9/Eth/AutoGateway") ?: this.network.dev9AutoGateway,
                 dev9ModeDns1 = strAt("DEV9/Eth/ModeDNS1") ?: this.network.dev9ModeDns1,
-                dev9ModeDns2 = strAt("DEV9/Eth/ModeDNS2") ?: this.network.dev9ModeDns2,
+                dev9ModeDns2 = when {
+                    strAt("DEV9/Eth/ModeDNS2") == "Manual" &&
+                        strAt("DEV9/Eth/DNS2") == "0.0.0.0" -> "None"
+                    else -> strAt("DEV9/Eth/ModeDNS2") ?: this.network.dev9ModeDns2
+                },
                 // Internal-DNS host overrides — Count gates Host{i} sections. "ARMSX2" is the
                 // Desc every entry was written with before entries had names, so it reads as none.
                 dev9EthHosts = run {
@@ -1713,7 +1719,10 @@ data class Settings(
             writeGameSettingsIni(ConfigStore.loadGlobal(), serial)
             return
         }
-        writeGameSettingsIni(ConfigStore.loadGlobal(), claimsFor = serial)
+        // The core takes the disc in the drive for the running game. After a swap that can be another
+        // game's disc, whose file these settings must not go into: name this game's file instead.
+        val named = serial.takeIf { running != null && com.armsx2.ui.emulation.DiscSwap.otherGameInDrive }
+        writeGameSettingsIni(ConfigStore.loadGlobal(), named, claimsFor = serial)
         NativeApp.reloadGameSettingsLayer(pacingOnly)
         if (!pacingOnly) base.applyTo()
     }
@@ -1893,7 +1902,7 @@ data class Settings(
         put("EmuCore/GS", "pcrtc_overscan", "bool", display.showOverscan.toString())
         put("EmuCore/GS", "pcrtc_antiblur", "bool", display.antiBlur.toString())
         put("EmuCore/GS", "disable_interlace_offset", "bool", display.disableInterlaceOffset.toString())
-        put("EmuCore/GS", "SyncToHostRefreshRate", "bool", display.syncToHostRefresh.toString())
+        put("EmuCore/GS", "PanelSync", "bool", display.panelSync.toString())
         put("EmuCore/GS", "DisableFramebufferFetch", "bool", display.disableFramebufferFetch.toString())
         put("EmuCore/GS", "DisableSwapChainPreRotation", "bool", display.disableSwapChainPreRotation.toString())
         put("EmuCore/GS", "HWROV", "bool", display.hwRov.toString())
@@ -1938,9 +1947,8 @@ data class Settings(
         // Skip-draw is a UserHack (gated by the master toggle below).
         put("EmuCore/GS", "UserHacks_SkipDraw_Start", "int", hwFixes.skipDrawStart.coerceAtLeast(0).toString())
         put("EmuCore/GS", "UserHacks_SkipDraw_End", "int", hwFixes.skipDrawEnd.coerceAtLeast(0).toString())
-        // Master hardware-fixes toggle. Auto-enables when ANY individual hack is
-        // non-default so the user doesn't have to flip it; PCSX2 masks every
-        // UserHacks_* key when this is off (GSOptions::MaskUserHacks).
+        // Android's individual controls are independent of the group override.
+        put("EmuCore/GS", "AndroidIndividualHardwareFixes", "bool", "true")
         put("EmuCore/GS", "UserHacks", "bool", anyUserHackEnabled().toString())
         put("EmuCore/GS", "UserHacks_AutoFlushLevel", "int", hwFixes.autoFlush.coerceIn(0, 2).toString())
         put("EmuCore/GS", "UserHacks_HalfPixelOffset", "int", hwFixes.halfPixelOffset.coerceIn(0, 5).toString())
@@ -1948,7 +1956,7 @@ data class Settings(
         put("EmuCore/GS", "UserHacks_TextureInsideRt", "int", hwFixes.textureInsideRt.coerceIn(0, 2).toString())
         put("EmuCore/GS", "UserHacks_native_scaling", "int", hwFixes.nativeScaling.coerceIn(0, 4).toString())
         put("EmuCore/GS", "UserHacks_round_sprite_offset", "int", hwFixes.roundSprite.coerceIn(0, 2).toString())
-        put("EmuCore/GS", "UserHacks_BilinearHack", "int", hwFixes.bilinearUpscale.coerceIn(0, 3).toString())
+        put("EmuCore/GS", "UserHacks_BilinearHack", "int", (hwFixes.bilinearUpscale.takeIf { it in 0..2 } ?: 0).toString())
         put("EmuCore/GS", "UserHacks_GPUTargetCLUTMode", "int", hwFixes.gpuTargetClut.coerceIn(0, 2).toString())
         put("EmuCore/GS", "UserHacks_CPUSpriteRenderBW", "int", hwFixes.cpuSpriteRenderBw.coerceIn(0, 3).toString())
         put("EmuCore/GS", "UserHacks_CPUSpriteRenderLevel", "int", hwFixes.cpuSpriteRenderLevel.coerceIn(0, 5).toString())
@@ -1982,20 +1990,8 @@ data class Settings(
         put("EmuCore/GS", "AndroidGpuProfileOverride", "string", gpuProfileStr)
     }
 
-    /** True when any hardware/upscaling fix is non-default — used to auto-enable
-     *  the UserHacks master so individual hacks aren't silently masked off. */
-    internal fun anyUserHackEnabled(): Boolean =
-        hwFixes.manualUserHacks ||
-            hwFixes.autoFlush != 0 || hwFixes.halfPixelOffset != 0 || hwFixes.limit24BitDepth != 0 ||
-            hwFixes.textureInsideRt != 0 || hwFixes.nativeScaling != 0 || hwFixes.roundSprite != 0 ||
-            hwFixes.bilinearUpscale != 0 || hwFixes.gpuTargetClut != 0 || hwFixes.cpuSpriteRenderBw != 0 ||
-            hwFixes.cpuSpriteRenderLevel != 0 || hwFixes.cpuClutRender != 0 ||
-            hwFixes.textureOffsetX != 0 || hwFixes.textureOffsetY != 0 ||
-            hwFixes.alignSprite || hwFixes.mergeSprite || hwFixes.forceEvenSpritePosition || hwFixes.unscaledPaletteDraw ||
-            hwFixes.gpuPaletteConversion || hwFixes.cpuFramebufferConversion || hwFixes.readTargetsWhenClosing ||
-            hwFixes.disableDepthEmulation || hwFixes.disablePartialInvalidation || hwFixes.disableSafeFeatures ||
-            hwFixes.disableRenderFixes || hwFixes.preloadFrameData || hwFixes.estimateTextureRegion || hwFixes.drawBuffering ||
-            hwFixes.skipDrawStart != 0 || hwFixes.skipDrawEnd != 0
+    /** Explicit group suppression of automatic hardware fixes. */
+    internal fun anyUserHackEnabled(): Boolean = hwFixes.manualUserHacks
 
     internal fun toGlobalJson(): JSONObject = toJson().apply { remove("dynamicPacing") }
 
@@ -2102,7 +2098,7 @@ data class Settings(
         put("showOverscan", display.showOverscan)
         put("antiBlur", display.antiBlur)
         put("disableInterlaceOffset", display.disableInterlaceOffset)
-        put("syncToHostRefresh", display.syncToHostRefresh)
+        put("panelSync", display.panelSync)
         put("disableFramebufferFetch", display.disableFramebufferFetch)
         put("disableSwapChainPreRotation", display.disableSwapChainPreRotation)
         put("hwRov", display.hwRov)
@@ -2474,7 +2470,7 @@ data class Settings(
                     showOverscan = json.optBoolean("showOverscan", def.display.showOverscan),
                     antiBlur = json.optBoolean("antiBlur", def.display.antiBlur),
                     disableInterlaceOffset = json.optBoolean("disableInterlaceOffset", def.display.disableInterlaceOffset),
-                    syncToHostRefresh = json.optBoolean("syncToHostRefresh", def.display.syncToHostRefresh),
+                    panelSync = json.optBoolean("panelSync", def.display.panelSync),
                     disableFramebufferFetch = json.optBoolean("disableFramebufferFetch", def.display.disableFramebufferFetch),
                     disableSwapChainPreRotation = json.optBoolean("disableSwapChainPreRotation", def.display.disableSwapChainPreRotation),
                     hwRov = json.optBoolean("hwRov", def.display.hwRov),
@@ -2782,7 +2778,7 @@ data class Settings(
             if (current.display.showOverscan         != base.display.showOverscan)         j.put("showOverscan", current.display.showOverscan)
             if (current.display.antiBlur             != base.display.antiBlur)             j.put("antiBlur", current.display.antiBlur)
             if (current.display.disableInterlaceOffset != base.display.disableInterlaceOffset) j.put("disableInterlaceOffset", current.display.disableInterlaceOffset)
-            if (current.display.syncToHostRefresh    != base.display.syncToHostRefresh)    j.put("syncToHostRefresh", current.display.syncToHostRefresh)
+            if (current.display.panelSync            != base.display.panelSync)            j.put("panelSync", current.display.panelSync)
             if (current.display.disableFramebufferFetch != base.display.disableFramebufferFetch) j.put("disableFramebufferFetch", current.display.disableFramebufferFetch)
             if (current.display.disableSwapChainPreRotation != base.display.disableSwapChainPreRotation) j.put("disableSwapChainPreRotation", current.display.disableSwapChainPreRotation)
             if (current.display.hwRov != base.display.hwRov) j.put("hwRov", current.display.hwRov)
@@ -3078,7 +3074,7 @@ data class Settings(
                 showOverscan = if (overrides.has("showOverscan")) overrides.getBoolean("showOverscan") else base.display.showOverscan,
                 antiBlur = if (overrides.has("antiBlur")) overrides.getBoolean("antiBlur") else base.display.antiBlur,
                 disableInterlaceOffset = if (overrides.has("disableInterlaceOffset")) overrides.getBoolean("disableInterlaceOffset") else base.display.disableInterlaceOffset,
-                syncToHostRefresh = if (overrides.has("syncToHostRefresh")) overrides.getBoolean("syncToHostRefresh") else base.display.syncToHostRefresh,
+                panelSync = if (overrides.has("panelSync")) overrides.getBoolean("panelSync") else base.display.panelSync,
                 disableFramebufferFetch = if (overrides.has("disableFramebufferFetch")) overrides.getBoolean("disableFramebufferFetch") else base.display.disableFramebufferFetch,
                 disableSwapChainPreRotation = if (overrides.has("disableSwapChainPreRotation")) overrides.getBoolean("disableSwapChainPreRotation") else base.display.disableSwapChainPreRotation,
                 hwRov = if (overrides.has("hwRov")) overrides.getBoolean("hwRov") else base.display.hwRov,

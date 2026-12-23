@@ -429,6 +429,61 @@ open class MainActivityRuntime : ComponentActivity() {
         // hotkey. Quick Save/Load State hotkeys read this so users aren't pinned
         // to slot 0.
         val currentSaveSlot = androidx.compose.runtime.mutableIntStateOf(0)
+        val quickStateRevision = androidx.compose.runtime.mutableIntStateOf(0)
+        val rotateQuickStates by lazy {
+            androidx.compose.runtime.mutableStateOf(prefs.getBoolean("rotateQuickStates", false))
+        }
+
+        // Numbered slots use native indices 0–9; index 10 is the separate history choice.
+        fun quickSlotChoice(): Int = if (rotateQuickStates.value) 10 else currentSaveSlot.intValue
+
+        fun selectQuickSlot(choice: Int) {
+            require(choice in 0..10)
+            if (choice < 10) currentSaveSlot.intValue = choice
+            rotateQuickStates.value = choice == 10
+            prefs.edit().putBoolean("rotateQuickStates", choice == 10).apply()
+        }
+
+        fun cycleQuickSlot(step: Int) {
+            selectQuickSlot(((quickSlotChoice() + step) % 11 + 11) % 11)
+        }
+
+        // Each successful write has its own directory. The basename stays compatible
+        // with the native game-identity check without using any numbered manual slot.
+        private fun quickHistoryRoot(): java.io.File? {
+            val slot = NativeApp.getGamePathSlot(0)?.let { java.io.File(it) } ?: return null
+            return java.io.File(slot.parentFile, "quick-history/" + slot.name)
+        }
+
+        fun latestQuickState(): java.io.File? = quickHistoryFiles().firstOrNull()
+
+        fun quickHistoryFiles(): List<java.io.File> {
+            val root = quickHistoryRoot() ?: return emptyList()
+            return root.listFiles().orEmpty()
+                .filter { it.isDirectory && it.name.toLongOrNull() != null }
+                .sortedByDescending { it.name.toLong() }
+                .map { java.io.File(it, root.name) }
+                .filter { it.isFile }
+        }
+
+        private fun writeQuickHistory(): Boolean {
+            val root = quickHistoryRoot() ?: return false
+            if (!root.isDirectory && !root.mkdirs()) return false
+            val sequence = maxOf(System.currentTimeMillis(),
+                (root.listFiles().orEmpty().mapNotNull { it.name.toLongOrNull() }.maxOrNull() ?: 0L) + 1)
+            val pending = java.io.File(root, "pending-" + java.util.UUID.randomUUID())
+            if (!pending.mkdir()) return false
+            try {
+                val file = java.io.File(pending, root.name)
+                if (!NativeApp.saveStateToPath(file.absolutePath) || !file.isFile || file.length() == 0L)
+                    return false
+                if (!pending.renameTo(java.io.File(root, sequence.toString()))) return false
+                quickHistoryFiles().drop(3).forEach { it.parentFile?.deleteRecursively() }
+                return true
+            } finally {
+                if (pending.exists()) pending.deleteRecursively()
+            }
+        }
 
         /** How long [waitForDataRoot] keeps checking an unreachable data folder before asking:
          *  10 tries, one second apart. */
@@ -958,11 +1013,11 @@ open class MainActivityRuntime : ComponentActivity() {
                 val isPad = (s and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
                     (s and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
                 if (!isPad) continue
-                // Nintendo Joy-Cons (vendor 0x057E) enumerate as two InputDevices per pair
-                // but are combined onto ONE PS2 port (see PadRouter.portForDevice), so count
-                // ALL Nintendo pads as a SINGLE logical controller — a lone pair must not
-                // auto-enable PS2 port 2. Every other vendor is still counted per device.
-                if (dev.vendorId == 0x057E) { sawJoyCon = true; continue }
+                // Joy-Cons enumerate as two InputDevices per pair but are combined onto ONE PS2
+                // port (see PadRouter.portForDevice), so count all the halves as a SINGLE logical
+                // controller — a lone pair must not auto-enable PS2 port 2. Every other
+                // controller, Nintendo's own included, is counted per device.
+                if (com.armsx2.input.JoyCon.isHalf(dev.vendorId, dev.productId)) { sawJoyCon = true; continue }
                 pads.add(dev)
             }
             return pads to sawJoyCon
@@ -1059,17 +1114,12 @@ open class MainActivityRuntime : ComponentActivity() {
             }
         }
 
-        private fun applyRendererPrefs() {
-            // Resolve per-game (∘ global) settings up front so the renderer backend
-            // and internal resolution come from THIS title's tier, not a stale
-            // global value. Sync the session state the Renderer UI reads, too.
+        /** The settings [game] boots with: per-game (∘ global), and the card of its own if it has one. */
+        private fun bootSettings(game: GameInfo?): com.armsx2.config.Settings {
             // Resolve via settingsKey (serial for discs, filename stem for
             // serial-less ELF/homebrew) so ELF per-game settings survive a reboot
             // instead of falling back to global (issue #253).
-            var resolved = com.armsx2.config.ConfigStore.resolveForGame(currentGame.value?.settingsKey)
-            // Build immutable input maps before the VM starts so the first ABXY
-            // edge never pays SharedPreferences parsing on the UI thread.
-            ControllerMappings.warmRuntimeCaches()
+            val resolved = com.armsx2.config.ConfigStore.resolveForGame(game?.settingsKey)
             // Per-game memory cards (NetherSX2-style): when the global toggle is
             // on, point Slot 1 at a serial-named card (the core auto-creates +
             // formats it at boot) — but ONLY for games still on the factory-default
@@ -1077,17 +1127,26 @@ open class MainActivityRuntime : ComponentActivity() {
             // per-game) has a non-default filename, so we must NOT clobber it with a
             // blank serial card. (Bug: the old guard compared against the current
             // global, which a global assignment always equals, so it wiped it.)
-            currentGame.value?.serial?.takeIf { it.isNotBlank() }?.let { serial ->
-                if (prefs.getBoolean("memcard.perGame", false) &&
-                    resolved.system.memoryCardSlot1Filename.equals("mcd001.ps2", ignoreCase = true)) {
-                    resolved = resolved.copy(
-                        system = resolved.system.copy(
-                            memoryCardSlot1Filename = "$serial.ps2",
-                            memoryCardSlot1Enabled = true,
-                        ),
-                    )
-                }
-            }
+            val serial = game?.serial?.takeIf { it.isNotBlank() } ?: return resolved
+            if (!prefs.getBoolean("memcard.perGame", false) ||
+                !resolved.system.memoryCardSlot1Filename.equals("mcd001.ps2", ignoreCase = true)) return resolved
+            return resolved.copy(
+                system = resolved.system.copy(
+                    memoryCardSlot1Filename = "$serial.ps2",
+                    memoryCardSlot1Enabled = true,
+                ),
+            )
+        }
+
+        private fun applyRendererPrefs() {
+            // Resolve per-game (∘ global) settings up front so the renderer backend
+            // and internal resolution come from THIS title's tier, not a stale
+            // global value. Sync the session state the Renderer UI reads, too.
+            val resolved = bootSettings(currentGame.value)
+            com.armsx2.ui.emulation.DiscSwap.forget()
+            // Build immutable input maps before the VM starts so the first ABXY
+            // edge never pays SharedPreferences parsing on the UI thread.
+            ControllerMappings.warmRuntimeCaches()
             // Per-game BIOS: boot with the game's chosen BIOS if it set one, else fall
             // back to the global BIOS — so a previous game's per-game pick never sticks.
             // The file is in the same app-private BIOS dir as the global one, so only the
@@ -1683,10 +1742,11 @@ open class MainActivityRuntime : ComponentActivity() {
             quickStateSession = Any()
             println("@@ANDROID_SWAP_DISC@@ uri=${uri.take(240)}")
             kotlin.concurrent.thread {
+                val runningSerial = runCatching { NativeApp.getGameSerial() }.getOrNull()
                 val ok = runCatching { NativeApp.changeDisc(uri) }.getOrDefault(false)
                 instance?.runOnUiThread {
                     if (ok) {
-                        com.armsx2.ui.emulation.DiscSwap.noteMounted(uri)
+                        com.armsx2.ui.emulation.DiscSwap.noteMounted(uri, runningSerial)
                         // changeDisc parks the VM to swap on the CPU
                         // thread; unpause so the game runs and detects
                         // the new disc (otherwise the screen sits frozen
@@ -1700,6 +1760,33 @@ open class MainActivityRuntime : ComponentActivity() {
                     }
                 }
             }
+        }
+
+        /** From the core's CPU thread: the disc in the drive has started its own program. When a
+         *  swap put another game's disc there, this is where the game running changes, so the app
+         *  now runs as that game, with the settings an ordinary launch gives it. Its BIOS, graphics
+         *  driver, renderer and multitap are set only at a boot and wait for the next one. */
+        @JvmStatic
+        fun onDiscProgramStarted(serial: String) {
+            instance?.runOnUiThread { runCatching {
+                if (vmStopInProgress || eState.value == EmuState.STOPPED) return@runOnUiThread
+                val disc = com.armsx2.ui.emulation.DiscSwap.started(serial) ?: return@runOnUiThread
+                val game = gameFromDisc(disc.uri, serial) ?: return@runOnUiThread
+                println("@@ANDROID_SWAP_DISC@@ now running $serial")
+                currentGame.value = game
+                contextGame.value = game
+                m_szGamefile = disc.uri
+                val settings = bootSettings(game)
+                InGameOverlay.loadRunningGame()
+                InGameOverlay.refreshFrameLimit()
+                usbKeyboardActive = settings.system.usbKeyboard
+                upscale.value = settings.output.upscaleFloat
+                NativeApp.renderUpscalemultiplier(upscale.value)
+                surface.value?.applyOutputScale()
+                // A game with nothing of its own keeps its settings file as it is, as at a boot.
+                if (com.armsx2.config.ConfigStore.loadOverrides(serial) == null) settings.applyTo()
+                else com.armsx2.config.ConfigStore.resolveForGame(serial).applyToRunningGame(serial, base = settings)
+            }.onFailure { println("@@ANDROID_SWAP_DISC@@ change-over failed: $it") } }
         }
 
         fun promptSwapDisc() {
@@ -1952,6 +2039,19 @@ open class MainActivityRuntime : ComponentActivity() {
             }
         }
 
+        /** The entry of a game known only by its disc's [path] and the core's [serial] for it. */
+        private fun gameFromDisc(path: String, serial: String): GameInfo? {
+            val uri = runCatching { Uri.parse(path) }.getOrNull() ?: return null
+            val name = uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')
+                ?: path.substringAfterLast('/')
+            return GameInfo(
+                uri = uri,
+                title = FilenameParser.parse(name).first,
+                serial = serial,
+                extension = name.substringAfterLast('.', "").uppercase(),
+            )
+        }
+
         private fun adoptExternalGameIdentity() {
             if (!launchedExternally || currentGame.value != null) return
             val path = m_szGamefile.takeIf { it.isNotEmpty() } ?: return
@@ -1972,16 +2072,7 @@ open class MainActivityRuntime : ComponentActivity() {
                         if (++attempts < 40) handler.postDelayed(this, 250)
                         return
                     }
-                    val uri = runCatching { Uri.parse(path) }.getOrNull() ?: return
-                    val name = uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')
-                        ?: path.substringAfterLast('/')
-                    val (title, _) = FilenameParser.parse(name)
-                    currentGame.value = GameInfo(
-                        uri = uri,
-                        title = title,
-                        serial = serial,
-                        extension = name.substringAfterLast('.', "").uppercase(),
-                    )
+                    currentGame.value = gameFromDisc(path, serial) ?: return
                 }
             })
         }
@@ -2277,12 +2368,13 @@ open class MainActivityRuntime : ComponentActivity() {
         }
 
         /**
-         * Puts the APK's resources in the data folder for the core (fonts, fullscreenui, patches.zip, the
-         * controller DB, at <data folder>/resources), copying only what is missing, and on a new install
+         * Puts the APK's resources in the data folder for the core (fonts, fullscreenui, the controller
+         * DB, at <data folder>/resources), copying only what is missing, and on a new install
          * of the app drops the GPU cache files older builds left (LegacyGpuCache). Off the main thread,
          * before the core starts.
          *
-         * The GS shaders, the GameDB and our overrides are compiled into the core and not copied. Older
+         * The GS shaders, the GameDB, our overrides and patches.zip are compiled into the core and not
+         * copied: a file here is never replaced, so an updated app would keep its first version's. Older
          * builds rewrote their copies here on every update, and some phones then read the new files back
          * empty until a reboot. Those copies are left in place: the core ignores them, and an older
          * install sharing the data folder still reads them.
@@ -3796,8 +3888,12 @@ open class MainActivityRuntime : ComponentActivity() {
                 } else if (event.action == KeyEvent.ACTION_UP) {
                     // Released before a second button arrived → single-button bind.
                     if (buf.size == 1 && buf.contains(kc)) {
-                        ControllerMappings.bindHotkey(capturing, buf[0])
-                        ControllerMappings.endHotkeyCapture()
+                        if (ControllerMappings.requiresHotkeyChord(capturing)) {
+                            buf.clear()
+                        } else {
+                            ControllerMappings.bindHotkey(capturing, buf[0])
+                            ControllerMappings.endHotkeyCapture()
+                        }
                     }
                 }
             }
@@ -4038,7 +4134,7 @@ open class MainActivityRuntime : ComponentActivity() {
             // column is walked with Up/Down (Right steps into the content pane); the
             // content pane's controls are SettingsControllerNav registry items that
             // move()/confirm() drive. L1/R1 cycle tabs from anywhere; Y jumps to the
-            // Options tab; B backs out (content → tabs → resume). Edge-triggered.
+            // All Settings; B backs out (content → tabs → resume). Edge-triggered.
             val emu = com.armsx2.ui.emulation.EmulationMenuInputController
             val down = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
             val handled = when (kc) {
@@ -4048,7 +4144,7 @@ open class MainActivityRuntime : ComponentActivity() {
                 KeyEvent.KEYCODE_DPAD_DOWN -> { if (down) emu.move(0, 1); true }
                 KeyEvent.KEYCODE_BUTTON_L1 -> { if (down) emu.tab(-1); true }
                 KeyEvent.KEYCODE_BUTTON_R1 -> { if (down) emu.tab(1); true }
-                KeyEvent.KEYCODE_BUTTON_Y -> { if (down) emu.open(com.armsx2.ui.emulation.EmulationMenuTab.Options); true }
+                KeyEvent.KEYCODE_BUTTON_Y -> { if (down) emu.openSettings(); true }
                 KeyEvent.KEYCODE_BUTTON_A,
                 KeyEvent.KEYCODE_DPAD_CENTER,
                 KeyEvent.KEYCODE_ENTER,
@@ -4346,7 +4442,7 @@ open class MainActivityRuntime : ComponentActivity() {
                     return true
                 }
                 ControllerMappings.SysHotkey.ACHIEVEMENTS -> {
-                    if (down) com.armsx2.ui.emulation.EmulationMenuInputController.open(com.armsx2.ui.emulation.EmulationMenuTab.Achievements)
+                    if (down) com.armsx2.ui.emulation.EmulationMenuInputController.openAchievements()
                     return true
                 }
                 ControllerMappings.SysHotkey.CLOSE_GAME -> {
@@ -4643,6 +4739,29 @@ open class MainActivityRuntime : ComponentActivity() {
 
     fun loadState(onLoaded: (() -> Unit)? = null) = quickState(currentSaveSlot.value, saving = false, onLoaded)
 
+    // The pause menu passes the target displayed when the player pressed the action.
+    // Recheck it on the worker before touching disk.
+    fun quickStateFromMenu(
+        slot: Int,
+        rotate: Boolean,
+        saving: Boolean,
+        gameSlotPath: String,
+        expectedPath: String?,
+        expectedStamp: Long,
+        expectedSize: Long,
+        onLoaded: (() -> Unit)? = null,
+    ) {
+        quickState(slot, saving, onLoaded, allowRotation = rotate, explicitRotation = rotate,
+            targetStillValid = {
+                val currentPath = NativeApp.getGamePathSlot(slot)
+                val file = if (rotate) latestQuickState()
+                    else currentPath?.let { java.io.File(it) }?.takeIf { it.isFile }
+                currentPath == gameSlotPath && file?.absolutePath == expectedPath &&
+                    (file?.lastModified() ?: 0L) == expectedStamp &&
+                    (file?.length() ?: 0L) == expectedSize
+            })
+    }
+
     /**
      * Saves to or loads from [slot] on a thread of its own, for the hotkeys, the on-screen and
      * second-screen buttons and the menu. One at a time, so a held hotkey cannot start a new save
@@ -4655,17 +4774,25 @@ open class MainActivityRuntime : ComponentActivity() {
      * the main thread after a successful load. Check whether the game runs before each job starts,
      * since even a refused load can park it briefly.
      */
-    private fun quickState(slot: Int, saving: Boolean, onLoaded: (() -> Unit)? = null) {
+    private fun quickState(
+        slot: Int,
+        saving: Boolean,
+        onLoaded: (() -> Unit)? = null,
+        allowRotation: Boolean = true,
+        explicitRotation: Boolean? = null,
+        targetStillValid: (() -> Boolean)? = null,
+    ) {
         val session = quickStateSession
         runOnUiThread {
             if (session !== quickStateSession || blockedByHardcore()) return@runOnUiThread
             quickStates.request(slot, saving) {
-                runQuickState(slot, saving, onLoaded, session)
+                runQuickState(slot, saving, onLoaded, session, explicitRotation ?: (allowRotation && rotateQuickStates.value), targetStillValid)
             }
         }
     }
 
-    private fun runQuickState(slot: Int, saving: Boolean, onLoaded: (() -> Unit)?, session: Any) {
+    private fun runQuickState(slot: Int, saving: Boolean, onLoaded: (() -> Unit)?, session: Any,
+                              rotate: Boolean, targetStillValid: (() -> Boolean)?) {
         fun current() = vmRunLoopActive && !vmStopInProgress && session === quickStateSession
         fun active() = current() && instance === this && !isFinishing &&
             lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
@@ -4678,7 +4805,13 @@ open class MainActivityRuntime : ComponentActivity() {
             var ok = false
             try {
                 fun attempt() = current() && runCatching {
-                    if (saving) NativeApp.saveStateToSlot(slot) else NativeApp.loadStateFromSlot(slot)
+                    if (targetStillValid?.invoke() == false) return@runCatching false
+                    when {
+                        rotate && saving -> writeQuickHistory()
+                        rotate -> latestQuickState()?.let { NativeApp.loadStateFromFile(it.absolutePath) == 1 } ?: false
+                        saving -> NativeApp.saveStateToSlot(slot)
+                        else -> NativeApp.loadStateFromSlot(slot)
+                    }
                 }.getOrDefault(false)
                 fun cardBusy() = runCatching { NativeApp.isMemcardBusy() }.getOrDefault(false)
                 ok = attempt()
@@ -4706,7 +4839,10 @@ open class MainActivityRuntime : ComponentActivity() {
             // Resume/dismiss only AFTER the load lands. The caller used to resume
             // immediately, which raced the async load (the menu resumed the VM before
             // the state was restored) — that's why "Load" appeared to do nothing.
-            if (!saving && ok && onLoaded != null) runOnUiThread { if (active()) onLoaded() }
+            if (ok) runOnUiThread {
+                if (current()) quickStateRevision.intValue++
+                if (!saving && active()) onLoaded?.invoke()
+            }
         }
     }
 
@@ -4722,14 +4858,15 @@ open class MainActivityRuntime : ComponentActivity() {
     private fun fireSlotHotkey(h: ControllerMappings.SysHotkey) {
         val slot = ControllerMappings.slotForHotkey(h)
         if (slot < 0) return
-        currentSaveSlot.value = slot
-        quickState(slot, saving = ControllerMappings.isSaveSlotHotkey(h))
+        selectQuickSlot(slot)
+        quickState(slot, saving = ControllerMappings.isSaveSlotHotkey(h), allowRotation = false)
     }
 
     private fun cycleSaveSlot(step: Int = 1) {
-        val next = ((currentSaveSlot.value + step) % 10 + 10) % 10
-        currentSaveSlot.value = next
-        android.widget.Toast.makeText(this, "Save slot $next", android.widget.Toast.LENGTH_SHORT).show()
+        cycleQuickSlot(step)
+        val label = if (rotateQuickStates.value) com.armsx2.i18n.I18n.get("savestate.quick.rotate")
+            else com.armsx2.i18n.I18n.get("savestate.quick.slot").format(currentSaveSlot.intValue + 1)
+        android.widget.Toast.makeText(this, label, android.widget.Toast.LENGTH_SHORT).show()
     }
 
     /** Step the internal resolution multiplier up/down (1x..5x), apply live, and
@@ -6153,7 +6290,7 @@ open class MainActivityRuntime : ComponentActivity() {
             ControllerMappings.SysHotkey.GYRO_RECENTER -> recenterGyro()
             ControllerMappings.SysHotkey.RES_UP -> stepResolution(1)
             ControllerMappings.SysHotkey.RES_DOWN -> stepResolution(-1)
-            ControllerMappings.SysHotkey.ACHIEVEMENTS -> com.armsx2.ui.emulation.EmulationMenuInputController.open(com.armsx2.ui.emulation.EmulationMenuTab.Achievements)
+            ControllerMappings.SysHotkey.ACHIEVEMENTS -> com.armsx2.ui.emulation.EmulationMenuInputController.openAchievements()
             ControllerMappings.SysHotkey.CLOSE_GAME -> confirmCloseGame(quit = false)
             ControllerMappings.SysHotkey.QUIT_APP -> confirmCloseGame(quit = true)
             ControllerMappings.SysHotkey.CLOSE_GAME_NOW -> closeGameNow(quit = false)
@@ -6177,6 +6314,7 @@ open class MainActivityRuntime : ComponentActivity() {
      *  owns them; analog codes (110-123) stay proportional; others are thresholded. */
     private fun emitCustom(code: Int, mag: Float, port: Int, srcLeft: Boolean, deviceId: Int, dir: ControllerMappings.StickDir) {
         ControllerMappings.hotkeyForStickCode(code)?.let { hk ->
+            if (ControllerMappings.requiresHotkeyChord(hk)) return
             // Distinguish custom assignments from Hotkeys-tab directions.
             val key = -ControllerMappings.stickHotkeyKeyCode(srcLeft, dir)
             val pressed = mag > STICK_DIGITAL_THRESHOLD

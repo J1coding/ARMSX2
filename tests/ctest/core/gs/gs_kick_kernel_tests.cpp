@@ -447,16 +447,7 @@ namespace
 		// thing, which is what the base binary and the lane actually differ by.
 		void FeedPacket(const void* mem, u32 qwords)
 		{
-			Transfer<0>(static_cast<const u8*>(mem), qwords);
-		}
-
-		// The same on PATH3. PATH1 discards a tag left unfinished at the end of a
-		// call (the XGKICK-without-EOP hackfix at the bottom of Transfer), so it is
-		// the one path on which a tag can never resume across calls; a split-packet
-		// test has to use one of the others.
-		void FeedPacketPath3(const void* mem, u32 qwords)
-		{
-			Transfer<2>(static_cast<const u8*>(mem), qwords);
+			Transfer<3>(static_cast<const u8*>(mem), qwords);
 		}
 
 		using GSState::UnpublishLayoutHandlers;
@@ -2720,14 +2711,74 @@ TEST(GsKickKernel, TagFinishedByTheMidRecordResumeIsNotDispatched)
 					SeedLatchedState(*p);
 					if (!fuse)
 						p->UnpublishLayoutHandlers();
-					p->FeedPacketPath3(packet.data(), first);
-					p->FeedPacketPath3(packet.data() + first, k);
+					p->FeedPacket(packet.data(), first);
+					p->FeedPacket(packet.data() + first, k);
 					return p;
 				};
 
 				auto replay = run(false);
 				auto fused = run(true);
 				ExpectSameKickResult(*replay, *fused);
+			}
+		}
+	}
+}
+
+// A chunk that resumes a record and runs out before the tag does.
+//
+// The resume loop stops when the chunk is used up as well as when it reaches the start of a record. With nothing left
+// there is nothing for the arms below it to do, but the last of them is a do-while: it takes one more register from
+// past the end, and the count of what is left wraps to 2^32 - 1.
+//
+// Three chunks: up to inside a middle record, then one that ends at each later point of the same record, its end
+// included, then the rest. Each chunk is a copy, so that what follows it in memory is not the rest of the packet.
+TEST(GsKickKernel, ChunkUsedUpByTheMidRecordResumeStopsThere)
+{
+	u32 seed = 9950;
+	const LayoutCase* cases[] = {&kNopTriple40, &kNopTriple52, &kPairSTQ, &kPairUV, &kPairRGBAQ};
+	for (const LayoutCase* lc : cases)
+	{
+		for (u32 prim : {GS_TRIANGLESTRIP, GS_SPRITE})
+		{
+			if (!KickProbe::LayoutShipsForDyn(lc->layout, prim))
+				continue;
+
+			const u32 stride = static_cast<u32>(lc->descs.size());
+			const std::vector<VertexSpec> verts = MakeStream(6, AdcPattern::None, seed++);
+			const std::vector<GIFPackedReg> packet = BuildPacket(*lc, verts, 6, false);
+			const u32 total = static_cast<u32>(packet.size());
+			const u32 last_record = total - stride;
+
+			for (u32 record = last_record - stride; record > stride; record -= stride)
+			{
+				for (u32 a = 1; a < stride; a++)
+				{
+					for (u32 b = a + 1; b <= stride; b++)
+					{
+						SCOPED_TRACE(::testing::Message() << lc->name << " prim=" << prim << " record at " << record
+						                                  << " split at " << a << " and " << b);
+
+						const DrawBufferingGuard guard(false);
+						const AutoFlushGuard af_guard(GSHWAutoFlushLevel::Disabled);
+
+						auto run = [&](std::initializer_list<u32> ends) {
+							auto p = MakeProbe(KickSetup{}, prim, true);
+							SeedLatchedState(*p);
+							u32 start = 0;
+							for (u32 end : ends)
+							{
+								const std::vector<GIFPackedReg> chunk(packet.begin() + start, packet.begin() + end);
+								p->FeedPacket(chunk.data(), end - start);
+								start = end;
+							}
+							return p;
+						};
+
+						auto whole = run({total});
+						auto split = run({record + a, record + b, total});
+						ExpectSameKickResult(*whole, *split);
+					}
+				}
 			}
 		}
 	}

@@ -156,6 +156,15 @@ public class NativeApp {
 	/** fps, speed, thread usage and frame times as JSON. {"valid":false} with no VM. */
 	public static native String getPerfSnapshot();
 
+	/** The display-timing decisions of this game session as JSON, for a problem report. */
+	public static native String getPanelReport();
+
+	/** Whether the panel lock would follow with the screen at the game's own rate, so that the app asks for it. */
+	public static native boolean panelLockWantsMode();
+
+	/** The surface asked Android for this refresh rate (0 withdraws); kept in memory for reports. */
+	public static native void notePanelVote(float hz, boolean accepted);
+
 	/**
 	 * Live clock state as JSON: per-core current/rated/policy kHz and governor, GPU current and
 	 * maximum clock with its governor, and the thermal zones. Works with no game running, and
@@ -243,6 +252,11 @@ public class NativeApp {
 	 * enough — a patch is inert unless its name is enabled here.
 	 */
 	public static native void setEnabledPatches(boolean cheats, String[] allNames, String[] enabledNames, String serial);
+	/**
+	 * The pnach files compiled into the core whose names start with {@code prefix}, ignoring case:
+	 * name, text, name, text, and so on, each as the file's bytes. Needs no running game.
+	 */
+	public static native byte[][] getBundledPnachFiles(String prefix);
 	/**
 	 * One-time repair: drop the GLOBAL [Patches]/[Cheats] "Enable" lists.
 	 * <p>
@@ -1333,6 +1347,12 @@ public class NativeApp {
 	// com.armsx2.discord.DiscordNative. ARMSX2 is GPL-3.0+ and the Social SDK is proprietary, so
 	// the two are kept as separate programs talking over IPC rather than one linked binary.
 	// Re-declaring those natives here would not link: emucore does not contain them.
+
+	/** Called from native (the CPU thread) when the disc in the drive starts its own program: at a boot,
+	 *  or some time after Swap Disc. */
+	public static void onDiscProgramStarted(String serial) {
+		MainActivityRuntime.onDiscProgramStarted(serial);
+	}
 
 	public static void vmSetPaused(boolean paused) {
 		new Handler(Looper.getMainLooper()).post(() -> {

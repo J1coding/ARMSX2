@@ -882,6 +882,7 @@ bool Pcsx2Config::GSOptions::operator==(const GSOptions& right) const
 	return (
 		OpEqu(SynchronousMTGS) &&
 		OpEqu(VsyncQueueSize) &&
+		OpEqu(PanelSync) &&
 
 		OpEqu(FramerateNTSC) &&
 		OpEqu(FrameratePAL) &&
@@ -1071,6 +1072,9 @@ void Pcsx2Config::GSOptions::LoadSave(SettingsWrapper& wrap)
 	SettingsWrapBitBool(ExtendedUpscalingMultipliers);
 
 	SettingsWrapEntry(VsyncQueueSize);
+#ifdef __ANDROID__
+	SettingsWrapEntry(PanelSync);
+#endif
 
 	SettingsWrapEntry(FramerateNTSC);
 	SettingsWrapEntry(FrameratePAL);
@@ -1306,14 +1310,14 @@ void Pcsx2Config::GSOptions::LoadSave(SettingsWrapper& wrap)
 	}
 }
 
-void Pcsx2Config::GSOptions::MaskUserHacks(bool respect_claims)
+void Pcsx2Config::GSOptions::MaskUserHacks(bool respect_claims, bool individual_hardware_fixes)
 {
-	if (ManualUserHacks)
+	if (ManualUserHacks && respect_claims)
 		return;
 
 	// A pinned hack is the player's answer, so it survives here and past the GameDB.
-	const auto keep = [this, respect_claims](GSUserHackOverride hack) {
-		return respect_claims && IsUserHackPinned(hack);
+	const auto keep = [this, respect_claims, individual_hardware_fixes](GSUserHackOverride hack, bool exposed = true) {
+		return respect_claims && (IsUserHackPinned(hack) || (individual_hardware_fixes && exposed));
 	};
 
 	if (!keep(GSUserHackOverride::AlignSprite))
@@ -1367,15 +1371,23 @@ void Pcsx2Config::GSOptions::MaskUserHacks(bool respect_claims)
 		UserHacks_CPUCLUTRender = 0;
 	if (!keep(GSUserHackOverride::GPUTargetCLUT))
 		UserHacks_GPUTargetCLUTMode = GSGPUTargetCLUTMode::Disabled;
-	if (!keep(GSUserHackOverride::RewriteLargeST))
+	if (!keep(GSUserHackOverride::RewriteLargeST, false))
 		UserHacks_RewriteLargeSTCoords = false;
 
-	// No UI reaches these, so there is nothing for a player to claim.
-	UserHacks_DisableSafeFeatures = false;
-	UserHacks_DisableRenderFixes = false;
-	UserHacks_NativeCounterDraws = false;
-	SkipDrawStart = 0;
-	SkipDrawEnd = 0;
+	// Android exposes these two diagnostic switches independently of manual mode.
+	if (!respect_claims || !individual_hardware_fixes)
+	{
+		UserHacks_DisableSafeFeatures = false;
+		UserHacks_DisableRenderFixes = false;
+	}
+	if (!keep(GSUserHackOverride::NativeCounterDraws, false))
+		UserHacks_NativeCounterDraws = false;
+	if (!keep(GSUserHackOverride::SkipDrawStart))
+		SkipDrawStart = 0;
+	if (!keep(GSUserHackOverride::SkipDrawEnd))
+		SkipDrawEnd = 0;
+	// A retained start is valid even when its unclaimed end was masked.
+	SkipDrawEnd = std::max(SkipDrawStart, SkipDrawEnd);
 }
 
 void Pcsx2Config::GSOptions::MaskUpscalingHacks()
@@ -1621,7 +1633,7 @@ void Pcsx2Config::DEV9Options::LoadSave(SettingsWrapper& wrap)
 			LoadIPHelper(Mask, maskStr);
 			LoadIPHelper(Gateway, gatewayStr);
 			LoadIPHelper(DNS1, dns1Str);
-			LoadIPHelper(DNS1, dns1Str);
+			LoadIPHelper(DNS2, dns2Str);
 		}
 
 		SettingsWrapEntry(AutoMask);
