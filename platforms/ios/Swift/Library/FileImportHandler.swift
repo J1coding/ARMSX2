@@ -48,10 +48,27 @@ final class FileImportHandler {
     static let packedFileMessage = "ZIP, 7z and RAR files must be unpacked first. Tap the file in the Files app (7z and RAR may need another app), then import the game or BIOS file inside."
     private static let cueFileMessage = "A .cue file does not hold the game. Import the .bin file that belongs to it."
 
+    nonisolated static let gamesInBackupKey = "ARMSX2iOSGamesInBackup"
+
     private init() {
+        Self.applyGamesInBackup()
         guard let name = ImportFileCopier.takeUnfinished() else { return }
         lastImportMessage = String(format: SettingsStore.shared.localized("%@ was not fully copied because ARMSX2 was closed. Import it again."), name)
         showImportAlert = true
+    }
+
+    /// Where the library's own games lie: two folders, and straight in Documents.
+    nonisolated static func gameLocations(in documents: URL = .documentsDirectory) -> [URL] {
+        let files = (try? FileManager.default.contentsOfDirectory(at: documents, includingPropertiesForKeys: nil)) ?? []
+        return ["iso", "hostfs"].map { documents.appendingPathComponent($0, isDirectory: true) }
+            + files.filter { ARMSX2Bridge.isGameImage(atPath: $0.path) }
+    }
+
+    /// The mark on a folder covers every game in it, but a folder that is made again starts without one.
+    nonisolated static func applyGamesInBackup() {
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = UserDefaults.standard.object(forKey: gamesInBackupKey) as? Bool == false
+        for var url in gameLocations() { try? url.setResourceValues(values) }
     }
 
     /// Runs one import at a time. A slow one shows the panel, keeps the screen on and asks iOS for time after the player leaves.
@@ -284,6 +301,7 @@ final class FileImportHandler {
 
         // Create directory if needed
         try? FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if category == "Game" { Self.applyGamesInBackup() }
 
         guard allowReplacingExistingFiles || ImportFileCopier.isSameFile(url, destination)
             || !FileManager.default.fileExists(atPath: destination.path) else {

@@ -347,6 +347,7 @@ final class ChdConverter {
         case .success(let chdPath):
             update(job.id, .finished(chdPath: chdPath, chdBytes: Self.fileSize(chdPath) ?? estimate))
             savePendingChoices()
+            FileImportHandler.applyGamesInBackup()
             NotificationCenter.default.post(name: Self.didChangeLibraryNotification, object: nil)
         case .failure(let error) where error.domain == ARMSX2ChdErrorDomain && error.code == ARMSX2ChdError.cancelled.rawValue:
             jobs.removeAll { $0.id == job.id }

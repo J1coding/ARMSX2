@@ -48,6 +48,8 @@ extension SettingsSearch {
               words: "usb, ssd, external drive, add games"),
         .init("Compress Games", .storage, row: "settings.storage.compress-games",
               words: "chd, convert, compress, space, full, free up, iso"),
+        .init("Include games in iPhone backup", .storage, row: "settings.storage.games-in-backup",
+              words: "import save, backup, transfer"),
         .init("Clear App Cache", .storage, row: "settings.storage.clear-cache",
               words: "space, full, delete, emulator cache"),
         .init("Clear All Generated Files", .storage, row: "settings.storage.clear-all",

@@ -230592,6 +230592,136 @@
           }
         }
       }
+    },
+    "Include games in iPhone backup" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spiele im iPhone-Backup sichern"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inclure les jeux dans la sauvegarde de l’iPhone"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Includi i giochi nel backup dell’iPhone"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Incluir los juegos en la copia del iPhone"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Incluir jogos no backup do iPhone"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 iPhone 备份中包含游戏"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تضمين الألعاب في النسخ الاحتياطي للـ iPhone"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ゲームを iPhone のバックアップに含める"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone 백업에 게임 포함"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "یارییەکان لە یەدەگی iPhone دابنێ"
+          }
+        }
+      }
+    },
+    "Off, backups are much smaller and saves are still in them. On a new iPhone you then import your games again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aus: Backups sind viel kleiner und enthalten deine Spielstände weiterhin. Auf einem neuen iPhone importierst du deine Spiele dann erneut."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Désactivé, les sauvegardes sont bien plus petites et contiennent toujours vos parties. Sur un nouvel iPhone, vous devrez réimporter vos jeux."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se disattivato, i backup sono molto più piccoli e contengono ancora i salvataggi. Su un nuovo iPhone dovrai importare di nuovo i giochi."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si está desactivado, las copias ocupan mucho menos y siguen incluyendo tus partidas. En un iPhone nuevo tendrás que importar los juegos otra vez."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desativado, os backups ficam bem menores e ainda incluem os saves. Em um iPhone novo, você importa os jogos de novo."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭后，备份会小很多，并且仍包含存档。换新 iPhone 后需要重新导入游戏。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "عند الإيقاف تصبح النسخ الاحتياطية أصغر بكثير وتبقى عمليات الحفظ فيها. على iPhone جديد عليك استيراد ألعابك من جديد."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "オフにするとバックアップがかなり小さくなり、セーブは引き続き含まれます。新しい iPhone ではゲームをもう一度読み込んでください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "끄면 백업이 훨씬 작아지고 세이브는 그대로 포함됩니다. 새 iPhone에서는 게임을 다시 가져와야 합니다."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "کاتێک ناچالاکە، یەدەگەکان زۆر بچووکترن و پاشەکەوتەکان هێشتا تێیاندان. لە iPhone ـێکی نوێدا یارییەکانت دووبارە هاوردە بکە."
+          }
+        }
+      }
     }
   },
   "version" : "1.1"
