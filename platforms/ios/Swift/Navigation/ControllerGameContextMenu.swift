@@ -66,7 +66,6 @@ struct ControllerGameContextMenu: View {
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.uiContextMenuColour) private var contentTextColour
     @Environment(\.uiContextMenuSecondaryColour) private var secondaryTextColour
-    @Environment(\.uiContextMenuFocusedColour) private var focusedTextColour
     @Environment(\.uiAccentColour) private var accentColour
     @Environment(\.uiCriticalTextColour) private var criticalTextColour
     @Environment(\.menuControllerInputRouter) private var environmentControllerInput
@@ -338,7 +337,7 @@ struct ControllerGameContextMenu: View {
             .foregroundStyle(
                 item.isDestructive
                     ? criticalRowColour
-                    : (isSelected ? focusedTextColour : contentTextColour)
+                    : (isSelected ? .white : contentTextColour)
             )
             .padding(.horizontal, isCompact ? 10 : 14)
             .frame(minHeight: isCompact ? 42 : 46)
