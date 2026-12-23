@@ -206,13 +206,13 @@ final class PS2States {
         guard !isBusy else { return }
         isBusy = true
         SaveStateUndoModel.shared.finishIfTouching(slot: row.slot)
-        ARMSX2Bridge.saveState(toSlot: row.slot) { [self] saved, backup in
+        ARMSX2Bridge.saveState(toSlot: row.slot) { [self] saved, backup, problem in
             Task { @MainActor in
                 let played = ARMSX2Bridge.currentGamePlayedSeconds()
                 await read()
                 isBusy = false
                 guard saved, let file = files.first(where: { $0.slot == row.slot }) else {
-                    return controller.tell("\(ps2Text("Could not save to %@.", row.title(settings))) \(ps2Text("Try again after gameplay has fully loaded."))")
+                    return controller.tell("\(ps2Text("Could not save to %@.", row.title(settings))) \(ps2Text(problem ?? "Try again after gameplay has fully loaded."))")
                 }
                 SaveStateMetadataStore.shared.recordSave(of: file, playedSeconds: played, fresh: backup == nil)
                 SaveStateAutoSave.shared.didWrite()
@@ -231,12 +231,12 @@ final class PS2States {
             return controller.tell(ps2Text("Hardcore mode blocks loading save states."))
         }
         isBusy = true
-        ARMSX2Bridge.loadState(fromSlot: row.slot, expectedModified: row.modifiedDate, keepingUndo: true) { [self] loaded, undo in
+        ARMSX2Bridge.loadState(fromSlot: row.slot, expectedModified: row.modifiedDate, keepingUndo: true) { [self] loaded, undo, problem in
             Task { @MainActor in
                 isBusy = false
                 guard loaded else {
                     await read()
-                    return controller.tell("\(ps2Text("Could not load %@.", row.title(settings))) \(ps2Text("Make sure it has a saved state first."))")
+                    return controller.tell("\(ps2Text("Could not load %@.", row.title(settings))) \(ps2Text(problem ?? "Make sure it has a saved state first."))")
                 }
                 SaveStateAutoSave.shared.restart()
                 if let undo { Self.offerUndo(.load(path: undo), ps2Text("Loaded"), row, "Undo load of %@") }

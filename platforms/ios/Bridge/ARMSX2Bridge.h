@@ -462,8 +462,9 @@ extern NSString *_Nonnull const ARMSX2ChdErrorDomain;
 + (nonnull NSString *)saveStateDirectory;
 + (nullable NSData *)saveStatePreviewPNGAtPath:(nonnull NSString *)path NS_SWIFT_NAME(saveStatePreviewPNG(atPath:));
 /// `backupToken` names the older state the save moved to .backup, or is nil when the slot was empty.
+/// `problem`, here and in the load and undo below, is the text for the player when the reason is known.
 + (void)saveStateToSlot:(NSInteger)slot
-             completion:(nullable void (^)(BOOL saved, NSString *_Nullable backupToken))completion
+             completion:(nullable void (^)(BOOL saved, NSString *_Nullable backupToken, NSString *_Nullable problem))completion
     NS_SWIFT_NAME(saveState(toSlot:completion:));
 /// Writes the Auto-save slot. It skips a paused game, unless `leaving`, and any moment a memory card
 /// or the live preview is at work, and then reports NO.
@@ -475,11 +476,11 @@ extern NSString *_Nonnull const ARMSX2ChdErrorDomain;
 + (void)loadStateFromSlot:(NSInteger)slot
          expectedModified:(nullable NSDate *)expectedModified
               keepingUndo:(BOOL)keepingUndo
-               completion:(nullable void (^)(BOOL loaded, NSString *_Nullable undoPath))completion
+               completion:(nullable void (^)(BOOL loaded, NSString *_Nullable undoPath, NSString *_Nullable problem))completion
     NS_SWIFT_NAME(loadState(fromSlot:expectedModified:keepingUndo:completion:));
 /// Saves this moment for `undoLoadState`, and gives nil if that fails.
 + (void)saveTemporaryState:(nonnull void (^)(NSString *_Nullable path))completion NS_SWIFT_NAME(saveTemporaryState(completion:));
-+ (void)undoLoadStateFromPath:(nonnull NSString *)path completion:(nullable ARMSX2SaveStateCompletion)completion NS_SWIFT_NAME(undoLoadState(fromPath:completion:));
++ (void)undoLoadStateFromPath:(nonnull NSString *)path completion:(nullable void (^)(BOOL loaded, NSString *_Nullable problem))completion NS_SWIFT_NAME(undoLoadState(fromPath:completion:));
 /// Plays on just until a paused game has drawn a state that was just loaded: many games draw every second or third frame.
 + (void)stepFrames;
 + (void)discardUndoLoadStateAtPath:(nonnull NSString *)path NS_SWIFT_NAME(discardUndoLoadState(atPath:));

@@ -26,6 +26,11 @@
 #include <optional>
 #include <utility>
 
+// Why a save or load failed: keys of Localizable.xcstrings.
+static NSString* const kMemoryCardBusy = @"The game is still using the memory card. Play on for a few seconds and try again.";
+static NSString* const kNoFreeSpace = @"Check that the device has free space, then try again.";
+static NSString* const kUnusableState = @"This saved state is damaged or from another version of ARMSX2.";
+
 // A queued task can outlive the game that asked for it and must not touch another game's slots.
 static bool ARMSX2SaveStateIdentityMatches(const std::string& serial, u32 crc)
 {
@@ -394,14 +399,14 @@ void ARMSX2IOSCompleteGameBoot(const std::string& game, bool loadLastSaveState)
 
 // Manual saves, Quick Save and Auto-save all write here. Auto-save runs during play, so it skips
 // any moment a state would catch half done, and zips on its own thread unless the game is closing.
-static void ARMSX2WriteSaveState(s32 nativeSlot, bool automatic, bool leaving, void (^callback)(BOOL, NSString*))
+static void ARMSX2WriteSaveState(s32 nativeSlot, bool automatic, bool leaving, void (^callback)(BOOL, NSString*, NSString*))
 {
     std::string serial;
     u32 crc = 0;
     if (!ARMSX2GetCurrentSaveStateIdentity(&serial, &crc)) {
         NSLog(@"[ARMSX2 iOS SaveState] save rejected slot=%d validGame=0", nativeSlot);
         if (callback)
-            dispatch_async(dispatch_get_main_queue(), ^{ callback(NO, nil); });
+            dispatch_async(dispatch_get_main_queue(), ^{ callback(NO, nil, nil); });
         return;
     }
 
@@ -414,13 +419,14 @@ static void ARMSX2WriteSaveState(s32 nativeSlot, bool automatic, bool leaving, v
         const char* skipped = "the CPU thread never ran it";
         // With zip_on_thread the core reports a failed zip later, from the zip thread.
         auto saveError = std::make_shared<std::string>();
+        NSString* problem = nil;
         VMManager::WaitForSaveStateFlush();
         // The live preview runs the game on trial settings; a state saved now would keep them.
         const bool previewing = ARMSX2PerGameLivePreviewTransactions().count > 0;
         if (automatic && previewing)
             skipped = "a per-game live preview was open";
         else {
-            Host::RunOnCPUThread([nativeSlot, serial, crc, automatic, leaving, &targetPath, &started, &existed, &skipped, saveError]() {
+            Host::RunOnCPUThread([nativeSlot, serial, crc, automatic, leaving, &targetPath, &started, &existed, &skipped, &problem, saveError]() {
                 if (!ARMSX2SaveStateIdentityMatches(serial, crc)) {
                     NSLog(@"[ARMSX2 iOS SaveState] CPU save rejected slot=%d reason=game-changed", nativeSlot);
                     skipped = "another game was running";
@@ -430,6 +436,7 @@ static void ARMSX2WriteSaveState(s32 nativeSlot, bool automatic, bool leaving, v
                 if (MemcardBusy::IsBusy()) {
                     NSLog(@"[ARMSX2 iOS SaveState] CPU save rejected slot=%d reason=memory-card-busy", nativeSlot);
                     skipped = "the game wrote to a memory card in the last few seconds";
+                    problem = kMemoryCardBusy;
                     return;
                 }
                 if (automatic && (FileMcd_IsAutoEjecting() || (!leaving && VMManager::GetState() != VMState::Running))) {
@@ -463,6 +470,8 @@ static void ARMSX2WriteSaveState(s32 nativeSlot, bool automatic, bool leaving, v
         const bool result = started && saveError->empty() && FileSystem::FileExists(targetPath.c_str());
         if (!saveError->empty())
             NSLog(@"[ARMSX2 iOS SaveState] save failed slot=%d error=%@", nativeSlot, ARMSX2NSStringFromStdString(*saveError));
+        if (started && !result)
+            problem = kNoFreeSpace;
         if (!result && existed)
             ARMSX2RestoreSaveStateBackup(targetPath);
         // Only a save over an existing state moves one to .backup; that one is what Undo brings back.
@@ -477,16 +486,16 @@ static void ARMSX2WriteSaveState(s32 nativeSlot, bool automatic, bool leaving, v
                 started ? (saveError->empty() ? "the file is missing" : saveError->c_str()) : skipped);
 
         if (callback)
-            dispatch_async(dispatch_get_main_queue(), ^{ callback(result ? YES : NO, backupToken); });
+            dispatch_async(dispatch_get_main_queue(), ^{ callback(result ? YES : NO, backupToken, problem); });
     });
 }
 
 + (void)saveStateToSlot:(NSInteger)slot
-             completion:(nullable void (^)(BOOL saved, NSString *_Nullable backupToken))completion {
-    void (^callback)(BOOL, NSString*) = [completion copy];
+             completion:(nullable void (^)(BOOL saved, NSString *_Nullable backupToken, NSString *_Nullable problem))completion {
+    void (^callback)(BOOL, NSString*, NSString*) = [completion copy];
     if (slot < 0 || slot > VMManager::NUM_SAVE_STATE_SLOTS) {
         if (callback)
-            dispatch_async(dispatch_get_main_queue(), ^{ callback(NO, nil); });
+            dispatch_async(dispatch_get_main_queue(), ^{ callback(NO, nil, nil); });
         return;
     }
     ARMSX2WriteSaveState(static_cast<s32>(slot), false, false, callback);
@@ -498,7 +507,7 @@ static void ARMSX2WriteSaveState(s32 nativeSlot, bool automatic, bool leaving, v
 
 + (void)autoSaveLeavingGame:(BOOL)leaving completion:(nullable ARMSX2SaveStateCompletion)completion {
     ARMSX2SaveStateCompletion callback = [completion copy];
-    ARMSX2WriteSaveState(VMManager::SAVESTATE_SLOT_AUTOSAVE, true, leaving, ^(BOOL saved, NSString*) {
+    ARMSX2WriteSaveState(VMManager::SAVESTATE_SLOT_AUTOSAVE, true, leaving, ^(BOOL saved, NSString*, NSString*) {
         if (callback)
             callback(saved);
     });
@@ -539,16 +548,16 @@ static bool ARMSX2SaveTemporaryState(NSString* path)
 + (void)loadStateFromSlot:(NSInteger)slot
          expectedModified:(nullable NSDate *)expectedModified
               keepingUndo:(BOOL)keepingUndo
-               completion:(nullable void (^)(BOOL loaded, NSString *_Nullable undoPath))completion {
+               completion:(nullable void (^)(BOOL loaded, NSString *_Nullable undoPath, NSString *_Nullable problem))completion {
     const s32 nativeSlot = static_cast<s32>(slot);
-    void (^callback)(BOOL, NSString*) = [completion copy];
+    void (^callback)(BOOL, NSString*, NSString*) = [completion copy];
     std::string serial;
     u32 crc = 0;
     if (nativeSlot < VMManager::SAVESTATE_SLOT_AUTOSAVE || nativeSlot == -1 ||
         nativeSlot > VMManager::NUM_SAVE_STATE_SLOTS || !ARMSX2GetCurrentSaveStateIdentity(&serial, &crc)) {
         NSLog(@"[ARMSX2 iOS SaveState] load rejected slot=%d validGame=0", nativeSlot);
         if (callback)
-            dispatch_async(dispatch_get_main_queue(), ^{ callback(NO, nil); });
+            dispatch_async(dispatch_get_main_queue(), ^{ callback(NO, nil, nil); });
         return;
     }
 
@@ -557,13 +566,13 @@ static bool ARMSX2SaveTemporaryState(NSString* path)
 
     dispatch_async(ARMSX2SaveStateQueue(), ^{
         // By value: the main-queue block below outlives this one.
-        auto finish = [callback, undoPath](bool loaded) {
-            void (^reply)(BOOL, NSString*) = callback;
+        auto finish = [callback, undoPath](bool loaded, NSString* problem = nil) {
+            void (^reply)(BOOL, NSString*, NSString*) = callback;
             NSString* undo = loaded ? undoPath : nil;
             if (!loaded && undoPath)
                 [[NSFileManager defaultManager] removeItemAtPath:undoPath error:nil];
             if (reply)
-                dispatch_async(dispatch_get_main_queue(), ^{ reply(loaded ? YES : NO, undo); });
+                dispatch_async(dispatch_get_main_queue(), ^{ reply(loaded ? YES : NO, undo, problem); });
         };
         if (ARMSX2RetroAchievementsHardcoreActive()) {
             NSLog(@"[ARMSX2 iOS SaveState] load rejected slot=%d reason=hardcore-active", nativeSlot);
@@ -593,23 +602,30 @@ static bool ARMSX2SaveTemporaryState(NSString* path)
             ARMSX2BackupAssignedMemoryCards("pre-load-state", nativeSlot, serial, crc);
 
         bool result = false;
-        Host::RunOnCPUThread([nativeSlot, serial, crc, flushResult, undoPath, &result]() {
+        NSString* problem = nil;
+        Host::RunOnCPUThread([nativeSlot, serial, crc, flushResult, undoPath, &result, &problem]() {
             if (!flushResult || !ARMSX2SaveStateIdentityMatches(serial, crc) || MemcardBusy::IsBusy()) {
+                problem = MemcardBusy::IsBusy() ? kMemoryCardBusy : nil;
                 NSLog(@"[ARMSX2 iOS SaveState] CPU load rejected slot=%d", nativeSlot);
                 return;
             }
             if (undoPath && !ARMSX2SaveTemporaryState(undoPath)) {
                 NSLog(@"[ARMSX2 iOS SaveState] CPU load cancelled slot=%d reason=undo-state-failed", nativeSlot);
+                problem = kNoFreeSpace;
                 return;
             }
-            result = VMManager::LoadStateFromSlot(nativeSlot);
+            Error error;
+            result = VMManager::LoadStateFromSlot(nativeSlot, false, &error);
             if (result)
                 s_saveStateLoadedSinceBoot = true;
+            else
+                problem = kUnusableState;
             // Its message names slot -2 or 0; the app says what was loaded.
             Host::RemoveKeyedOSDMessage("LoadStateFromSlot");
-            NSLog(@"[ARMSX2 iOS SaveState] CPU load finished slot=%d result=%d", nativeSlot, result ? 1 : 0);
+            NSLog(@"[ARMSX2 iOS SaveState] CPU load finished slot=%d result=%d error=%@", nativeSlot, result ? 1 : 0,
+                  ARMSX2NSStringFromStdString(error.GetDescription()));
         }, true);
-        finish(result);
+        finish(result, problem);
     });
 }
 
@@ -619,20 +635,23 @@ static bool ARMSX2SaveTemporaryState(NSString* path)
             VMManager::FrameAdvance(3);
     });
 }
-+ (void)undoLoadStateFromPath:(nonnull NSString *)path completion:(nullable ARMSX2SaveStateCompletion)completion {
-    ARMSX2SaveStateCompletion callback = [completion copy];
++ (void)undoLoadStateFromPath:(nonnull NSString *)path completion:(nullable void (^)(BOOL loaded, NSString *_Nullable problem))completion {
+    void (^callback)(BOOL, NSString*) = [completion copy];
     // Not the save state identity: a disc without a checksum has none, and Macro Studio goes back in it too.
     const std::string serial = VMManager::GetDiscSerial();
     const u32 crc = VMManager::GetDiscCRC();
     dispatch_async(ARMSX2SaveStateQueue(), ^{
         bool result = false;
+        NSString* problem = nil;
         VMManager::WaitForSaveStateFlush();
         if (FileSystem::FileExists(path.fileSystemRepresentation)) {
             // No memory card backup here: undoing a load doubled them and pruned older ones away.
-            Host::RunOnCPUThread([serial, crc, path, &result]() {
+            Host::RunOnCPUThread([serial, crc, path, &result, &problem]() {
                 if (!VMManager::HasValidVM() || VMManager::GetDiscSerial() != serial || VMManager::GetDiscCRC() != crc || MemcardBusy::IsBusy() ||
-                    !FileSystem::FileExists(path.fileSystemRepresentation))
+                    !FileSystem::FileExists(path.fileSystemRepresentation)) {
+                    problem = MemcardBusy::IsBusy() ? kMemoryCardBusy : nil;
                     return;
+                }
                 Error error;
                 result = VMManager::LoadState(path.fileSystemRepresentation, &error);
                 if (result)
@@ -642,7 +661,7 @@ static bool ARMSX2SaveTemporaryState(NSString* path)
         if (result)
             [[NSFileManager defaultManager] removeItemAtPath:path error:nil];
         if (callback)
-            dispatch_async(dispatch_get_main_queue(), ^{ callback(result ? YES : NO); });
+            dispatch_async(dispatch_get_main_queue(), ^{ callback(result ? YES : NO, problem); });
     });
 }
 

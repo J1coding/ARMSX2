@@ -241,9 +241,9 @@ final class PS2Menus {
         let row = state.row
         if GameLibraryModel.shared.isRunning(game), !state.isBackup {
             // By its date too, as another version of the game has slots of its own.
-            ARMSX2Bridge.loadState(fromSlot: row.slot, expectedModified: row.modifiedDate, keepingUndo: true) { [controller] loaded, undo in
+            ARMSX2Bridge.loadState(fromSlot: row.slot, expectedModified: row.modifiedDate, keepingUndo: true) { [controller] loaded, undo, problem in
                 Task { @MainActor in
-                    guard loaded else { return controller.tell(ps2Text("Could not load %@.", row.title(.shared))) }
+                    guard loaded else { return controller.tell(ps2Text("Could not load %@.", row.title(.shared)) + (problem.map { " " + ps2Text($0) } ?? "")) }
                     SaveStateAutoSave.shared.restart()
                     if let undo { PS2States.offerUndo(.load(path: undo), ps2Text("Loaded"), row, "Undo load of %@") }
                     session.returnToGame()
