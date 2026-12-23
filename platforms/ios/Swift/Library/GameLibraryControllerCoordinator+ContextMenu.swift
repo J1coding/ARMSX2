@@ -123,7 +123,7 @@ extension GameLibraryControllerCoordinator {
                 items.append(
                     GameLibraryControllerMenuItem(
                         action: .downloadCover,
-                        title: settings.localized("Download Cover"),
+                        title: settings.localized(game.coverURL == nil ? "Download Cover" : "Replace Cover"),
                         systemImage: "icloud.and.arrow.down"
                     )
                 )

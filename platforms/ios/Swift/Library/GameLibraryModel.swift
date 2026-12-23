@@ -309,7 +309,7 @@ final class GameLibraryModel {
         AutomaticCustomSkinManager.shared.enqueueMatches(for: [game.coverInfo])
         coverWorkTask?.cancel()
         coverWorkTask = Task { @MainActor in
-            _ = await coverStore.downloadMissingCovers(for: [game.coverInfo])
+            _ = await coverStore.downloadMissingCovers(for: [game.coverInfo], replaces: true)
             guard !Task.isCancelled else { return }
             loadGames()
         }
@@ -448,7 +448,9 @@ final class GameLibraryModel {
     }
 
     func removeCover(for game: ISOEntry) {
-        coverStore.removeManagedCovers(forGameNamed: game.name)
+        let removed = coverStore.removeManagedCovers(forGameNamed: game.name) > 0
+        coverStore.lastCoverMessage = settings.localized(removed ? "Cover removed." : "This game has no cover that can be removed.")
+        coverStore.showCoverAlert = true
         loadGames()
     }
 

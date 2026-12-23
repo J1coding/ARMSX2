@@ -283,7 +283,7 @@ final class PS2Menus {
                         self?.controller.close(to: 1)
                     }
                 },
-                Self.action("cover", ps2Text("Download Cover")) { GameLibraryModel.shared.downloadCover(for: game) },
+                Self.action("cover", ps2Text(game.coverURL == nil ? "Download Cover" : "Replace Cover")) { GameLibraryModel.shared.downloadCover(for: game) },
             ] + (game.isELF ? [linkedDisc(of: game)] : []) + [report()].compactMap(\.self)
         }
         controller.push(PS2Node(key: "game:\(game.id)", title: game.displayName, kind: .folder(folder),
