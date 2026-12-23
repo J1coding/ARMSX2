@@ -136,6 +136,11 @@ class LeavingTheApp(unittest.TestCase):
         back = game[game.index("UIApplication.didBecomeActiveNotification"):]
         self.assertLess(back.index("overlay.overlayRoute = .paused"), back.index("overlay.appIsAway = false"))
 
+    def test_the_clock_runs_without_an_undo_message(self):
+        game = read(swift("GameScreenView.swift"))
+        overlay = game[game.index("var saveStateUndoOverlay"):game.index("SaveStateAutoSave.shared.runClock")]
+        self.assertIn("\n        ZStack {\n", overlay)
+
 
 if __name__ == "__main__":
     unittest.main()
