@@ -272,7 +272,7 @@ final class FileImportHandler {
         switch outcome {
         case .success:
             NSLog("[ARMSX2 iOS Import] PNACH imported: %@", fileName)
-            return .success("PNACH imported for \(name)")
+            return .success("PNACH imported for \((name as NSString).lastPathComponent)")
         case .invalid(let reason):
             return .failure(Self.failedPNACHImportMessage(for: fileName, errorDescription: reason))
         case .blockedByHardcore:

@@ -23,9 +23,7 @@ struct ChangeDiscPanel: View {
     private static func insert(_ index: Int) -> String { "runtime.disc.insert.\(index)" }
     private static func restart(_ index: Int) -> String { "runtime.disc.restart.\(index)" }
 
-    private func isInDrive(_ disc: String) -> Bool {
-        (disc as NSString).lastPathComponent == driveDisc
-    }
+    private func isInDrive(_ disc: String) -> Bool { disc == driveDisc }
 
     // Inserting the disc that is already in the drive does nothing, so its row is left out.
     private var insertIDs: [String] {
@@ -34,7 +32,7 @@ struct ChangeDiscPanel: View {
 
     private var restartIDs: [String] { discs.indices.map(Self.restart) }
 
-    private var driveTitle: String { driveDisc ?? settings.localized("No disc") }
+    private var driveTitle: String { driveDisc.map { ($0 as NSString).lastPathComponent } ?? settings.localized("No disc") }
 
     var body: some View {
         GeometryReader { geo in

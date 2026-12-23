@@ -178,11 +178,13 @@ final class GameLibraryModel {
             }
             guard !Task.isCancelled else { return }
 
-            let coverLookupIndex = coverStore.makeLibraryCoverLookupIndex(
-                gamePaths: scannedRecords.map {
-                    URL(fileURLWithPath: $0.path)
-                }
-            )
+            let coverLookupIndex = await Task.detached(priority: .userInitiated) { [coverStore] in
+                coverStore.makeLibraryCoverLookupIndex(
+                    gamePaths: scannedRecords.map {
+                        URL(fileURLWithPath: $0.path)
+                    }
+                )
+            }.value
             var loadedGames: [ISOEntry] = []
             loadedGames.reserveCapacity(scannedRecords.count)
             for record in scannedRecords {
@@ -405,7 +407,7 @@ final class GameLibraryModel {
 
     func deleteGame(_ game: ISOEntry, deleteData: Bool) -> (title: String, message: String?) {
         // Change Disc can put another game's disc in the drive.
-        if isRunning(game) || game.fileURL?.lastPathComponent == (ARMSX2Bridge.discInDriveName() ?? "") {
+        if isRunning(game) || game.bootName == ARMSX2Bridge.discInDriveName() {
             return ("Delete Game", settings.localized("Stop this game before deleting it."))
         }
         if deleteData, let discReadBlockedMessage {

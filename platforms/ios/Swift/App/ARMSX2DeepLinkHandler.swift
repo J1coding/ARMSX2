@@ -93,8 +93,8 @@ enum ARMSX2DeepLinkHandler {
         NSLog("[ARMSX2 iOS DeepLink] library export awaiting confirmation")
     }
 
-    static func performLibraryExport(callback: String) {
-        let payload = libraryPayload()
+    static func performLibraryExport(callback: String) async {
+        let payload = await libraryPayload()
         let gameCount = payload["gameCount"] as? Int ?? 0
         do {
             let data = try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
@@ -119,8 +119,10 @@ enum ARMSX2DeepLinkHandler {
         }
     }
 
-    private static func libraryPayload() -> [String: Any] {
-        let games: [[String: Any]] = listedGames()
+    private static func libraryPayload() async -> [String: Any] {
+        // An external drive can sleep, so its folders are never read on the main thread.
+        let listed = await Task.detached(priority: .userInitiated) { listedGames() }.value
+        let games: [[String: Any]] = listed
             .filter { !$0.name.lowercased().hasSuffix(".elf") }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
             .map { game in
@@ -151,7 +153,7 @@ enum ARMSX2DeepLinkHandler {
         ]
     }
 
-    private static func listedGames() -> [(name: String, bootName: String, path: String)] {
+    private nonisolated static func listedGames() -> [(name: String, bootName: String, path: String)] {
         var seen = Set<String>()
         return ARMSX2Bridge.availableISOEntries().compactMap { entry in
             // First entry per name wins: the iso folder, then Documents, then external folders.
@@ -178,17 +180,20 @@ enum ARMSX2DeepLinkHandler {
             return
         }
 
-        guard let bootName = bootName(forListedName: game) else {
-            showMessage("ARMSX2 could not find \(game).")
-            NSLog("[ARMSX2 iOS DeepLink] launch missing game=%@", game)
-            return
-        }
+        Task {
+            let found = await Task.detached(priority: .userInitiated) { bootName(forListedName: game) }.value
+            guard let bootName = found else {
+                showMessage("ARMSX2 could not find \(game).")
+                NSLog("[ARMSX2 iOS DeepLink] launch missing game=%@", game)
+                return
+            }
 
-        NSLog("[ARMSX2 iOS DeepLink] launching game=%@ boot=%@", game, bootName)
-        GameSession.shared.bootGame(isoName: bootName)
+            NSLog("[ARMSX2 iOS DeepLink] launching game=%@ boot=%@", game, bootName)
+            GameSession.shared.bootGame(isoName: bootName)
+        }
     }
 
-    private static func bootName(forListedName name: String) -> String? {
+    private nonisolated static func bootName(forListedName name: String) -> String? {
         listedGames().first { $0.name == name }?.bootName
     }
 

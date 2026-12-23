@@ -139,9 +139,7 @@ struct ISOEntry: Identifiable, Equatable, Sendable {
         let normalized = (value.removingPercentEncoding ?? value)
             .replacingOccurrences(of: "\\", with: "/")
             .lowercased()
-        guard !normalized.isEmpty else { return [] }
-        let fileName = (normalized as NSString).lastPathComponent
-        return fileName.isEmpty ? [normalized] : [normalized, fileName]
+        return normalized.isEmpty ? [] : [normalized]
     }
 }
 

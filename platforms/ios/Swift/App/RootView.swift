@@ -772,7 +772,7 @@ struct RootView: View {
             }
         case .libraryExport:
             if index == 1, let callback = appState.pendingLibraryExport {
-                ARMSX2DeepLinkHandler.performLibraryExport(callback: callback)
+                Task { await ARMSX2DeepLinkHandler.performLibraryExport(callback: callback) }
             }
             appState.pendingLibraryExport = nil
             menuControllerInput.playFeedback(index == 1 ? .activate : .back)
