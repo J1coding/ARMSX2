@@ -322,6 +322,7 @@ struct StorageSettingsView: View {
             + (isWorking ? [] : ["settings.storage.refresh"])
             + ["settings.storage.add-file", "settings.storage.add-folder"]
             + externalLibrary.directories.map { "settings.storage.remove.\($0.id)" }
+            + ImportFolderGroup.order
             + (isWorking ? [] : cleanupActions)
             + (isWorking || report.graphicsCaptureBytes == 0 ? [] : ["settings.storage.clear-captures"])
     }
@@ -417,6 +418,8 @@ struct StorageSettingsView: View {
                         }
                     }
                 }
+
+                ImportFolderGroup(onImported: refreshReport)
 
                 SettingsGroup("Cleanup") {
                     SettingsButton("Clear App Cache", id: "settings.storage.clear-cache", icon: "trash",

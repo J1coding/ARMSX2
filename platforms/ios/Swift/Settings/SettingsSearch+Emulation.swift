@@ -231,7 +231,7 @@ extension SettingsSearch {
               words: "default, factory, start over"),
         .init("Export Current Preset", .settingsPresets, row: "settings.presets.export", words: "ini, share, backup"),
         .init("Import Preset", .settingsPresets, row: "settings.presets.import", words: "ini, share, backup"),
-        .init("Select ARMSX2 Folder", .settingsPresets, row: "settings.presets.select-folder",
+        .init("Select ARMSX2 Folder", .storage, row: "settings.storage.select-folder",
               words: "bios, games, skins, import"),
     ]
 
