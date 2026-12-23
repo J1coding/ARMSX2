@@ -75,6 +75,25 @@ static void ARMSX2RestoreSaveStateBackup(const std::string& path)
           ARMSX2NSStringFromStdString(path), restored ? 1 : 0);
 }
 
+/// The core loads over the running game first and often misses damage. libzip finds it, but only
+/// once an entry is read to its end.
+static bool ARMSX2SaveStateIsIntact(const std::string& path)
+{
+    zip_error_t ze = {};
+    auto zf = zip_open_managed(path.c_str(), ZIP_RDONLY, &ze);
+    std::vector<u8> buffer(1024 * 1024);
+    const zip_int64_t entries = zf ? zip_get_num_entries(zf.get(), 0) : 0;
+    for (zip_int64_t i = 0; i < entries; i++)
+    {
+        auto entry = zip_fopen_index_managed(zf.get(), i, 0);
+        zip_int64_t read = -1;
+        while (entry && (read = zip_fread(entry.get(), buffer.data(), buffer.size())) > 0) {}
+        if (read < 0)
+            return false;
+    }
+    return entries > 0;
+}
+
 static NSData* ARMSX2ReadSaveStatePreviewPNG(const std::string& path)
 {
     static const zip_uint64_t kMaxPreviewBytes = 8 * 1024 * 1024;
@@ -334,7 +353,7 @@ void ARMSX2IOSCompleteGameBoot(const std::string& game, bool loadLastSaveState)
     Error error;
     // A refused state leaves the VM as it booted and a broken one resets it, so the game starts normally.
     // Run here on the CPU thread, before the first VMManager::Execute().
-    const bool loaded = VMManager::LoadState(path.c_str(), &error);
+    const bool loaded = ARMSX2SaveStateIsIntact(path) && VMManager::LoadState(path.c_str(), &error);
     s_saveStateLoadedSinceBoot = loaded;
     Host::AddIconOSDMessage("AutomaticLoadState", ICON_FA_FOLDER_OPEN,
         picked.empty() ? (loaded ? "Loaded last saved state." : "Could not load the last saved state. Starting normally.") :
@@ -569,8 +588,6 @@ static bool ARMSX2SaveTemporaryState(NSString* path)
         auto finish = [callback, undoPath](bool loaded, NSString* problem = nil) {
             void (^reply)(BOOL, NSString*, NSString*) = callback;
             NSString* undo = loaded ? undoPath : nil;
-            if (!loaded && undoPath)
-                [[NSFileManager defaultManager] removeItemAtPath:undoPath error:nil];
             if (reply)
                 dispatch_async(dispatch_get_main_queue(), ^{ reply(loaded ? YES : NO, undo, problem); });
         };
@@ -593,6 +610,12 @@ static bool ARMSX2SaveTemporaryState(NSString* path)
             }
         }
 
+        if (!ARMSX2SaveStateIsIntact(targetPath)) {
+            NSLog(@"[ARMSX2 iOS SaveState] load rejected slot=%d reason=damaged", nativeSlot);
+            finish(false, kUnusableState);
+            return;
+        }
+
         bool flushResult = false;
         Host::RunOnCPUThread([serial, crc, &flushResult]() {
             flushResult = ARMSX2SaveStateIdentityMatches(serial, crc) &&
@@ -610,16 +633,27 @@ static bool ARMSX2SaveTemporaryState(NSString* path)
                 return;
             }
             if (undoPath && !ARMSX2SaveTemporaryState(undoPath)) {
+                [[NSFileManager defaultManager] removeItemAtPath:undoPath error:nil];
                 NSLog(@"[ARMSX2 iOS SaveState] CPU load cancelled slot=%d reason=undo-state-failed", nativeSlot);
                 problem = kNoFreeSpace;
                 return;
             }
             Error error;
             result = VMManager::LoadStateFromSlot(nativeSlot, false, &error);
-            if (result)
+            if (result) {
                 s_saveStateLoadedSinceBoot = true;
-            else
+            } else {
                 problem = kUnusableState;
+                // An intact state the core refuses halfway resets the game, a running one only when it leaves
+                // Execute(). This comes after that, and loads the moment before the attempt.
+                if (undoPath) {
+                    VMManager::RunAtExecutionBoundary([undoPath] {
+                        if (VMManager::HasValidVM())
+                            VMManager::LoadState(undoPath.fileSystemRepresentation);
+                        [[NSFileManager defaultManager] removeItemAtPath:undoPath error:nil];
+                    });
+                }
+            }
             // Its message names slot -2 or 0; the app says what was loaded.
             Host::RemoveKeyedOSDMessage("LoadStateFromSlot");
             NSLog(@"[ARMSX2 iOS SaveState] CPU load finished slot=%d result=%d error=%@", nativeSlot, result ? 1 : 0,
@@ -644,7 +678,7 @@ static bool ARMSX2SaveTemporaryState(NSString* path)
         bool result = false;
         NSString* problem = nil;
         VMManager::WaitForSaveStateFlush();
-        if (FileSystem::FileExists(path.fileSystemRepresentation)) {
+        if (ARMSX2SaveStateIsIntact(path.fileSystemRepresentation)) {
             // No memory card backup here: undoing a load doubled them and pruned older ones away.
             Host::RunOnCPUThread([serial, crc, path, &result, &problem]() {
                 if (!VMManager::HasValidVM() || VMManager::GetDiscSerial() != serial || VMManager::GetDiscCRC() != crc || MemcardBusy::IsBusy() ||
