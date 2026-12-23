@@ -10,6 +10,7 @@ extension MenuControllerInputRouter {
     /// keyboard, picker, or dialog. Keep them out of directional routing.
     var canChangeMainMenuTheme: Bool {
         isMenuActive
+            && !isMappingButton
             && AppState.shared.currentScreen == .menu
             && GameSession.shared.gameplayLaunchTransition == nil
             && launchInputInterceptor == nil

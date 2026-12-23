@@ -100,6 +100,7 @@ struct GamepadSettingsView: View {
 
     private let presentsLinkedPanesModally: Bool
 
+    @Environment(\.menuControllerInputRouter) private var controllerInput
     @State private var settings = SettingsStore.shared
     @State private var capturingIndex: Int? = nil
     @State private var mappingVersion = 0
@@ -323,13 +324,18 @@ struct GamepadSettingsView: View {
 
     private func startCapture(for ps2Index: Int) {
         capturingIndex = ps2Index
+        controllerInput?.isMappingButton = true
         ARMSX2Bridge.startButtonCapture()
         pollTimer?.invalidate()
+        // Until then the controller cannot steer the page, and it may have no button left to press.
+        let deadline = Date.now.addingTimeInterval(10)
         pollTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { _ in
             ARMSX2Bridge.pollGamepadForCapture()
             let captured = ARMSX2Bridge.capturedButton()
             if captured >= 0 {
                 ARMSX2Bridge.setButtonMapping(Int32(ps2Index), toSDLButton: captured)
+            }
+            if captured >= 0 || Date.now > deadline {
                 Task { @MainActor in
                     stopCapture()
                     mappingVersion += 1
@@ -342,6 +348,7 @@ struct GamepadSettingsView: View {
         pollTimer?.invalidate()
         pollTimer = nil
         capturingIndex = nil
+        controllerInput?.isMappingButton = false
         ARMSX2Bridge.stopButtonCapture()
     }
 }

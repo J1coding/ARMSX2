@@ -199,19 +199,23 @@ static void ARMSX2ApplyControllerStickResponse(
     y = std::clamp(y * scale, -1.0f, 1.0f);
 }
 
+void ARMSX2PollGamepadCapture(SDL_Gamepad* gamepad, u32 source)
+{
+    if (!s_gamepadCapture.IsActive())
+        return;
+
+    int button = 0;
+    while (button < SDL_GAMEPAD_BUTTON_COUNT && !SDL_GetGamepadButton(gamepad, static_cast<SDL_GamepadButton>(button)))
+        button++;
+    s_gamepadCapture.Poll(source, button < SDL_GAMEPAD_BUTTON_COUNT ? button : -1);
+}
+
 void ARMSX2ApplyIOSGamepadInput(unsigned int gamepad_index, SDL_Gamepad* gamepad, PadBase* pad, bool preserve_touch)
 {
     if (!gamepad || !pad)
         return;
 
-    if (s_captureMode.load()) {
-        for (int b = 0; b < SDL_GAMEPAD_BUTTON_COUNT; b++) {
-            if (SDL_GetGamepadButton(gamepad, static_cast<SDL_GamepadButton>(b))) {
-                s_capturedButton.store(b);
-                break;
-            }
-        }
-    }
+    ARMSX2PollGamepadCapture(gamepad, gamepad_index);
 
     u8 native_dpad_mask = 0;
     u8 slot_latched_mask = 0;

@@ -208,8 +208,7 @@ extern "C" void ARMSX2_PostEmulationOnlyStartupReady(void)
 }
 
 // Gamepad button mapping — PS2 buttons → SDL_GamepadButton
-std::atomic<bool> s_captureMode{false};
-std::atomic<int>  s_capturedButton{-1};
+GamepadCapture s_gamepadCapture;
 
 // Default mapping: PS2 index → SDL_GamepadButton
 int s_buttonMap[ARMSX2_GAMEPAD_MAPPING_COUNT] = {
