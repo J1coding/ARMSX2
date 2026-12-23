@@ -231,50 +231,6 @@ static NSInteger ARMSX2RemoveMatchingGeneratedFiles(NSString* directory, NSArray
     return [NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES) firstObject];
 }
 
-+ (nonnull NSArray<NSString *> *)availableISOs {
-    NSFileManager *fm = [NSFileManager defaultManager];
-    NSMutableSet *seen = [NSMutableSet set];
-    NSMutableArray *isos = [NSMutableArray array];
-
-    // Helper block: scan a directory for ISO files
-    void (^scanDir)(NSString *) = ^(NSString *dir) {
-        NSArray *files = [fm contentsOfDirectoryAtPath:dir error:nil];
-        for (NSString *file in files) {
-            if ([seen containsObject:file]) continue;
-            NSString *ext = file.pathExtension.lowercaseString;
-            if ([ext isEqualToString:@"iso"] || [ext isEqualToString:@"img"] || [ext isEqualToString:@"chd"] ||
-                [ext isEqualToString:@"cso"] || [ext isEqualToString:@"zso"] || [ext isEqualToString:@"gz"] ||
-                [ext isEqualToString:@"elf"]) {
-                [isos addObject:file];
-                [seen addObject:file];
-            } else if ([ext isEqualToString:@"bin"]) {
-// .bin > 50MB treated as game image
-                NSString *fullPath = [dir stringByAppendingPathComponent:file];
-                NSDictionary *attrs = [fm attributesOfItemAtPath:fullPath error:nil];
-                if ([attrs fileSize] > 50 * 1024 * 1024) {
-                    [isos addObject:file];
-                    [seen addObject:file];
-                }
-            }
-        }
-    };
-
-    ARMSX2EnumerateLocalGameImages([self isoDirectory], ^(NSString* absolutePath, NSString* relativeName) {
-        if ([seen containsObject:relativeName]) return;
-        [isos addObject:relativeName];
-        [seen addObject:relativeName];
-    });
-    NSString *docsPath = [self documentsDirectory];
-    ARMSX2EnumerateHostfsELFs(docsPath, ^(NSString* absolutePath, NSString* relativeName) {
-        if ([seen containsObject:relativeName]) return;
-        [isos addObject:relativeName];
-        [seen addObject:relativeName];
-    });
-    scanDir(docsPath);
-
-    return isos;
-}
-
 + (nonnull NSArray<NSDictionary<ARMSX2GameLibraryKey, id> *> *)availableISOEntries {
     NSFileManager* fm = [NSFileManager defaultManager];
     NSMutableSet<NSString*>* seenPaths = [NSMutableSet set];

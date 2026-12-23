@@ -20,7 +20,6 @@ struct PS2InGame {
     let close: @MainActor () -> Void
     let overlay: GameplayOverlayModel
     let capture: @MainActor (PauseCaptureAction) -> Void
-    let discs: @MainActor () -> [String]
 
     func menu(_ controller: PS2Controller, _ menus: PS2Menus) -> PS2Node {
         let game = GameLibraryModel.shared.games.first { GameLibraryModel.shared.isRunning($0) }
@@ -83,9 +82,10 @@ struct PS2InGame {
             controller.close(to: 1)
         }
         let folder = PS2Folder(.rows) {
-            let inside = (ARMSX2Bridge.discInDriveName() as NSString?)?.lastPathComponent
-            let list = discs().map { disc in
-                let isInside = (disc as NSString).lastPathComponent == inside
+            guard let discs = overlay.discSwapNames else { return [.line("disc.loading", ps2Text("Loading"), .dim)] }
+            let inside = ARMSX2Bridge.discInDriveName()
+            let list = discs.map { disc in
+                let isInside = disc == inside
                 return PS2Node(
                     key: "disc:\(disc)", title: GameListView.cleanGameFileName(disc),
                     kind: .action { isInside ? controller.onSound(.error) : insert(disc) },
@@ -108,6 +108,12 @@ struct PS2InGame {
                     controller.close(to: 1)
                 }),
             ]
+        }
+        folder.onOpen = {
+            Task {
+                await overlay.readDiscSwapNames()
+                controller.reload()
+            }
         }
         return PS2Node(key: "ingame.disc", title: ps2Text("Change Disc"), kind: .folder(folder))
     }

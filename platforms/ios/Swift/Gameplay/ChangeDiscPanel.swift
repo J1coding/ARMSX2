@@ -11,6 +11,7 @@ struct ChangeDiscPanel: View {
     let settings: SettingsStore
     let variant: PauseLayoutVariant
     let discs: [String]
+    let isLoading: Bool
     let driveDisc: String?
     let onEject: () -> Void
     let onInsert: (String) -> Void
@@ -42,7 +43,7 @@ struct ChangeDiscPanel: View {
                 && variant.supportsTwoColumns(width: geo.size.width, height: geo.size.height)
             let rows = insertIDs + restartIDs
             let order = landscape ? [Self.eject, Self.close] + rows : rows + [Self.eject, Self.close]
-            let scopeKey = "runtime.change-disc.\(landscape ? "landscape" : "portrait").\(twoColumns ? 2 : 1)"
+            let scopeKey = "runtime.change-disc.\(isLoading ? "loading." : "")\(landscape ? "landscape" : "portrait").\(twoColumns ? 2 : 1)"
             Group {
                 if landscape {
                     landscapeBody(width: geo.size.width, twoColumns: twoColumns)
@@ -187,7 +188,11 @@ struct ChangeDiscPanel: View {
             )
             .frame(height: 0)
             Group {
-                if discs.isEmpty {
+                if isLoading {
+                    ProgressView()
+                        .tint(.white)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                } else if discs.isEmpty {
                     OverlaySectionCard {
                         Text(settings.localized("No disc images found"))
                             .foregroundStyle(

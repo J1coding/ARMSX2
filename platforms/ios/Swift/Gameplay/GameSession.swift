@@ -799,7 +799,12 @@ final class GameSession {
         return fileName
     }
 
-    var availableDiscSwapNames: [String] {
-        ARMSX2Bridge.availableISOs().filter { !$0.lowercased().hasSuffix(".elf") }
+    /// Boot names, as in the library: a local disc's file name, an external disc's path.
+    nonisolated static func readDiscSwapNames() -> [String] {
+        ARMSX2Bridge.availableISOEntries().compactMap { entry in
+            guard let name = entry[.name] as? String, let path = entry[.path] as? String,
+                  !path.lowercased().hasSuffix(".elf") else { return nil }
+            return (entry[.external] as? NSNumber)?.boolValue == true ? path : name
+        }
     }
 }

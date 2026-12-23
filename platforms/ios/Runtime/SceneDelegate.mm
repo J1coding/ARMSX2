@@ -450,7 +450,7 @@ static void ARMSX2MoveSecretsOutOfDocuments(const std::string& oldPath, const st
     }
 
     // 1b. Auto-move BIOS files from Documents/ root to bios/ subfolder.
-    // availableISOs treats a .bin over 50 MB as a game image, so the size range
+    // The library treats a .bin over 50 MB as a game image, so the size range
     // keeps a game left in Documents from being moved out of the library.
     for (NSString *file in [fm contentsOfDirectoryAtPath:docs error:nil]) {
         NSString *ext = file.pathExtension.lowercaseString;

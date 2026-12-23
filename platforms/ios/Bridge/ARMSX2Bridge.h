@@ -96,7 +96,6 @@ typedef void (^ARMSX2RetroAchievementsLeaderboardCompletion)(NSArray<NSDictionar
 + (nullable NSString *)discInDriveName;
 + (nonnull NSString *)isoDirectory;
 + (nonnull NSString *)documentsDirectory;
-+ (nonnull NSArray<NSString *> *)availableISOs;
 + (nonnull NSArray<NSDictionary<ARMSX2GameLibraryKey, id> *> *)availableISOEntries;
 + (nonnull NSDictionary<ARMSX2GameLibraryKey, NSString *> *)gameMetadataForISO:(nonnull NSString *)isoName;
 + (nullable NSString *)linkedDiscPathForELF:(nonnull NSString *)elfName NS_SWIFT_NAME(linkedDiscPath(forELF:));

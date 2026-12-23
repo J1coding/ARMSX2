@@ -165,8 +165,7 @@ struct GameplayOverlayHost: View {
             returnToMenu: returnToMenu,
             close: stopGame,
             overlay: overlay,
-            capture: capture,
-            discs: { session.availableDiscSwapNames }
+            capture: capture
         )
     }
 #endif
@@ -291,7 +290,8 @@ struct GameplayOverlayHost: View {
                     ChangeDiscPanel(
                         settings: settings,
                         variant: metrics.variant,
-                        discs: session.availableDiscSwapNames,
+                        discs: overlay.discSwapNames ?? [],
+                        isLoading: overlay.discSwapNames == nil,
                         driveDisc: ARMSX2Bridge.discInDriveName(),
                         onEject: {
                             overlay.ejectDisc()
