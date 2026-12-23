@@ -14,6 +14,10 @@ import Foundation
 #if os(Linux)
 extension URL { static var documentsDirectory: URL { root.appendingPathComponent("Documents") } }
 #endif
+enum ChdConverter {
+    nonisolated(unsafe) static var free: Int64?
+    static func freeBytes(at folder: URL) -> Int64? { free }
+}
 let root = URL(fileURLWithPath: CommandLine.arguments[1])
 let library = root.appendingPathComponent("iso/Game.iso")
 let staging = root.appendingPathComponent("tmp/Import")
@@ -50,6 +54,37 @@ let picked = put("tmp/app-Inbox/Game.iso", "picked")
 try! ImportFileCopier.copy(from: picked, to: library)
 expect(library, "picked", "picked file")
 expect(picked, nil, "the picker's copy")
+
+// What the panel shows, and its Cancel.
+let big = put("usb/Big.iso", "")
+let bytes: Int64 = 256 << 20
+try! FileHandle(forWritingTo: big).truncate(atOffset: UInt64(bytes))
+let half = root.appendingPathComponent("half")
+let whole = Progress(totalUnitCount: -1)
+try! ImportFileCopier.stream(from: big, to: half, progress: whole)
+let size = try! FileManager.default.attributesOfItem(atPath: half.path)[.size] as! Int
+if whole.completedUnitCount != bytes || whole.totalUnitCount != bytes || Int64(size) != bytes { print("progress", whole, size) }
+
+let stopped = Progress(totalUnitCount: -1)
+Thread.detachNewThread {
+    while stopped.completedUnitCount == 0 { usleep(100) }
+    stopped.cancel()
+}
+do {
+    try ImportFileCopier.stream(from: big, to: half, progress: stopped)
+    print("not cancelled")
+} catch is CancellationError {} catch { print("cancel", error) }
+if stopped.completedUnitCount >= bytes { print("cancelled too late") }
+
+ChdConverter.free = bytes - 100
+do {
+    try ImportFileCopier.stream(from: big, to: half, progress: Progress(totalUnitCount: -1))
+    print("no space check")
+} catch let error as ImportFileCopier.NoSpace {
+    if error.missing != 100 { print("missing", error.missing) }
+} catch { print("space", error) }
+
+if let name = ImportFileCopier.takeUnfinished() { print("every copy ended, but unfinished:", name) }
 
 let left = try! FileManager.default.contentsOfDirectory(atPath: staging.path)
 if !left.isEmpty { print("left behind", left) }

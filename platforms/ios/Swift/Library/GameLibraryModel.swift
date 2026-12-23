@@ -417,8 +417,8 @@ final class GameLibraryModel {
         _ urls: [URL],
         preferredDestination: FileImportHandler.ImportDestination = .game,
         allowReplacingExistingFiles: Bool
-    ) -> [FileImportHandler.ImportedGame] {
-        let importedGames = fileImporter.importURLs(
+    ) async -> [FileImportHandler.ImportedGame] {
+        let importedGames = await fileImporter.handleURLs(
             urls,
             preferredDestination: preferredDestination,
             allowReplacingExistingFiles: allowReplacingExistingFiles

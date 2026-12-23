@@ -429,7 +429,8 @@ struct GameListView: View {
                 .sheet(isPresented: $controller.showGameImporter) {
                     ImportDocumentPicker(
                         allowedContentTypes: [.item, .data, .content],
-                        allowsMultipleSelection: true
+                        allowsMultipleSelection: true,
+                        asCopy: false
                     ) { result in
                     controller.showGameImporter = false
                     switch result {

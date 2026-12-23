@@ -146,15 +146,17 @@ final class PS2BiosManager {
     }
 
     private func add(_ url: URL, replaces: Bool) {
-        let importer = FileImportHandler.shared
-        importer.handleURLs([url], preferredDestination: .bios, allowReplacingExistingFiles: replaces)
-        // Told in PS2 Mode's own dialog, not the app's.
-        importer.showImportAlert = false
-        library.refresh { [controller] entries in
-            let file = entries.first { $0.fileName == url.lastPathComponent }
-            let result = file.map { ps2Text($0.valid ? "Imported" : "Companion ROM or unsupported BIOS dump") } ?? ps2Text("That file could not be added.")
-            controller.tell("\(result)\n\(url.lastPathComponent)", isError: file?.valid != true)
-            controller.reload()
+        Task {
+            let importer = FileImportHandler.shared
+            await importer.handleURLs([url], preferredDestination: .bios, allowReplacingExistingFiles: replaces)
+            // Told in PS2 Mode's own dialog, not the app's.
+            importer.showImportAlert = false
+            library.refresh { [controller] entries in
+                let file = entries.first { $0.fileName == url.lastPathComponent }
+                let result = file.map { ps2Text($0.valid ? "Imported" : "Companion ROM or unsupported BIOS dump") } ?? ps2Text("That file could not be added.")
+                controller.tell("\(result)\n\(url.lastPathComponent)", isError: file?.valid != true)
+                controller.reload()
+            }
         }
     }
 }
