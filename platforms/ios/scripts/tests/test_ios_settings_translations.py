@@ -41,7 +41,7 @@ ROW_KINDS_WITHOUT_INFO = {
 # names of themes, skins and palettes, which stay English.
 SAME_IN_EVERY_LANGUAGE = {
     "60 FPS", "AA1", "ARM64 JIT", "BIOS", "CPU", "DNS", "DNS1", "DNS2", "FPS", "FXAA", "IOP", "JIT",
-    "OK", "PS2", "PS2 HDD", "VU0", "VU1", "ISO, CHD, IMG, BIN, CSO, ZSO, GZ, ELF", "P½",
+    "OK", "PS2", "PS2 HDD", "VU0", "VU1", "P½",
     "Fastmem", "Skipdraw", "Multitap", "Smoothstep", "MetalFX Spatial", "Discord",
     "Bob (BFF)", "Bob (TFF)", "Weave (BFF)", "Weave (TFF)",
     "SEL", "START", "Select", "Start", "Guide / PS", "LT / L2", "RT / R2",

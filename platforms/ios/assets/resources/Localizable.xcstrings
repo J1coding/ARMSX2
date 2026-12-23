@@ -12676,71 +12676,6 @@
         }
       }
     },
-    "Settings > Overlay (OSD). OFF hides the overlay. Simple shows FPS, speed, CPU, and indicators. Detail adds VPS, GPU, and resolution. Full also shows GS stats, settings, inputs, frame times, version, and hardware info." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "الإعدادات > التراكب (OSD). ‏OFF يخفيه. البسيط يعرض FPS والسرعة والمعالج والمؤشرات. المفصل يضيف VPS والرسوم والدقة. الكامل يعرض تشخيصًا كاملًا يشمل إحصاءات GS والإعدادات والمدخلات وأزمنة الإطارات والإصدار والعتاد."
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ڕێکخستنەکان > چینی سەرەوە (OSD). کوژاوە چینی سەرەوە دەشارێتەوە. سادە FPS، خێرایی، CPU و نیشاندەرەکان پیشان دەدات. وردەکاری VPS، GPU و ڕوونی زیاد دەکات. تەواو کۆمەڵە زانیاریی پشکنین چالاک دەکات، لەوانە ئاماری GS، ڕێکخستنەکان، دوگمەکان، کاتی فرەیمەکان، وەشان و زانیاریی ڕەقەکاڵا."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Einstellungen > Overlay (OSD). AUS blendet es aus. Einfach zeigt FPS, Tempo, CPU und Anzeigen. Detail ergänzt VPS, GPU und Auflösung. Voll zeigt zusätzlich GS-Statistik, Einstellungen, Eingaben, Bildzeiten, Version und Hardware."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ajustes > Superposición (OSD). OFF la oculta. Simple muestra FPS, velocidad, CPU e indicadores. Detalle añade VPS, GPU y resolución. Completo añade el diagnóstico completo: stats GS, ajustes, entradas, tiempos, versión y hardware."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Réglages > Superposition (OSD). OFF la masque. Simple affiche FPS, vitesse, CPU et indicateurs. Détaillé ajoute VPS, GPU et résolution. Complet ajoute le diagnostic complet : stats GS, réglages, entrées, temps d'image, version et matériel."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Impostazioni > Overlay (OSD). OFF lo nasconde. Semplice mostra FPS, velocità, CPU e indicatori. Dettaglio aggiunge VPS, GPU e risoluzione. Completo aggiunge la diagnostica completa: statistiche GS, impostazioni, input, tempi, versione e hardware."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "設定 > オーバーレイ (OSD)。OFFは非表示。簡易はFPS・速度・CPU・インジケーター。詳細はVPS・GPU・解像度を追加。フルはGS統計、設定、入力、フレーム時間、バージョン、ハードウェア情報まで表示します。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "설정 > 오버레이(OSD). OFF는 숨깁니다. 간단은 FPS, 속도, CPU, 표시기. 상세는 VPS, GPU, 해상도 추가. 전체는 GS 통계, 설정, 입력, 프레임 시간, 버전, 하드웨어 정보까지 표시합니다."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Configurações > Sobreposição (OSD). OFF oculta. Simples mostra FPS, velocidade, CPU e indicadores. Detalhado adiciona VPS, GPU e resolução. Completo adiciona o diagnóstico completo: stats GS, ajustes, entradas, tempos, versão e hardware."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "设置 > 叠加层 (OSD)。OFF 隐藏。简单显示 FPS、速度、CPU 和指示器；详细增加 VPS、GPU 和分辨率；完整启用全部诊断信息：GS 统计、设置、输入、帧时间、版本和硬件。"
-          }
-        }
-      }
-    },
     "Share" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -48322,71 +48257,6 @@
         }
       }
     },
-    "Settings Guide" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "دليل الإعدادات"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Einstellungsleitfaden"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Guía de ajustes"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Guida impostazioni"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "设置指南"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Guide des réglages"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Guia de ajustes"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "設定ガイド"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "설정 가이드"
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ڕێبەری ڕێکخستنەکان"
-          }
-        }
-      }
-    },
     "Shader Presets" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -76989,201 +76859,6 @@
         }
       }
     },
-    "Settings > Emulator > CPU. JIT (Recompiler) is much faster. Interpreter is slower but more stable. If a game crashes or behaves incorrectly, try switching single parts to Interpreter. Restart the game to apply." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "الإعدادات > المحاكي > CPU. ‏JIT (معيد الترجمة) أسرع بكثير. المفسر أبطأ لكنه أثبت. إذا تعطلت لعبة أو تصرفت خطأً، حوّل أجزاء منفردة إلى المفسر. أعد تشغيل اللعبة للتطبيق."
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ڕێکخستنەکان > ئیمولەیتەر > CPU. JIT (دووبارە کۆمپایلەر) زۆر خێراترە. لێکدەرەوە هێواشترە بەڵام جێگیرترە. ئەگەر یارییەک داڕما یان هەڵە ڕەفتاری کرد، بەشە تاکەکان بگۆڕە بۆ لێکدەرەوە. یارییەکە دەستپێبکەرەوە بۆ جێبەجێکردن."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Einstellungen > Emulator > CPU. JIT (Recompiler) ist viel schneller. Interpreter ist langsamer, aber stabiler. Stürzt ein Spiel ab oder verhält sich falsch, stelle einzelne Teile auf Interpreter. Starte das Spiel neu, damit es gilt."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ajustes > Emulador > CPU. JIT (recompilador) es mucho más rápido. El intérprete es más lento pero estable. Si un juego se cierra o falla, pasa partes sueltas a intérprete. Reinicia el juego para aplicar."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Réglages > Émulateur > CPU. Le JIT (recompilateur) est bien plus rapide. L'interpréteur est plus lent mais plus stable. Si un jeu plante ou se comporte mal, passez certaines parties en interpréteur. Redémarrez le jeu pour appliquer."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Impostazioni > Emulatore > CPU. Il JIT (ricompilatore) è molto più veloce. L'interprete è più lento ma stabile. Se un gioco si blocca o si comporta male, passa singole parti all'interprete. Riavvia il gioco per applicare."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "設定 > エミュレーター > CPU。JIT（リコンパイラ）ははるかに高速です。インタープリタは低速ですが安定します。ゲームが落ちたり動作がおかしい場合は、部分ごとにインタープリタへ切り替えてください。反映するにはゲームを再起動してください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "설정 > 에뮬레이터 > CPU. JIT(리컴파일러)가 훨씬 빠릅니다. 인터프리터는 느리지만 안정적입니다. 게임이 멈추거나 이상하면 일부를 인터프리터로 바꿔 보세요. 적용하려면 게임을 재시작하세요."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Configurações > Emulador > CPU. O JIT (recompilador) é muito mais rápido. O interpretador é mais lento, porém estável. Se um jogo travar ou falhar, passe partes para o interpretador. Reinicie o jogo para aplicar."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "设置 > 模拟器 > CPU。JIT（重编译器）快得多，解释器较慢但更稳定。如果游戏崩溃或异常，请逐项切换为解释器。重启游戏后生效。"
-          }
-        }
-      }
-    },
-    "Settings > Emulator. Skips the PS2 BIOS intro and boots the game directly. Some games require this OFF to initialize correctly (e.g. missing 3D graphics)." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "الإعدادات > المحاكي. يتخطى مقدمة BIOS ويشغّل اللعبة مباشرة. بعض الألعاب تحتاج إيقافه (مثل غياب رسوميات 3D)."
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ڕێکخستنەکان > ئیمولەیتەر. پێشەکیی BIOSی PS2 تێدەپەڕێنێت و ڕاستەوخۆ یارییەکە دەکاتەوە. هەندێک یاری پێویستیان بەوەیە ئەمە کوژاوە بێت بۆ ئەوەی بە دروستی دەست پێبکەن (بۆ نموونە گرافیکی 3D ونە)."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Einstellungen > Emulator. Überspringt das PS2-BIOS-Intro und startet das Spiel direkt. Manche Spiele brauchen es AUS, um richtig zu starten (z. B. fehlende 3D-Grafik)."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ajustes > Emulador. Salta la intro del BIOS de PS2 y arranca el juego. Algunos juegos lo necesitan APAGADO (p. ej., faltan gráficos 3D)."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Réglages > Émulateur. Passe l'intro du BIOS PS2 et lance le jeu directement. Certains jeux exigent de le désactiver (ex. : 3D absente)."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Impostazioni > Emulatore. Salta l'intro del BIOS PS2 e avvia subito il gioco. Alcuni giochi lo richiedono SPENTO (es. grafica 3D mancante)."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "設定 > エミュレーター。PS2のBIOS起動画面を省いてゲームを直接起動します。正しく動くためにオフが必要なゲームもあります（3Dが表示されないなど）。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "설정 > 에뮬레이터. PS2 BIOS 인트로를 건너뛰고 바로 게임을 시작합니다. 일부 게임은 꺼야 정상 작동합니다(예: 3D 그래픽 누락)."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Configurações > Emulador. Pula a abertura do BIOS do PS2 e inicia o jogo direto. Alguns jogos precisam dele DESLIGADO (ex.: sem gráficos 3D)."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "设置 > 模拟器。跳过 PS2 BIOS 开场，直接启动游戏。部分游戏需关闭才能正常运行（例如缺少 3D 画面）。"
-          }
-        }
-      }
-    },
-    "Settings > Emulator > CPU. Speeds up EE memory access via direct mapping. Turn it off if 3D graphics are broken. Restart the game to apply." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "الإعدادات > المحاكي > CPU. يسرّع وصول EE إلى الذاكرة بالتعيين المباشر. أوقفه إذا تعطلت رسوميات 3D. أعد تشغيل اللعبة للتطبيق."
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ڕێکخستنەکان > ئیمولەیتەر > CPU. گەیشتنی EE بە بیرگە بە نەخشەکێشانی ڕاستەوخۆ خێرا دەکات. ئەگەر گرافیکی 3D تێکچوو بیکوژێنەرەوە. یارییەکە دەستپێبکەرەوە بۆ جێبەجێکردن."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Einstellungen > Emulator > CPU. Beschleunigt den EE-Speicherzugriff durch direktes Mapping. Ausschalten, wenn 3D-Grafik fehlerhaft ist. Starte das Spiel neu, damit es gilt."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ajustes > Emulador > CPU. Acelera el acceso a memoria de la EE con mapeo directo. Apágalo si fallan los gráficos 3D. Reinicia el juego para aplicar."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Réglages > Émulateur > CPU. Accélère l'accès mémoire EE par mappage direct. Désactivez si la 3D est cassée. Redémarrez le jeu pour appliquer."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Impostazioni > Emulatore > CPU. Velocizza l'accesso alla memoria EE con mappatura diretta. Disattiva se la grafica 3D è rotta. Riavvia il gioco per applicare."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "設定 > エミュレーター > CPU。直接マッピングでEEのメモリアクセスを高速化します。3D表示が崩れる場合はオフに。反映するにはゲームを再起動してください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "설정 > 에뮬레이터 > CPU. 직접 매핑으로 EE 메모리 접근을 빠르게 합니다. 3D 그래픽이 깨지면 끄세요. 적용하려면 게임을 재시작하세요."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Configurações > Emulador > CPU. Acelera o acesso à memória da EE por mapeamento direto. Desligue se os gráficos 3D quebrarem. Reinicie o jogo para aplicar."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "设置 > 模拟器 > CPU。通过直接映射加速 EE 内存访问。3D 画面出错时关闭。重启游戏后生效。"
-          }
-        }
-      }
-    },
     "Settings > Emulator > Speedhacks. Offloads VU1 processing to a separate thread. Improves performance on multi-core devices, but may cause instability in some games." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -77245,331 +76920,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "设置 > 模拟器 > 速度修改。将 VU1 移到独立线程。多核设备性能更好，但部分游戏可能不稳定。"
-          }
-        }
-      }
-    },
-    "Settings > Graphics. 0.25x, 0.5x, and 0.75x are performance modes for heavy games. 1x is native PS2 resolution. 2x and higher look sharper but significantly increase GPU load." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "الإعدادات > الرسوميات. 0.25x و0.5x و0.75x أوضاع أداء للألعاب الثقيلة. 1x هي دقة PS2 الأصلية. 2x وأعلى أوضح لكنها ترهق معالج الرسوم."
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ڕێکخستنەکان > گرافیک. 0.25x، 0.5x و 0.75x دۆخی کارایین بۆ یارییە قورسەکان. 1x ڕوونیی ڕەسەنی PS2یە. 2x و سەرووتر تیژتر دەردەکەون بەڵام بارێکی زۆر دەخەنە سەر GPU."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Einstellungen > Grafik. 0,25x, 0,5x und 0,75x sind Leistungsmodi für schwere Spiele. 1x ist die native PS2-Auflösung. Ab 2x schärfer, aber viel mehr GPU-Last."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ajustes > Gráficos. 0,25x, 0,5x y 0,75x son modos de rendimiento para juegos pesados. 1x es la resolución nativa de PS2. 2x o más se ve más nítido pero carga mucho la GPU."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Réglages > Graphismes. 0,25x, 0,5x et 0,75x sont des modes performance pour les jeux lourds. 1x est la résolution PS2 native. À partir de 2x, plus net mais bien plus lourd pour le GPU."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Impostazioni > Grafica. 0,25x, 0,5x e 0,75x sono modalità prestazioni per giochi pesanti. 1x è la risoluzione nativa PS2. Da 2x è più nitido ma pesa molto sulla GPU."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "設定 > グラフィック。0.25x・0.5x・0.75xは重いゲーム向けの軽量モードです。1xがPS2の標準解像度。2x以上は鮮明ですがGPU負荷が大きく増えます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "설정 > 그래픽. 0.25x, 0.5x, 0.75x는 무거운 게임용 성능 모드입니다. 1x는 PS2 기본 해상도. 2x 이상은 선명하지만 GPU 부하가 크게 늘어납니다."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Configurações > Gráficos. 0,25x, 0,5x e 0,75x são modos de desempenho para jogos pesados. 1x é a resolução nativa do PS2. 2x ou mais fica nítido, mas exige muito da GPU."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "设置 > 图形。0.25x、0.5x、0.75x 是大型游戏的性能模式。1x 为 PS2 原生分辨率。2x 及以上更清晰，但 GPU 负担明显增加。"
-          }
-        }
-      }
-    },
-    "Settings > Frame Pacing. Limits display presentation to the selected FPS target while CPU, audio, and game timing remain at 100%. Turning it off presents every available frame and can increase heat and battery use." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "الإعدادات > توقيت الإطارات. يحدّ العرض بـ FPS المستهدف بينما يبقى المعالج والصوت واللعبة بنسبة 100%. إيقافه يعرض كل إطار وقد يزيد الحرارة واستهلاك البطارية."
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ڕێکخستنەکان > ڕێکخستنی کاتی فرەیمەکان. پیشاندان سنووردار دەکات بە ئامانجی FPSی هەڵبژێردراو، لە کاتێکدا CPU، دەنگ و کاتی یاری لە 100% دەمێننەوە. کوژاندنەوەی هەموو فرەیمێکی بەردەست پیشان دەدات و دەتوانێت گەرمی و بەکارهێنانی پاتری زیاد بکات."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Einstellungen > Frame-Pacing. Begrenzt die Bildausgabe auf das FPS-Ziel, während CPU, Ton und Spieltempo bei 100 % bleiben. Aus zeigt jedes verfügbare Bild, mehr Hitze und Akkuverbrauch möglich."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ajustes > Ritmo de fotogramas. Limita la imagen a los FPS objetivo mientras CPU, audio y juego siguen al 100 %. Apagado muestra cada fotograma y puede subir el calor y la batería."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Réglages > Frame pacing. Limite l'affichage aux FPS visés tandis que CPU, son et jeu restent à 100 %. Désactivé, chaque image est affichée, avec plus de chaleur et de consommation."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Impostazioni > Frame pacing. Limita la visualizzazione agli FPS obiettivo mentre CPU, audio e gioco restano al 100%. Spento mostra ogni frame: più calore e consumo."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "設定 > フレームペーシング。CPU・音声・ゲーム進行は100%のまま、表示を目標FPSに制限します。オフはすべてのフレームを表示し、発熱と電力消費が増えることがあります。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "설정 > 프레임 페이싱. CPU, 오디오, 게임 속도는 100%를 유지하고 화면 출력만 목표 FPS로 제한합니다. 끄면 모든 프레임을 표시해 발열과 배터리 소모가 늘 수 있습니다."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Configurações > Ritmo de quadros. Limita a exibição ao FPS alvo enquanto CPU, áudio e jogo ficam em 100%. Desligado exibe todo quadro e pode aumentar calor e bateria."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "设置 > 帧率节奏。将画面输出限制在目标 FPS，CPU、音频和游戏时序保持 100%。关闭后显示每一帧，可能更热更耗电。"
-          }
-        }
-      }
-    },
-    "GameDB fixes for single games are under Settings > Emulator > Game Fixes. The patch and cheat switches are under Settings > Emulator. PNACH cheats can be imported from the in-game quick menu; ARMSX2 iOS renames them to the current game's Serial_CRC.pnach and keeps // comments compatible with the core parser." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "إصلاحات GameDB لكل لعبة في الإعدادات > المحاكي > إصلاحات الألعاب. مفاتيح التصحيحات والغش في الإعدادات > المحاكي. تُستورد ملفات PNACH من القائمة السريعة؛ يعيد ARMSX2 iOS تسميتها إلى Serial_CRC.pnach ويُبقي تعليقات // متوافقة."
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "چاکسازییەکانی GameDB بۆ تاکە یارییەکان لە ڕێکخستنەکان > ئیمولەیتەر > چاکسازییەکانی یاری دان. سویچەکانی پاچ و فێڵ لە ڕێکخستنەکان > ئیمولەیتەر دان. فێڵەکانی PNACH دەتوانرێت لە مێنیوی خێرای ناو یاری هاوردە بکرێن؛ ARMSX2 iOS ناویان دەگۆڕێت بۆ Serial_CRC.pnachی یارییەکەی ئێستا و لێدوانەکانی // گونجاو دەهێڵێتەوە لەگەڵ شیکەرەوەی ناوک."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "GameDB-Fixes für einzelne Spiele findest du unter Einstellungen > Emulator > Spiel-Fixes. Die Schalter für Patches und Cheats unter Einstellungen > Emulator. PNACH-Cheats importierst du im Schnellmenü; ARMSX2 iOS benennt sie in Serial_CRC.pnach um und behält //-Kommentare parserkompatibel."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Los arreglos GameDB por juego están en Ajustes > Emulador > Arreglos de juegos. Los interruptores de parches y trucos, en Ajustes > Emulador. Los trucos PNACH se importan desde el menú rápido; ARMSX2 iOS los renombra a Serial_CRC.pnach y mantiene los comentarios //."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Les correctifs GameDB par jeu sont dans Réglages > Émulateur > Correctifs de jeux. Les interrupteurs de correctifs et codes sont dans Réglages > Émulateur. Les codes PNACH s'importent depuis le menu rapide ; ARMSX2 iOS les renomme en Serial_CRC.pnach et garde les commentaires // compatibles."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Le correzioni GameDB per singoli giochi sono in Impostazioni > Emulatore > Correzioni dei giochi. Gli interruttori di patch e trucchi in Impostazioni > Emulatore. I trucchi PNACH si importano dal menu rapido; ARMSX2 iOS li rinomina in Serial_CRC.pnach e mantiene i commenti //."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ゲーム別のGameDB修正は 設定 > エミュレーター > ゲーム修正 にあります。パッチとチートのスイッチは 設定 > エミュレーター です。PNACHチートはゲーム内クイックメニューから読み込めます。ARMSX2 iOSはSerial_CRC.pnachに改名し、//コメントに対応します。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "게임별 GameDB 수정은 설정 > 에뮬레이터 > 게임 수정에 있습니다. 패치와 치트 스위치는 설정 > 에뮬레이터에 있습니다. PNACH 치트는 게임 중 빠른 메뉴에서 가져오며, ARMSX2 iOS가 Serial_CRC.pnach로 이름을 바꾸고 // 주석을 지원합니다."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "As correções GameDB por jogo ficam em Configurações > Emulador > Correções de jogos. As chaves de patches e cheats em Configurações > Emulador. Cheats PNACH são importados pelo menu rápido; o ARMSX2 iOS os renomeia para Serial_CRC.pnach e mantém os comentários //."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "针对个别游戏的 GameDB 修复位于 设置 > 模拟器 > 游戏修复，补丁和金手指开关位于 设置 > 模拟器。PNACH 金手指可从游戏内快捷菜单导入；ARMSX2 iOS 会改名为 Serial_CRC.pnach 并兼容 // 注释。"
-          }
-        }
-      }
-    },
-    "The Memory Cards settings page can create 8 MB, 16 MB, 32 MB, 64 MB, or folder memory cards, then assign them to Slot 1 or Slot 2. Restart the game to apply." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تنشئ صفحة بطاقات الذاكرة بطاقات 8 أو 16 أو 32 أو 64 ميغابايت أو بطاقات مجلد، وتعيّنها للمنفذ 1 أو 2. أعد تشغيل اللعبة للتطبيق."
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "پەڕەی ڕێکخستنی کارتەکانی بیرگە دەتوانێت کارتی بیرگەی 8 MB، 16 MB، 32 MB، 64 MB یان بوخچەیی دروست بکات، پاشان بیانداتە خانەی 1 یان خانەی 2. یارییەکە دەستپێبکەرەوە بۆ جێبەجێکردن."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Unter Speicherkarten kannst du 8-, 16-, 32-, 64-MB- oder Ordnerkarten erstellen und Slot 1 oder 2 zuweisen. Starte das Spiel neu, damit es gilt."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "En Tarjetas de memoria puedes crear tarjetas de 8, 16, 32, 64 MB o de carpeta y asignarlas a la ranura 1 o 2. Reinicia el juego para aplicar."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La page Cartes mémoire crée des cartes de 8, 16, 32, 64 Mo ou en dossier, à placer dans le port 1 ou 2. Redémarrez le jeu pour appliquer."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La pagina Memory card crea card da 8, 16, 32, 64 MB o a cartella, da assegnare allo slot 1 o 2. Riavvia il gioco per applicare."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "メモリーカード画面では8・16・32・64MBまたはフォルダ型のカードを作成し、スロット1か2に割り当てられます。反映するにはゲームを再起動してください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "메모리 카드 화면에서 8, 16, 32, 64MB 또는 폴더 카드를 만들어 슬롯 1이나 2에 넣을 수 있습니다. 적용하려면 게임을 재시작하세요."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "A página Cartões de memória cria cartões de 8, 16, 32, 64 MB ou em pasta e os atribui ao slot 1 ou 2. Reinicie o jogo para aplicar."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "记忆卡页面可创建 8、16、32、64 MB 或文件夹记忆卡，并分配到插槽 1 或 2。重启游戏后生效。"
-          }
-        }
-      }
-    },
-    "Settings > Frame Pacing. Number of pre-rendered frames. Higher values reduce frame drops but increase input latency. Default: 4." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "الإعدادات > توقيت الإطارات. عدد الإطارات المُعالجة مسبقًا. القيم الأعلى تقلل التقطع وتزيد تأخر الإدخال. الافتراضي: 4."
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ڕێکخستنەکان > ڕێکخستنی کاتی فرەیمەکان. ژمارەی ئەو فرەیمانەی پێشوەختە ئامادە دەکرێن. بەهای بەرزتر کەوتنی فرەیم کەم دەکاتەوە بەڵام دواکەوتنی دوگمە زیاد دەکات. بنەڕەت: 4."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Einstellungen > Frame-Pacing. Anzahl vorgerenderter Bilder. Höhere Werte verringern Aussetzer, erhöhen aber die Eingabeverzögerung. Standard: 4."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ajustes > Ritmo de fotogramas. Fotogramas prerenderizados. Valores altos reducen caídas pero suben la latencia. Por defecto: 4."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Réglages > Frame pacing. Nombre d'images pré-rendues. Plus haut réduit les pertes d'images mais augmente la latence. Par défaut : 4."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Impostazioni > Frame pacing. Frame pre-renderizzati. Valori alti riducono i cali ma aumentano la latenza. Predefinito: 4."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "設定 > フレームペーシング。先に描画するフレーム数です。高いとコマ落ちが減りますが入力遅延が増えます。初期値: 4。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "설정 > 프레임 페이싱. 미리 렌더링하는 프레임 수입니다. 높으면 끊김이 줄지만 입력 지연이 늘어납니다. 기본값: 4."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Configurações > Ritmo de quadros. Quadros pré-renderizados. Valores maiores reduzem quedas, mas aumentam a latência. Padrão: 4."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "设置 > 帧率节奏。预渲染帧数。数值越高掉帧越少，但输入延迟增加。默认：4。"
           }
         }
       }
@@ -175919,71 +175269,6 @@
         }
       }
     },
-    "EE / IOP / VU0 / VU1 (JIT vs Interpreter)" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "‏EE / IOP / VU0 / VU1 (JIT مقابل المفسّر)"
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "‏EE / IOP / VU0 / VU1 (JIT بەرامبەر لێکدەرەوە)"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "EE / IOP / VU0 / VU1 (JIT oder Interpreter)"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "EE / IOP / VU0 / VU1 (JIT o intérprete)"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "EE / IOP / VU0 / VU1 (JIT ou interpréteur)"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "EE / IOP / VU0 / VU1 (JIT o interprete)"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "EE / IOP / VU0 / VU1(JIT / インタープリター)"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "EE / IOP / VU0 / VU1 (JIT 또는 인터프리터)"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "EE / IOP / VU0 / VU1 (JIT ou interpretador)"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "EE / IOP / VU0 / VU1（JIT 或解释器）"
-          }
-        }
-      }
-    },
     "Texture packs" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -176049,656 +175334,6 @@
         }
       }
     },
-    "Settings > Texture Packs downloads packs from the shared catalog or imports a zip or tar.zst. They go to Documents/textures/[Game Serial]/replacements/. The same page can dump the textures a game uses to Documents/textures/[Game Serial]/dumps/. Dumping is for creators and can slow games down, so leave it off unless you are building a pack." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "من الإعدادات > حزم الخامات يمكنك تنزيل الحزم من الكتالوج المشترك أو استيراد ملف zip أو tar.zst. تُحفظ في Documents/textures/[Game Serial]/replacements/. وفي الصفحة نفسها يمكنك تفريغ الخامات التي تستخدمها اللعبة إلى Documents/textures/[Game Serial]/dumps/. التفريغ مخصص لصانعي الحزم وقد يبطئ الألعاب، لذا أبقه معطّلًا ما لم تكن تصنع حزمة."
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ڕێکخستنەکان > پاکێجەکانی تێکسچەر پاکێج لە کەتەلۆگی هاوبەشەوە دادەگرێت یان zip یان tar.zstێک هاوردە دەکات. دەچنە Documents/textures/[Game Serial]/replacements/. هەمان پەڕە دەتوانێت ئەو تێکسچەرانەی یارییەک بەکاریان دەهێنێت دەربهێنێت بۆ Documents/textures/[Game Serial]/dumps/. دەرهێنان بۆ دروستکەرانە و دەتوانێت یارییەکان هێواش بکات، بۆیە کوژاوەی بهێڵەوە مەگەر پاکێجێک دروست بکەیت."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Unter Einstellungen > Texturpakete lädst du Pakete aus dem gemeinsamen Katalog herunter oder importierst eine zip- oder tar.zst-Datei. Sie landen in Documents/textures/[Game Serial]/replacements/. Auf derselben Seite kannst du die Texturen, die ein Spiel nutzt, nach Documents/textures/[Game Serial]/dumps/ auslesen. Das Auslesen ist für Ersteller gedacht und kann Spiele verlangsamen. Lass es aus, solange du kein Paket baust."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "En Ajustes > Paquetes de texturas puedes descargar paquetes del catálogo compartido o importar un zip o tar.zst. Se guardan en Documents/textures/[Game Serial]/replacements/. Esa misma página puede volcar las texturas que usa un juego a Documents/textures/[Game Serial]/dumps/. El volcado es para creadores y puede ralentizar los juegos, así que déjalo desactivado salvo que estés creando un paquete."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Réglages > Packs de textures télécharge des packs depuis le catalogue partagé ou importe un zip ou tar.zst. Ils vont dans Documents/textures/[Game Serial]/replacements/. Cette même page peut extraire les textures qu’utilise un jeu vers Documents/textures/[Game Serial]/dumps/. L’extraction est destinée aux créateurs et peut ralentir les jeux ; laissez-la désactivée sauf si vous créez un pack."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "In Impostazioni > Pacchetti texture puoi scaricare pacchetti dal catalogo condiviso o importare uno zip o tar.zst. Vengono salvati in Documents/textures/[Game Serial]/replacements/. La stessa pagina può estrarre le texture usate da un gioco in Documents/textures/[Game Serial]/dumps/. L’estrazione è pensata per chi crea pacchetti e può rallentare i giochi, quindi lasciala disattivata a meno che tu non stia creando un pacchetto."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "「設定」>「テクスチャパック」では、共有カタログからパックをダウンロードしたり、zipまたはtar.zstを読み込んだりできます。パックはDocuments/textures/[Game Serial]/replacements/に保存されます。同じページで、ゲームが使うテクスチャをDocuments/textures/[Game Serial]/dumps/にダンプすることもできます。ダンプは制作者向けで、ゲームが遅くなることがあるため、パックを作る場合以外はオフのままにしてください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "설정 > 텍스처 팩에서 공유 카탈로그의 팩을 내려받거나 zip 또는 tar.zst를 가져올 수 있습니다. 팩은 Documents/textures/[Game Serial]/replacements/에 저장됩니다. 같은 페이지에서 게임이 쓰는 텍스처를 Documents/textures/[Game Serial]/dumps/로 덤프할 수도 있습니다. 덤프는 제작자용이며 게임이 느려질 수 있으니, 팩을 만들 때가 아니면 꺼 두세요."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Em Configurações > Pacotes de texturas você baixa pacotes do catálogo compartilhado ou importa um zip ou tar.zst. Eles vão para Documents/textures/[Game Serial]/replacements/. A mesma página pode extrair as texturas que um jogo usa para Documents/textures/[Game Serial]/dumps/. A extração é para criadores e pode deixar os jogos lentos, então deixe desativada, a menos que você esteja criando um pacote."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在“设置”>“纹理包”中，可以从共享目录下载纹理包，或导入 zip 或 tar.zst 文件。它们会存放到 Documents/textures/[Game Serial]/replacements/。同一页面还可以把游戏使用的纹理转储到 Documents/textures/[Game Serial]/dumps/。转储面向制作者，可能拖慢游戏，因此除非要制作纹理包，否则请保持关闭。"
-          }
-        }
-      }
-    },
-    "Patches and cheats" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "التصحيحات ورموز الغش"
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "پاچ و فێڵەکان"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Patches und Cheats"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Parches y trucos"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Correctifs et codes"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Patch e trucchi"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "パッチとチート"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "패치와 치트"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Patches e cheats"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "补丁与作弊码"
-          }
-        }
-      }
-    },
-    "Memory cards" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "بطاقات الذاكرة"
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "کارتەکانی بیرگە"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Speicherkarten"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tarjetas de memoria"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cartes mémoire"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Memory card"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "メモリーカード"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "메모리 카드"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cartões de memória"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "记忆卡"
-          }
-        }
-      }
-    },
-    "Enable RetroAchievements from Settings, then log in with your RetroAchievements account. The status panel shows whether the client is active, which game is being tracked, achievement progress, points, leaderboards, and rich presence. Hardcore mode is core-enforced and can restrict cheats, save states, and other non-hardcore features." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "فعّل RetroAchievements من الإعدادات، ثم سجّل الدخول بحسابك في RetroAchievements. تعرض لوحة الحالة ما إذا كان العميل نشطًا، واللعبة التي يتم تتبعها، وتقدم الإنجازات، والنقاط، ولوحات المتصدرين، وrich presence. الوضع الصارم تفرضه النواة وقد يقيّد رموز الغش وحالات الحفظ وغيرها من الميزات غير المتوافقة مع هذا الوضع."
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "‏RetroAchievements لە ڕێکخستنەکان چالاک بکە، پاشان بە هەژماری RetroAchievementsی خۆت بچۆ ژوورەوە. پانێڵی دۆخ پیشان دەدات کە ئایا کلاینتەکە چالاکە، کام یاری بەدوادا دەچێت، پێشکەوتنی دەستکەوتەکان، خاڵەکان، تەختەی پێشەنگان و دۆخی ڕاستەوخۆ. دۆخی هاردکۆر لەلایەن ناوکەوە دەسەپێنرێت و دەتوانێت فێڵەکان، دۆخە پاشەکەوتکراوەکان و تایبەتمەندییە نا-هاردکۆرەکانی تر سنووردار بکات."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aktiviere RetroAchievements in den Einstellungen und melde dich dann mit deinem RetroAchievements-Konto an. Das Statuspanel zeigt, ob der Client aktiv ist, welches Spiel verfolgt wird, den Achievement-Fortschritt, Punkte, Bestenlisten und Rich Presence. Der Hardcore-Modus wird vom Core erzwungen und kann Cheats, Spielstände und andere Funktionen einschränken, die nicht zum Hardcore-Modus passen."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Activa RetroAchievements en Ajustes y luego inicia sesión con tu cuenta de RetroAchievements. El panel de estado muestra si el cliente está activo, qué juego se está siguiendo, el progreso de los logros, los puntos, las tablas de clasificación y la presencia enriquecida. El modo Hardcore lo impone el núcleo y puede restringir los trucos, los estados guardados y otras funciones no permitidas en Hardcore."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Activez RetroAchievements dans les Réglages, puis connectez-vous avec votre compte RetroAchievements. Le panneau d’état indique si le client est actif, quel jeu est suivi, la progression des succès, les points, les classements et la présence enrichie. Le mode Hardcore est imposé par le cœur et peut restreindre les codes, les sauvegardes d’état et d’autres fonctions non compatibles avec le mode Hardcore."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Attiva RetroAchievements da Impostazioni, poi accedi con il tuo account RetroAchievements. Il pannello di stato mostra se il client è attivo, quale gioco viene tracciato, i progressi degli achievement, i punti, le classifiche e la rich presence. La modalità Hardcore è imposta dal core e può limitare trucchi, salvataggi di stato e altre funzioni non consentite in Hardcore."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "「設定」でRetroAchievementsを有効にしてから、RetroAchievementsのアカウントでログインします。ステータスパネルには、クライアントが動作中か、どのゲームを追跡しているか、実績の進捗、ポイント、リーダーボード、リッチプレゼンスが表示されます。ハードコアモードはコア側で強制され、チート、ステートセーブ、その他ハードコア非対応の機能が制限される場合があります。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "설정에서 RetroAchievements를 켠 다음 RetroAchievements 계정으로 로그인하세요. 상태 패널에는 클라이언트가 켜져 있는지, 어떤 게임을 추적 중인지, 업적 진행도, 포인트, 리더보드, 리치 프레즌스가 표시됩니다. 하드코어 모드는 코어에서 강제되며 치트, 상태 저장 등 하드코어에서 허용되지 않는 기능을 제한할 수 있습니다."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ative o RetroAchievements em Configurações e depois entre com sua conta do RetroAchievements. O painel de status mostra se o cliente está ativo, qual jogo está sendo acompanhado, o progresso das conquistas, os pontos, os placares e a presença avançada. O modo Hardcore é imposto pelo núcleo e pode restringir cheats, save states e outros recursos que não são permitidos no Hardcore."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在“设置”中启用 RetroAchievements，然后用你的 RetroAchievements 账号登录。状态面板会显示客户端是否在运行、正在追踪哪个游戏、成就进度、积分、排行榜和丰富状态。硬核模式由核心强制执行，可能会限制作弊码、即时存档以及其他硬核模式不允许的功能。"
-          }
-        }
-      }
-    },
-    "Overlay presets" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "إعدادات التراكب المسبقة"
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "پێشڕێکخستنەکانی چینی سەرەوە"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Overlay-Voreinstellungen"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Preajustes de superposición"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Préréglages de superposition"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Preset overlay"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "オーバーレイのプリセット"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "오버레이 프리셋"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Predefinições de sobreposição"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "叠加层预设"
-          }
-        }
-      }
-    },
-    "In-game toggle" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "التبديل أثناء اللعب"
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "گۆڕین لە ناو یاریدا"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Im Spiel umschalten"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alternar en el juego"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Basculer en jeu"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Attiva/disattiva in gioco"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ゲーム中の切り替え"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "게임 중 전환"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alternar durante o jogo"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "游戏中切换"
-          }
-        }
-      }
-    },
-    "Tap the menu button (top-right) during gameplay and select Show/Hide Overlay. This toggles visibility without changing your preset." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "المس زر القائمة (أعلى اليمين) أثناء اللعب واختر إظهار/إخفاء التراكب. يبدّل هذا الظهور دون تغيير الإعداد المسبق."
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "لە کاتی یاریدا کرتە لە دوگمەی مێنیو (سەرەوەی ڕاست) بکە و پیشاندان/شاردنەوەی چینی سەرەوە هەڵبژێرە. ئەمە دیاربوون دەگۆڕێت بێ گۆڕینی پێشڕێکخستنەکەت."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tippe während des Spiels auf die Menütaste (oben rechts) und wähle Overlay ein-/ausblenden. Damit schaltest du die Sichtbarkeit um, ohne deine Voreinstellung zu ändern."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Toca el botón de menú (arriba a la derecha) durante el juego y elige Mostrar/ocultar superposición. Así cambias la visibilidad sin modificar tu preajuste."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Touchez le bouton de menu (en haut à droite) pendant le jeu et choisissez Afficher/Masquer la superposition. Cela change la visibilité sans modifier votre préréglage."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tocca il pulsante del menu (in alto a destra) durante il gioco e scegli Mostra/Nascondi overlay. Cambia la visibilità senza modificare il preset."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ゲーム中に右上のメニューボタンをタップし、「オーバーレイを表示/非表示」を選びます。プリセットは変わらず、表示だけが切り替わります。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "게임 중에 오른쪽 위의 메뉴 버튼을 탭하고 '오버레이 표시/숨기기'를 선택하세요. 프리셋은 그대로 두고 표시 여부만 바뀝니다."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Toque no botão de menu (canto superior direito) durante o jogo e escolha Mostrar/ocultar sobreposição. Isso alterna a visibilidade sem mudar sua predefinição."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "游戏中点按右上角的菜单按钮，选择“显示/隐藏叠加层”。这样只切换显示状态，不会改变你的预设。"
-          }
-        }
-      }
-    },
-    "Game formats" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "صيغ الألعاب"
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "فۆرماتەکانی یاری"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Spielformate"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Formatos de juego"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Formats de jeu"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Formati dei giochi"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ゲームの形式"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "게임 형식"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Formatos de jogo"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "游戏格式"
-          }
-        }
-      }
-    },
-    "ISO, CHD, IMG, BIN, CSO, ZSO, GZ, ELF" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ISO, CHD, IMG, BIN, CSO, ZSO, GZ, ELF"
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ISO, CHD, IMG, BIN, CSO, ZSO, GZ, ELF"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ISO, CHD, IMG, BIN, CSO, ZSO, GZ, ELF"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ISO, CHD, IMG, BIN, CSO, ZSO, GZ, ELF"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ISO, CHD, IMG, BIN, CSO, ZSO, GZ, ELF"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ISO, CHD, IMG, BIN, CSO, ZSO, GZ, ELF"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ISO, CHD, IMG, BIN, CSO, ZSO, GZ, ELF"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ISO, CHD, IMG, BIN, CSO, ZSO, GZ, ELF"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ISO, CHD, IMG, BIN, CSO, ZSO, GZ, ELF"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ISO, CHD, IMG, BIN, CSO, ZSO, GZ, ELF"
-          }
-        }
-      }
-    },
-    "BIOS formats" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "صيغ BIOS"
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "فۆرماتەکانی BIOS"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "BIOS-Formate"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Formatos de BIOS"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Formats de BIOS"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Formati del BIOS"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "BIOSの形式"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "BIOS 형식"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Formatos de BIOS"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "BIOS 格式"
-          }
-        }
-      }
-    },
     "BIN, ROM (dumped from your own PS2)" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -176760,201 +175395,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "BIN、ROM（从你自己的 PS2 转储）"
-          }
-        }
-      }
-    },
-    "Disc swapping" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تبديل الأقراص"
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "گۆڕینی دیسک"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Disc wechseln"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cambio de disco"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Changement de disque"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cambio disco"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ディスクの交換"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "디스크 교체"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Troca de disco"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "更换光盘"
-          }
-        }
-      }
-    },
-    "During gameplay, open the quick menu and choose Change Disc. ARMSX2 iOS can eject the current disc or switch to any imported ISO/CHD/IMG/BIN/CSO/ZSO/GZ disc image." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "أثناء اللعب، افتح القائمة السريعة واختر تغيير القرص. يمكن لـ ARMSX2 iOS إخراج القرص الحالي أو التبديل إلى أي صورة قرص مستوردة بصيغة ISO/CHD/IMG/BIN/CSO/ZSO/GZ."
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "لە کاتی یاریدا، مێنیوی خێرا بکەرەوە و گۆڕینی دیسک هەڵبژێرە. ARMSX2 iOS دەتوانێت دیسکی ئێستا دەربهێنێت یان بگۆڕێت بۆ هەر وێنەیەکی دیسکی هاوردەکراوی ISO/CHD/IMG/BIN/CSO/ZSO/GZ."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Öffne während des Spiels das Schnellmenü und wähle Disc wechseln. ARMSX2 iOS kann die aktuelle Disc auswerfen oder zu jedem importierten ISO-/CHD-/IMG-/BIN-/CSO-/ZSO-/GZ-Disc-Image wechseln."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Durante el juego, abre el menú rápido y elige Cambiar disco. ARMSX2 iOS puede expulsar el disco actual o cambiar a cualquier imagen de disco ISO/CHD/IMG/BIN/CSO/ZSO/GZ importada."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pendant le jeu, ouvrez le menu rapide et choisissez Changer de disque. ARMSX2 iOS peut éjecter le disque actuel ou passer à n’importe quelle image de disque ISO/CHD/IMG/BIN/CSO/ZSO/GZ importée."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Durante il gioco, apri il menu rapido e scegli Cambia disco. ARMSX2 iOS può espellere il disco attuale o passare a qualsiasi immagine disco ISO/CHD/IMG/BIN/CSO/ZSO/GZ importata."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ゲーム中にクイックメニューを開き、「ディスクを交換」を選びます。ARMSX2 iOSは、現在のディスクを取り出したり、読み込み済みのISO/CHD/IMG/BIN/CSO/ZSO/GZディスクイメージに切り替えたりできます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "게임 중에 빠른 메뉴를 열고 '디스크 교체'를 선택하세요. ARMSX2 iOS는 현재 디스크를 꺼내거나, 가져온 ISO/CHD/IMG/BIN/CSO/ZSO/GZ 디스크 이미지로 바꿀 수 있습니다."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Durante o jogo, abra o menu rápido e escolha Trocar disco. O ARMSX2 iOS pode ejetar o disco atual ou trocar para qualquer imagem de disco ISO/CHD/IMG/BIN/CSO/ZSO/GZ importada."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "游戏中打开快捷菜单，选择“换盘”。ARMSX2 iOS 可以弹出当前光盘，或切换到任何已导入的 ISO/CHD/IMG/BIN/CSO/ZSO/GZ 光盘镜像。"
-          }
-        }
-      }
-    },
-    "Game covers" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "أغلفة الألعاب"
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "بەرگی یارییەکان"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Spielcover"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Carátulas de juegos"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Jaquettes de jeux"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Copertine dei giochi"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ゲームのカバー"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "게임 커버"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Capas dos jogos"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "游戏封面"
           }
         }
       }
@@ -186575,71 +185015,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "自动时由模拟器为每个游戏选择。开启和关闭始终生效。"
-          }
-        }
-      }
-    },
-    "Settings > Emulator > Speedhacks. Runs VU1, the PS2's vector unit, on its own thread. Auto lets the emulator choose for each game; On and Off always apply." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "الإعدادات > المحاكي > حيل السرعة. يشغّل VU1، وحدة المتجهات في PS2، على خيط خاص بها. يتيح الوضع التلقائي للمحاكي أن يختار لكل لعبة، أما التشغيل والإيقاف فيُطبَّقان دائمًا."
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ڕێکخستنەکان > ئیمولەیتەر > دەستکارییەکانی خێرایی. VU1، یەکەی ڤێکتەری PS2، لەسەر دەزووی خۆی کار پێ دەکات. خۆکار ڕێگە بە ئیمولەیتەر دەدات بۆ هەر یارییەک هەڵبژێرێت؛ هەڵکراو و کوژاوە هەمیشە جێبەجێ دەبن."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Einstellungen > Emulator > Speedhacks. Führt VU1, die Vektoreinheit der PS2, in einem eigenen Thread aus. Bei Auto wählt der Emulator für jedes Spiel selbst; An und Aus gelten immer."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ajustes > Emulador > Speedhacks. Ejecuta la VU1, la unidad vectorial de la PS2, en su propio hilo. Con Automático, el emulador elige para cada juego; Activado y Desactivado se aplican siempre."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Réglages > Émulateur > Speedhacks. Exécute la VU1, l'unité vectorielle de la PS2, dans son propre thread. Avec Auto, l'émulateur choisit pour chaque jeu ; Activé et Désactivé s'appliquent toujours."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Impostazioni > Emulatore > Speedhacks. Esegue la VU1, l'unità vettoriale della PS2, su un thread a sé. Con Automatico l'emulatore sceglie per ogni gioco; Attivo e Disattivo valgono sempre."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "設定 > エミュレーター > スピードハック。PS2のベクトルユニットであるVU1を専用スレッドで動かします。自動ではゲームごとにエミュレーターが選び、オンとオフは常にそのまま適用されます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "설정 > 에뮬레이터 > 스피드핵. PS2의 벡터 유닛인 VU1을 별도 스레드에서 실행합니다. 자동으로 두면 에뮬레이터가 게임마다 정하고, 켬과 끔은 항상 그대로 적용됩니다."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Configurações > Emulador > Speedhacks. Executa a VU1, a unidade vetorial do PS2, em uma thread própria. Com Automático, o emulador escolhe para cada jogo; Ligado e Desligado valem sempre."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "设置 > 模拟器 > 速度修改。在独立线程上运行 VU1（PS2 的向量单元）。自动时由模拟器为每个游戏选择；开启和关闭始终生效。"
           }
         }
       }
@@ -240850,6 +239225,3321 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "تەنها کاتێک بیانگۆڕە کە یارییەک بە هەڵە دەردەکەوێت."
+          }
+        }
+      }
+    },
+    "First Steps" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erste Schritte"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Premiers pas"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Primi passi"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Primeros pasos"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Primeiros passos"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开始使用"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الخطوات الأولى"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "はじめに"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "시작하기"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هەنگاوی یەکەم"
+          }
+        }
+      }
+    },
+    "What do I need?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Was brauche ich?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De quoi ai-je besoin ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Che cosa mi serve?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Qué necesito?"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Do que eu preciso?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "我需要什么？"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ماذا أحتاج؟"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "何が必要ですか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "무엇이 필요한가요?"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "چیم پێویستە؟"
+          }
+        }
+      }
+    },
+    "A PS2 BIOS and your games. Make both from your own PS2 and your own discs. The app comes without them." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein PS2-BIOS und deine Spiele. Erstelle beides von deiner eigenen PS2 und deinen eigenen Discs. In der App ist beides nicht enthalten."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un BIOS PS2 et vos jeux. Créez les deux à partir de votre propre PS2 et de vos propres disques. L’app est fournie sans eux."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un BIOS PS2 e i tuoi giochi. Creali dalla tua PS2 e dai tuoi dischi. L'app non li include."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una BIOS de PS2 y tus juegos. Crea ambos a partir de tu propia PS2 y tus propios discos. La app no los incluye."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uma BIOS de PS2 e seus jogos. Crie os dois a partir do seu próprio PS2 e dos seus próprios discos. O app vem sem eles."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一个 PS2 BIOS 和你的游戏。两者都要从你自己的 PS2 和光盘制作。App 中不包含它们。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تحتاج إلى BIOS لجهاز PS2 وإلى ألعابك. أنشئهما من جهاز PS2 الخاص بك ومن أقراصك. التطبيق لا يتضمنهما."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PS2のBIOSとゲームです。どちらも自分のPS2とディスクから作成してください。アプリには含まれていません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PS2 BIOS와 게임입니다. 둘 다 본인의 PS2와 디스크에서 직접 만드세요. 앱에는 들어 있지 않습니다."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "پێویستت بە BIOSی PS2 و یارییەکانت هەیە. هەردووکیان لە PS2 و دیسکەکانی خۆت دروست بکە. ئەپەکە ئەوانەی تێدا نییە."
+          }
+        }
+      }
+    },
+    "How do I add the BIOS?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wie füge ich das BIOS hinzu?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comment ajouter le BIOS ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Come aggiungo il BIOS?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Cómo añado la BIOS?"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Como adiciono a BIOS?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如何添加 BIOS？"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "كيف أضيف BIOS؟"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "BIOSはどう追加しますか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "BIOS는 어떻게 추가하나요?"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "چۆن BIOS زیاد بکەم؟"
+          }
+        }
+      }
+    },
+    "Open the BIOS tab, tap Import BIOS and choose the file you made from your PS2. BIN and ROM files work." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Öffne den Tab „BIOS“, tippe auf „BIOS importieren“ und wähle die Datei, die du von deiner PS2 erstellt hast. BIN- und ROM-Dateien funktionieren."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrez l’onglet BIOS, touchez « Importer le BIOS » et choisissez le fichier créé à partir de votre PS2. Les fichiers BIN et ROM fonctionnent."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apri la scheda BIOS, tocca \"Importa BIOS\" e scegli il file creato dalla tua PS2. Vanno bene i file BIN e ROM."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abre la pestaña BIOS, toca «Importar BIOS» y elige el archivo que creaste con tu PS2. Sirven los archivos BIN y ROM."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abra a aba BIOS, toque em \"Importar BIOS\" e escolha o arquivo que você criou do seu PS2. Arquivos BIN e ROM funcionam."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开“BIOS”标签页，点按“导入 BIOS”，选择你从 PS2 制作的文件。支持 BIN 和 ROM 文件。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "افتح تبويب BIOS واضغط «استيراد BIOS» ثم اختر الملف الذي أنشأته من جهاز PS2. تعمل ملفات BIN وROM."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「BIOS」タブを開き、「BIOSをインポート」をタップして、自分のPS2から作成したファイルを選びます。BINとROMが使えます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "BIOS 탭을 열고 ‘BIOS 가져오기’를 누른 다음 본인의 PS2에서 만든 파일을 선택하세요. BIN과 ROM 파일을 쓸 수 있습니다."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تابی BIOS بکەرەوە، دەست لە «هاوردەکردنی BIOS» بدە و ئەو پەڕگەیە هەڵبژێرە کە لە PS2ـەکەت دروستت کردووە. پەڕگەکانی BIN و ROM کار دەکەن."
+          }
+        }
+      }
+    },
+    "How do I add games?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wie füge ich Spiele hinzu?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comment ajouter des jeux ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Come aggiungo i giochi?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Cómo añado juegos?"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Como adiciono jogos?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如何添加游戏？"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "كيف أضيف الألعاب؟"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ゲームはどう追加しますか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "게임은 어떻게 추가하나요?"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "چۆن یاری زیاد بکەم؟"
+          }
+        }
+      }
+    },
+    "Tap + in Games and choose Import Games. ISO, CHD, BIN, IMG, MDF, CSO, ZSO, GZ and ELF files work. Games on a drive or in another folder can stay where they are: add them in Settings > Storage with Add External Game Folder." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tippe unter „Spiele“ auf + und wähle „Spiele importieren“. ISO-, CHD-, BIN-, IMG-, MDF-, CSO-, ZSO-, GZ- und ELF-Dateien funktionieren. Spiele auf einem Laufwerk oder in einem anderen Ordner können dort bleiben: Füge sie unter Einstellungen > Speicher mit „Externen Spielordner hinzufügen“ hinzu."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Touchez + dans Jeux et choisissez « Importer des jeux ». Les fichiers ISO, CHD, BIN, IMG, MDF, CSO, ZSO, GZ et ELF fonctionnent. Les jeux sur un disque ou dans un autre dossier peuvent y rester : ajoutez-les dans Réglages > Stockage avec « Ajouter un dossier de jeux externe »."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tocca + in Giochi e scegli \"Importa giochi\". Vanno bene i file ISO, CHD, BIN, IMG, MDF, CSO, ZSO, GZ ed ELF. I giochi su un disco o in un'altra cartella possono restare dove sono: aggiungili in Impostazioni > Archiviazione con \"Aggiungi cartella di giochi esterna\"."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toca + en Juegos y elige «Importar juegos». Sirven los archivos ISO, CHD, BIN, IMG, MDF, CSO, ZSO, GZ y ELF. Los juegos de una unidad o de otra carpeta pueden quedarse donde están: añádelos en Ajustes > Almacenamiento con «Añadir carpeta de juegos externa»."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toque em + em Jogos e escolha \"Importar jogos\". Arquivos ISO, CHD, BIN, IMG, MDF, CSO, ZSO, GZ e ELF funcionam. Jogos em um drive ou em outra pasta podem ficar onde estão: adicione-os em Configurações > Armazenamento com \"Adicionar pasta de jogos externa\"."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在“游戏”中点按 +，选择“导入游戏”。支持 ISO、CHD、BIN、IMG、MDF、CSO、ZSO、GZ 和 ELF 文件。外接硬盘或其他文件夹中的游戏可以留在原处：在 设置 > 存储 中用“添加外部游戏文件夹”添加。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اضغط + في الألعاب واختر «استيراد الألعاب». تعمل ملفات ISO وCHD وBIN وIMG وMDF وCSO وZSO وGZ وELF. يمكن أن تبقى الألعاب الموجودة على قرص أو في مجلد آخر في مكانها: أضفها من الإعدادات > التخزين عبر «إضافة مجلد ألعاب خارجي»."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「ゲーム」で＋をタップし、「ゲームをインポート」を選びます。ISO、CHD、BIN、IMG、MDF、CSO、ZSO、GZ、ELFが使えます。ドライブや別のフォルダにあるゲームはそのままで大丈夫です。設定 > ストレージ の「外部ゲームフォルダを追加」で追加してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "게임에서 +를 누르고 ‘게임 가져오기’를 선택하세요. ISO, CHD, BIN, IMG, MDF, CSO, ZSO, GZ, ELF 파일을 쓸 수 있습니다. 드라이브나 다른 폴더에 있는 게임은 그대로 두어도 됩니다. 설정 > 저장 공간의 ‘외부 게임 폴더 추가’로 추가하세요."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لە یارییەکان دەست لە + بدە و «هاوردەکردنی یارییەکان» هەڵبژێرە. پەڕگەکانی ISO، CHD، BIN، IMG، MDF، CSO، ZSO، GZ و ELF کار دەکەن. ئەو یارییانەی لەسەر هاردێک یان لە بوخچەیەکی ترن دەتوانن لە شوێنی خۆیان بمێننەوە: لە ڕێکخستنەکان > شوێنی هەڵگرتن بە «زیادکردنی بوخچەی یاریی دەرەکی» زیادیان بکە."
+          }
+        }
+      }
+    },
+    "How do I get covers?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wie bekomme ich Cover?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comment obtenir des jaquettes ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Come ottengo le copertine?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Cómo consigo carátulas?"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Como consigo capas?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如何获取封面？"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "كيف أحصل على الأغلفة؟"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "カバーはどう入手しますか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "커버는 어떻게 받나요?"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "چۆن بەرگ بەدەست بهێنم؟"
+          }
+        }
+      }
+    },
+    "Open the … menu in Games and choose Download Missing Covers. For a picture of your own, hold a game and choose Covers." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Öffne unter „Spiele“ das Menü … und wähle „Fehlende Cover herunterladen“. Für ein eigenes Bild halte ein Spiel gedrückt und wähle „Cover“."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrez le menu … dans Jeux et choisissez « Télécharger les jaquettes manquantes ». Pour votre propre image, restez appuyé sur un jeu et choisissez « Jaquettes »."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apri il menu … in Giochi e scegli \"Scarica copertine mancanti\". Per un'immagine tua, tieni premuto un gioco e scegli \"Copertine\"."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abre el menú … en Juegos y elige «Descargar carátulas faltantes». Para usar una imagen tuya, mantén pulsado un juego y elige «Carátulas»."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abra o menu … em Jogos e escolha \"Baixar capas ausentes\". Para usar uma imagem sua, segure um jogo e escolha \"Capas\"."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在“游戏”中打开 … 菜单，选择“下载缺失封面”。要使用自己的图片，请长按游戏并选择“封面”。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "افتح القائمة … في الألعاب واختر «تنزيل الأغلفة الناقصة». لاستخدام صورة من عندك، اضغط مطولًا على لعبة واختر «الأغلفة»."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「ゲーム」の…メニューを開き、「足りないカバーをダウンロード」を選びます。自分の画像を使うには、ゲームを長押しして「カバー」を選びます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "게임에서 … 메뉴를 열고 ‘없는 커버 다운로드’를 선택하세요. 직접 고른 사진을 쓰려면 게임을 길게 누르고 ‘커버’를 선택하세요."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لە یارییەکان مێنیوی … بکەرەوە و «داگرتنی بەرگە نەبووەکان» هەڵبژێرە. بۆ وێنەیەکی خۆت، پەنجە لەسەر یارییەک ڕابگرە و «بەرگەکان» هەڵبژێرە."
+          }
+        }
+      }
+    },
+    "What can I do with a game?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Was kann ich mit einem Spiel machen?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Que puis-je faire avec un jeu ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Che cosa posso fare con un gioco?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Qué puedo hacer con un juego?"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O que posso fazer com um jogo?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "我可以对游戏做什么？"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ماذا يمكنني أن أفعل بلعبة؟"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ゲームで何ができますか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "게임으로 무엇을 할 수 있나요?"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "دەتوانم چی لەگەڵ یارییەک بکەم؟"
+          }
+        }
+      }
+    },
+    "Tap it to play. Hold it for its own settings, covers, saves, cheats and texture packs." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tippe darauf, um zu spielen. Halte es gedrückt für eigene Einstellungen, Cover, Spielstände, Cheats und Texturpakete."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Touchez-le pour jouer. Restez appuyé pour ses réglages, jaquettes, sauvegardes, codes et packs de textures."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toccalo per giocare. Tienilo premuto per le sue impostazioni, copertine, salvataggi, trucchi e pacchetti texture."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tócalo para jugar. Mantenlo pulsado para ver sus ajustes, carátulas, partidas, trucos y paquetes de texturas."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toque nele para jogar. Segure para ver ajustes, capas, saves, cheats e pacotes de texturas dele."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "点按即可开始游戏。长按可查看它自己的设置、封面、存档、作弊码和纹理包。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اضغط عليها للعب. اضغط مطولًا لإعداداتها وأغلفتها وملفات حفظها ورموز الغش وحزم الخامات الخاصة بها."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "タップで遊べます。長押しすると、そのゲームの設定、カバー、セーブデータ、チート、テクスチャパックを開けます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "누르면 게임이 시작됩니다. 길게 누르면 그 게임의 설정, 커버, 세이브, 치트, 텍스처 팩을 볼 수 있습니다."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "دەستی لێبدە بۆ یاریکردن. پەنجەی لەسەر ڕابگرە بۆ ڕێکخستن، بەرگ، پاشەکەوت، فێڵ و پاکێجەکانی تێکسچەری خۆی."
+          }
+        }
+      }
+    },
+    "How do I pause or stop?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wie pausiere oder beende ich ein Spiel?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comment mettre en pause ou arrêter ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Come metto in pausa o esco?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Cómo hago una pausa o salgo?"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Como pauso ou paro?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如何暂停或停止？"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "كيف أوقف اللعبة مؤقتًا أو أنهيها؟"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一時停止や終了はどうしますか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "일시 정지나 종료는 어떻게 하나요?"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "چۆن ڕایبگرم یان کۆتایی پێبهێنم؟"
+          }
+        }
+      }
+    },
+    "Tap the menu button at the top right. There you can save, change the disc, speed up, restart or go back to your games." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tippe oben rechts auf die Menütaste. Dort kannst du speichern, die Disc wechseln, schneller spielen, neu starten oder zu deinen Spielen zurückkehren."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Touchez le bouton de menu en haut à droite. Vous pouvez y sauvegarder, changer de disque, accélérer, redémarrer ou revenir à vos jeux."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tocca il pulsante del menu in alto a destra. Da lì puoi salvare, cambiare disco, accelerare, riavviare o tornare ai tuoi giochi."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toca el botón de menú arriba a la derecha. Ahí puedes guardar, cambiar el disco, acelerar, reiniciar o volver a tus juegos."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toque no botão de menu no canto superior direito. Lá você pode salvar, trocar o disco, acelerar, reiniciar ou voltar aos seus jogos."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "点按右上角的菜单按钮。在那里可以存档、换盘、加速、重新开始或返回游戏列表。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اضغط زر القائمة في أعلى الشاشة. من هناك يمكنك الحفظ وتغيير القرص والتسريع وإعادة التشغيل والعودة إلى ألعابك."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "右上のメニューボタンをタップします。セーブ、ディスクの交換、早送り、再起動、ゲーム一覧に戻る操作ができます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "오른쪽 위의 메뉴 버튼을 누르세요. 저장, 디스크 교체, 속도 높이기, 다시 시작, 게임 목록으로 돌아가기를 할 수 있습니다."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "دەست لە دوگمەی مێنیو لە سەرەوە بدە. لەوێ دەتوانیت پاشەکەوت بکەیت، دیسک بگۆڕیت، خێراتری بکەیت، سەرلەنوێ دەستپێبکەیت یان بگەڕێیتەوە بۆ یارییەکانت."
+          }
+        }
+      }
+    },
+    "How do I use a controller?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wie benutze ich einen Controller?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comment utiliser une manette ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Come uso un controller?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Cómo uso un mando?"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Como uso um controle?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如何使用手柄？"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "كيف أستخدم يد تحكم؟"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コントローラーはどう使いますか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "컨트롤러는 어떻게 쓰나요?"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "چۆن دەسگیرە بەکاربهێنم؟"
+          }
+        }
+      }
+    },
+    "Connect it in the Bluetooth settings of your iPhone or iPad. It works right away and the buttons on the screen disappear. Change its buttons in Settings > Game Controller." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verbinde ihn in den Bluetooth-Einstellungen deines iPhones oder iPads. Er funktioniert sofort, und die Tasten auf dem Bildschirm verschwinden. Die Tastenbelegung änderst du unter Einstellungen > Gamecontroller."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connectez-la dans les réglages Bluetooth de votre iPhone ou iPad. Elle fonctionne tout de suite et les boutons à l’écran disparaissent. Changez ses boutons dans Réglages > Manette."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Collegalo dalle impostazioni Bluetooth di iPhone o iPad. Funziona subito e i pulsanti sullo schermo spariscono. Cambia i suoi tasti in Impostazioni > Controller di gioco."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conéctalo en los ajustes de Bluetooth de tu iPhone o iPad. Funciona enseguida y los botones de la pantalla desaparecen. Cambia sus botones en Ajustes > Mando."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conecte-o nos ajustes de Bluetooth do iPhone ou iPad. Ele funciona na hora e os botões da tela somem. Mude os botões em Configurações > Controle."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 iPhone 或 iPad 的蓝牙设置中连接手柄。连接后立即可用，屏幕上的按键会消失。在 设置 > 游戏手柄 中更改按键。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "وصّلها من إعدادات البلوتوث في iPhone أو iPad. تعمل فورًا وتختفي الأزرار من الشاشة. غيّر أزرارها من الإعدادات > يد التحكم."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhoneまたはiPadのBluetooth設定で接続します。すぐに使え、画面上のボタンは消えます。ボタンの割り当ては 設定 > ゲームコントローラー で変更できます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone 또는 iPad의 Bluetooth 설정에서 연결하세요. 바로 쓸 수 있고 화면의 버튼은 사라집니다. 버튼은 설정 > 게임 컨트롤러에서 바꿀 수 있습니다."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لە ڕێکخستنەکانی بلوتووسی iPhone یان iPadـەکەت بیبەستەوە. یەکسەر کار دەکات و دوگمەکانی سەر شاشە نامێنن. دوگمەکانی لە ڕێکخستنەکان > دەسگیرەی یاری بگۆڕە."
+          }
+        }
+      }
+    },
+    "How do I open the menu with a controller?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wie öffne ich das Menü mit einem Controller?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comment ouvrir le menu avec une manette ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Come apro il menu con un controller?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Cómo abro el menú con un mando?"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Como abro o menu com um controle?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如何用手柄打开菜单？"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "كيف أفتح القائمة بيد التحكم؟"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コントローラーでメニューを開くには？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "컨트롤러로 메뉴를 여는 방법은?"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "چۆن بە دەسگیرە مێنیو بکەمەوە؟"
+          }
+        }
+      }
+    },
+    "Press two buttons together. Settings > Game Controller > Controller Shortcuts shows which ones, also for saving, loading and speeding up." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drücke zwei Tasten zusammen. Welche das sind, steht unter Einstellungen > Gamecontroller > Controller-Kürzel, auch die zum Speichern, Laden und Beschleunigen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appuyez sur deux boutons en même temps. Réglages > Manette > Raccourcis de la manette indique lesquels, aussi pour sauvegarder, charger et accélérer."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Premi due tasti insieme. Impostazioni > Controller di gioco > Scorciatoie del controller mostra quali, anche per salvare, caricare e accelerare."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulsa dos botones a la vez. Ajustes > Mando > Atajos del mando muestra cuáles, también para guardar, cargar y acelerar."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aperte dois botões juntos. Configurações > Controle > Atalhos do controle mostra quais, também para salvar, carregar e acelerar."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同时按下两个按键。设置 > 游戏手柄 > 手柄快捷方式 会显示是哪两个，存档、读档和加速的按键也在那里。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اضغط زرين معًا. تجدهما في الإعدادات > يد التحكم > اختصارات يد التحكم، مع أزرار الحفظ والتحميل والتسريع."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "2つのボタンを同時に押します。どのボタンかは 設定 > ゲームコントローラー > コントローラーショートカット で確認できます。セーブ、ロード、早送りのボタンもここにあります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "버튼 두 개를 함께 누르세요. 어떤 버튼인지는 설정 > 게임 컨트롤러 > 컨트롤러 단축키에 있습니다. 저장, 불러오기, 속도 높이기 버튼도 볼 수 있습니다."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "دوو دوگمە پێکەوە دابگرە. ڕێکخستنەکان > دەسگیرەی یاری > کورتەڕێکانی دەسگیرە پیشانی دەدات کامانەن، هەروەها بۆ پاشەکەوتکردن، بارکردن و خێراکردن."
+          }
+        }
+      }
+    },
+    "How do I change the buttons on the screen?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wie ändere ich die Tasten auf dem Bildschirm?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comment changer les boutons à l’écran ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Come cambio i pulsanti sullo schermo?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Cómo cambio los botones de la pantalla?"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Como mudo os botões da tela?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如何更改屏幕上的按键？"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "كيف أغيّر الأزرار على الشاشة؟"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画面上のボタンを変えるには？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "화면의 버튼은 어떻게 바꾸나요?"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "چۆن دوگمەکانی سەر شاشە بگۆڕم؟"
+          }
+        }
+      }
+    },
+    "Move and resize them in the pause menu with Edit Virtual Pad Layout. Choose another look in Settings > Virtual Pad." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verschiebe sie und ändere ihre Größe im Pausenmenü mit „Layout des virtuellen Pads bearbeiten“. Ein anderes Aussehen wählst du unter Einstellungen > Virtuelles Pad."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déplacez-les et changez leur taille dans le menu de pause avec « Modifier la disposition des commandes tactiles ». Choisissez un autre style dans Réglages > Commandes tactiles."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spostali e ridimensionali dal menu di pausa con \"Modifica layout pad virtuale\". Scegli un altro aspetto in Impostazioni > Pad virtuale."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Muévelos y cambia su tamaño en el menú de pausa con «Editar controles táctiles». Elige otro aspecto en Ajustes > Controles táctiles."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mova e redimensione no menu de pausa com \"Editar controles virtuais\". Escolha outro visual em Configurações > Controles virtuais."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在暂停菜单中用“编辑虚拟按键布局”移动按键并调整大小。在 设置 > 虚拟按键 中选择其他外观。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "انقلها وغيّر حجمها من قائمة الإيقاف المؤقت عبر «تعديل تخطيط اللوحة الافتراضية». اختر شكلًا آخر من الإعدادات > لوحة افتراضية."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一時停止メニューの「仮想パッドのレイアウトを編集」で位置と大きさを変えられます。見た目は 設定 > 仮想パッド で選べます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "일시 정지 메뉴의 ‘가상 패드 레이아웃 편집’에서 옮기고 크기를 바꾸세요. 다른 모양은 설정 > 가상 패드에서 선택하세요."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لە مێنیوی ڕاگرتن بە «دەستکاریکردنی ڕیزبەندیی دەسگیرەی سەر شاشە» بیانجووڵێنە و قەبارەیان بگۆڕە. لە ڕێکخستنەکان > دەسگیرەی سەر شاشە شێوەیەکی تر هەڵبژێرە."
+          }
+        }
+      }
+    },
+    "Saves" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spielstände"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sauvegardes"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Salvataggi"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Partidas guardadas"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jogos salvos"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "存档"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ملفات الحفظ"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "セーブデータ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "세이브"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "پاشەکەوتەکان"
+          }
+        }
+      }
+    },
+    "What is the difference between a save and a save state?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Was ist der Unterschied zwischen einem Spielstand und einem Save State?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quelle différence entre une sauvegarde et un état sauvegardé ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Che differenza c'è tra un salvataggio e uno stato salvato?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Qué diferencia hay entre una partida guardada y un estado guardado?"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qual é a diferença entre um jogo salvo e um estado salvo?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "存档和即时存档有什么区别？"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ما الفرق بين ملف الحفظ وحالة الحفظ؟"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "セーブとステートセーブの違いは？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "세이브와 세이브 스테이트는 무엇이 다른가요?"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "جیاوازیی نێوان پاشەکەوت و دۆخی پاشەکەوتکراو چییە؟"
+          }
+        }
+      }
+    },
+    "A save is made in the game itself and goes on a memory card, as on a PS2. A save state keeps the exact moment you are in: pause and choose Save / Load States. Save in the game too, because an app update can make old save states stop working." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einen Spielstand machst du im Spiel selbst, und er kommt auf eine Speicherkarte, wie bei der PS2. Ein Save State hält genau den Moment fest, in dem du bist: Pausiere und wähle „Save States speichern/laden“. Speichere auch im Spiel, denn nach einem App-Update können alte Save States nicht mehr funktionieren."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une sauvegarde se fait dans le jeu et va sur une carte mémoire, comme sur PS2. Un état sauvegardé garde le moment exact où vous êtes : mettez en pause et choisissez « Sauvegarder / charger les états ». Sauvegardez aussi dans le jeu, car une mise à jour de l’app peut rendre les anciens états inutilisables."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un salvataggio si fa nel gioco e va su una memory card, come su PS2. Uno stato salvato conserva il momento esatto in cui sei: metti in pausa e scegli \"Salva / carica stati\". Salva anche nel gioco, perché dopo un aggiornamento dell'app i vecchi stati possono smettere di funzionare."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una partida se guarda en el propio juego y va a una tarjeta de memoria, como en una PS2. Un estado guardado conserva el momento exacto en que estás: haz una pausa y elige «Guardar / cargar estados». Guarda también en el juego, porque una actualización de la app puede hacer que los estados antiguos dejen de funcionar."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Um jogo salvo é feito no próprio jogo e vai para um cartão de memória, como no PS2. Um estado salvo guarda o momento exato em que você está: pause e escolha \"Salvar / carregar estados\". Salve também no jogo, porque uma atualização do app pode fazer estados antigos pararem de funcionar."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "存档在游戏内进行，保存到记忆卡上，和 PS2 一样。即时存档会保留你当前的确切时刻：暂停后选择“保存 / 读取状态”。也请在游戏内存档，因为 App 更新后旧的即时存档可能无法使用。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ملف الحفظ تنشئه داخل اللعبة نفسها ويُحفظ على بطاقة ذاكرة كما في PS2. حالة الحفظ تحتفظ باللحظة التي أنت فيها تمامًا: أوقف اللعبة مؤقتًا واختر «حفظ / تحميل الحالات». احفظ داخل اللعبة أيضًا، لأن تحديث التطبيق قد يجعل حالات الحفظ القديمة لا تعمل."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "セーブはゲームの中で行い、PS2と同じようにメモリーカードに入ります。ステートセーブは今の瞬間をそのまま残します。一時停止して「ステートの保存 / 読み込み」を選んでください。アプリの更新で古いステートセーブが使えなくなることがあるので、ゲームの中でもセーブしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "세이브는 게임 안에서 하며 PS2처럼 메모리 카드에 저장됩니다. 세이브 스테이트는 지금 이 순간을 그대로 남깁니다. 일시 정지하고 ‘상태 저장 / 불러오기’를 선택하세요. 앱 업데이트 후 예전 세이브 스테이트가 작동하지 않을 수 있으니 게임 안에서도 저장하세요."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "پاشەکەوت لە ناو یارییەکەدا دەکرێت و دەچێتە سەر کارتی بیرگە، وەک لە PS2. دۆخی پاشەکەوتکراو ڕێک ئەو ساتە هەڵدەگرێت کە تێیدایت: ڕایبگرە و «پاشەکەوتکردن / بارکردنی دۆخەکان» هەڵبژێرە. لە ناو یارییەکەشدا پاشەکەوت بکە، چونکە نوێکردنەوەی ئەپەکە دەکرێت وا بکات دۆخە کۆنەکان کار نەکەن."
+          }
+        }
+      }
+    },
+    "Does the app save by itself?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speichert die App von selbst?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’app sauvegarde-t-elle toute seule ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L'app salva da sola?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿La app guarda sola?"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O app salva sozinho?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App 会自动存档吗？"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هل يحفظ التطبيق تلقائيًا؟"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動でセーブされますか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "앱이 자동으로 저장하나요?"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ئایا ئەپەکە خۆی پاشەکەوت دەکات؟"
+          }
+        }
+      }
+    },
+    "Yes. Every 10 minutes and when you leave a game, it makes a save state in a slot of its own. Change this in Settings > Emulator." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ja. Alle 10 Minuten und beim Verlassen eines Spiels legt sie einen Save State auf einem eigenen Platz an. Ändern kannst du das unter Einstellungen > Emulator."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oui. Toutes les 10 minutes et quand vous quittez un jeu, elle crée un état sauvegardé dans un emplacement à part. Modifiez cela dans Réglages > Émulateur."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sì. Ogni 10 minuti e quando esci da un gioco crea uno stato salvato in uno slot a parte. Puoi cambiarlo in Impostazioni > Emulatore."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sí. Cada 10 minutos y al salir de un juego crea un estado guardado en un espacio propio. Cámbialo en Ajustes > Emulador."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sim. A cada 10 minutos e quando você sai de um jogo, ele cria um estado salvo em um espaço próprio. Mude isso em Configurações > Emulador."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "会。每 10 分钟以及离开游戏时，它会在单独的位置创建即时存档。可在 设置 > 模拟器 中更改。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "نعم. كل 10 دقائق وعند الخروج من لعبة، ينشئ حالة حفظ في خانة خاصة بها. غيّر ذلك من الإعدادات > المحاكي."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "はい。10分ごとと、ゲームを離れるときに、専用のスロットにステートセーブを作ります。設定 > エミュレーター で変更できます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "네. 10분마다, 그리고 게임을 나갈 때 전용 슬롯에 세이브 스테이트를 만듭니다. 설정 > 에뮬레이터에서 바꿀 수 있습니다."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "بەڵێ. هەر 10 خولەک جارێک و کاتێک یارییەک بەجێدەهێڵیت، دۆخێک لە شوێنێکی تایبەت پاشەکەوت دەکات. لە ڕێکخستنەکان > ئیمولەیتەر بیگۆڕە."
+          }
+        }
+      }
+    },
+    "How do I keep my saves safe?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wie sichere ich meine Spielstände?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comment protéger mes sauvegardes ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Come tengo al sicuro i salvataggi?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Cómo protejo mis partidas?"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Como protejo meus saves?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如何保护我的存档？"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "كيف أحافظ على ملفات الحفظ؟"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "セーブデータを守るには？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "세이브를 안전하게 보관하려면?"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "چۆن پاشەکەوتەکانم بپارێزم؟"
+          }
+        }
+      }
+    },
+    "Settings > Memory Cards > Back Up All Saves puts your memory cards and save states in one file. Restore Saves brings them back, also on another device." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einstellungen > Speicherkarten > Alle Spielstände sichern packt deine Speicherkarten und Save States in eine Datei. „Spielstände wiederherstellen“ holt sie zurück, auch auf einem anderen Gerät."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réglages > Cartes mémoire > Tout sauvegarder met vos cartes mémoire et états sauvegardés dans un seul fichier. « Restaurer les sauvegardes » les récupère, même sur un autre appareil."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impostazioni > Memory card > Esegui backup di tutti i salvataggi mette memory card e stati salvati in un unico file. \"Ripristina salvataggi\" li riporta, anche su un altro dispositivo."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajustes > Tarjetas de memoria > Hacer copia de todas las partidas pone tus tarjetas de memoria y estados guardados en un archivo. «Restaurar partidas» los recupera, también en otro dispositivo."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Configurações > Cartões de memória > Fazer backup de todos os saves coloca seus cartões de memória e estados salvos em um só arquivo. \"Restaurar saves\" traz tudo de volta, também em outro aparelho."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设置 > 记忆卡 > 备份所有存档 会把记忆卡和即时存档放进一个文件。“恢复存档”可将它们恢复，也能在其他设备上恢复。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يضع الإعدادات > بطاقات الذاكرة > نسخ كل عمليات الحفظ احتياطيًا بطاقات الذاكرة وحالات الحفظ في ملف واحد. ويعيدها «استعادة عمليات الحفظ»، حتى على جهاز آخر."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "設定 > メモリーカード > すべてのセーブをバックアップ で、メモリーカードとステートセーブを1つのファイルにまとめられます。「セーブを復元」で元に戻せます。別のデバイスでも使えます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "설정 > 메모리 카드 > 모든 세이브 백업은 메모리 카드와 세이브 스테이트를 파일 하나에 담습니다. ‘세이브 복원’으로 되돌릴 수 있고 다른 기기에서도 됩니다."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ڕێکخستنەکان > کارتەکانی بیرگە > یەدەگی هەموو پاشەکەوتەکان بگرە کارتەکانی بیرگە و دۆخە پاشەکەوتکراوەکانت دەخاتە یەک پەڕگەوە. «گەڕاندنەوەی پاشەکەوتەکان» دەیانگەڕێنێتەوە، لەسەر ئامێرێکی تریش."
+          }
+        }
+      }
+    },
+    "Can I use a save from somewhere else?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kann ich einen Spielstand von woanders benutzen?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Puis-je utiliser une sauvegarde venue d’ailleurs ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Posso usare un salvataggio preso altrove?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Puedo usar una partida de otro sitio?"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Posso usar um save de outro lugar?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可以使用来自别处的存档吗？"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هل يمكنني استخدام ملف حفظ من مكان آخر؟"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ほかの場所のセーブデータは使えますか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 곳의 세이브를 쓸 수 있나요?"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "دەتوانم پاشەکەوتێک لە شوێنێکی ترەوە بەکاربهێنم؟"
+          }
+        }
+      }
+    },
+    "Yes. Hold the game and choose PS2 Saves to import a save file. A whole memory card goes in with Settings > Memory Cards > Import Card." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ja. Halte das Spiel gedrückt und wähle „PS2-Spielstände“, um einen Spielstand zu importieren. Eine ganze Speicherkarte importierst du unter Einstellungen > Speicherkarten > Karte importieren."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oui. Restez appuyé sur le jeu et choisissez « Sauvegardes PS2 » pour importer un fichier de sauvegarde. Une carte mémoire entière s’importe avec Réglages > Cartes mémoire > Importer une carte."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sì. Tieni premuto il gioco e scegli \"Salvataggi PS2\" per importare un salvataggio. Una memory card intera si importa da Impostazioni > Memory card > Importa card."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sí. Mantén pulsado el juego y elige «Partidas de PS2» para importar una partida. Una tarjeta de memoria entera se importa en Ajustes > Tarjetas de memoria > Importar tarjeta."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sim. Segure o jogo e escolha \"Jogos salvos do PS2\" para importar um save. Um cartão de memória inteiro entra por Configurações > Cartões de memória > Importar cartão."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可以。长按游戏并选择“PS2 存档”来导入存档文件。整张记忆卡请用 设置 > 记忆卡 > 导入记忆卡 导入。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "نعم. اضغط مطولًا على اللعبة واختر «حفظات PS2» لاستيراد ملف حفظ. لاستيراد بطاقة ذاكرة كاملة استخدم الإعدادات > بطاقات الذاكرة > استيراد بطاقة."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "はい。ゲームを長押しして「PS2セーブデータ」を選ぶと、セーブデータを読み込めます。メモリーカード全体は 設定 > メモリーカード > カードをインポート で読み込みます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "네. 게임을 길게 누르고 ‘PS2 세이브’를 선택해 세이브 파일을 가져오세요. 메모리 카드 전체는 설정 > 메모리 카드 > 카드 가져오기로 가져옵니다."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "بەڵێ. پەنجە لەسەر یارییەکە ڕابگرە و «سەیڤەکانی PS2» هەڵبژێرە بۆ هاوردەکردنی پەڕگەی پاشەکەوت. کارتێکی بیرگەی تەواو لە ڕێکخستنەکان > کارتەکانی بیرگە > هاوردەکردنی کارت هاوردە دەکرێت."
+          }
+        }
+      }
+    },
+    "When Something Is Wrong" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wenn etwas nicht stimmt"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En cas de problème"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se qualcosa non va"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si algo va mal"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quando algo dá errado"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "遇到问题时"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "عند حدوث مشكلة"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "困ったとき"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "문제가 있을 때"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "کاتێک شتێک هەڵەیە"
+          }
+        }
+      }
+    },
+    "My game is slow" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mein Spiel ist langsam"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mon jeu est lent"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il mio gioco è lento"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mi juego va lento"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meu jogo está lento"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "游戏很慢"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لعبتي بطيئة"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ゲームが遅い"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "게임이 느려요"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "یارییەکەم خاوە"
+          }
+        }
+      }
+    },
+    "Set Internal Resolution to 1x in Settings > Graphics and turn off shaders. Turn off Low Power Mode and let your device cool down. Some games are too heavy for older devices." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stelle „Interne Auflösung“ unter Einstellungen > Grafik auf 1x und schalte Shader aus. Schalte den Stromsparmodus aus und lass dein Gerät abkühlen. Manche Spiele sind für ältere Geräte zu schwer."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réglez « Résolution interne » sur 1x dans Réglages > Graphismes et désactivez les shaders. Désactivez le mode économie d’énergie et laissez refroidir votre appareil. Certains jeux sont trop lourds pour les anciens appareils."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Imposta \"Risoluzione interna\" su 1x in Impostazioni > Grafica e disattiva gli shader. Disattiva il risparmio energetico e lascia raffreddare il dispositivo. Alcuni giochi sono troppo pesanti per i dispositivi meno recenti."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pon «Resolución interna» en 1x en Ajustes > Gráficos y desactiva los shaders. Desactiva el modo de bajo consumo y deja que el dispositivo se enfríe. Algunos juegos son demasiado pesados para dispositivos antiguos."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Coloque \"Resolução interna\" em 1x em Configurações > Gráficos e desligue os shaders. Desligue o Modo Pouca Energia e deixe o aparelho esfriar. Alguns jogos são pesados demais para aparelhos antigos."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 设置 > 图形 中把“内部渲染分辨率”设为 1x，并关闭着色器。关闭低电量模式，让设备冷却一下。有些游戏对旧设备来说负担太重。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اضبط «الدقة الداخلية» على 1x من الإعدادات > الرسوميات وأوقف المظللات. أوقف نمط الطاقة المنخفضة ودع جهازك يبرد. بعض الألعاب ثقيلة جدًا على الأجهزة القديمة."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "設定 > グラフィック で「内部解像度」を1xにし、シェーダーをオフにしてください。低電力モードをオフにし、デバイスを冷ましてください。古いデバイスには重すぎるゲームもあります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "설정 > 그래픽에서 ‘내부 해상도’를 1x로 하고 셰이더를 끄세요. 저전력 모드를 끄고 기기를 식히세요. 오래된 기기에는 너무 무거운 게임도 있습니다."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لە ڕێکخستنەکان > گرافیک «ڕوونیی ناوخۆیی» بکە بە 1x و شەیدەرەکان بکوژێنەوە. دۆخی وزەی کەم بکوژێنەوە و لێگەڕێ ئامێرەکەت سارد ببێتەوە. هەندێک یاری بۆ ئامێرە کۆنەکان زۆر قورسن."
+          }
+        }
+      }
+    },
+    "My game does not start or looks wrong" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mein Spiel startet nicht oder sieht falsch aus"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mon jeu ne démarre pas ou s’affiche mal"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il mio gioco non parte o si vede male"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mi juego no arranca o se ve mal"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meu jogo não inicia ou aparece errado"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "游戏无法启动或画面异常"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لعبتي لا تعمل أو تظهر بشكل خاطئ"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ゲームが起動しない、表示がおかしい"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "게임이 시작되지 않거나 화면이 이상해요"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "یارییەکەم دەستپێناکات یان بە هەڵە دەردەکەوێت"
+          }
+        }
+      }
+    },
+    "Hold the game, open Per-Game Settings and turn off Fast Boot. If you changed other settings there, use Reset All. Still wrong? Send a report." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Halte das Spiel gedrückt, öffne „Einstellungen pro Spiel“ und schalte „Schnellstart“ aus. Hast du dort anderes geändert, nimm „Alle zurücksetzen“. Immer noch falsch? Schick einen Bericht."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restez appuyé sur le jeu, ouvrez « Réglages par jeu » et désactivez « Démarrage rapide ». Si vous y avez changé d’autres réglages, utilisez « Tout réinitialiser ». Toujours un problème ? Envoyez un rapport."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tieni premuto il gioco, apri \"Impostazioni per gioco\" e disattiva \"Avvio rapido\". Se lì hai cambiato altro, usa \"Reimposta tutto\". Ancora problemi? Invia una segnalazione."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mantén pulsado el juego, abre «Ajustes por juego» y desactiva «Arranque rápido». Si cambiaste otros ajustes ahí, usa «Restablecer todo». ¿Sigue mal? Envía un informe."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Segure o jogo, abra \"Ajustes por jogo\" e desligue \"Boot rápido\". Se você mudou outros ajustes ali, use \"Redefinir tudo\". Ainda errado? Envie um relatório."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "长按游戏，打开“单游戏设置”，关闭“快速启动”。如果在那里改过其他设置，请用“全部重置”。仍有问题？请发送报告。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اضغط مطولًا على اللعبة وافتح «إعدادات كل لعبة» وأوقف «تشغيل سريع». إذا غيّرت إعدادات أخرى هناك فاستخدم «إعادة تعيين الكل». ما زالت المشكلة موجودة؟ أرسل تقريرًا."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ゲームを長押しして「ゲームごとの設定」を開き、「高速起動」をオフにします。そこでほかの設定も変えていた場合は「すべてリセット」を使ってください。それでも直らないときは報告を送ってください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "게임을 길게 누르고 ‘게임별 설정’을 열어 ‘빠른 부팅’을 끄세요. 다른 설정도 바꿨다면 ‘모두 재설정’을 사용하세요. 그래도 이상하면 신고를 보내 주세요."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "پەنجە لەسەر یارییەکە ڕابگرە، «ڕێکخستنەکانی هەر یارییەک» بکەرەوە و «دەستپێکردنی خێرا» بکوژێنەوە. ئەگەر لەوێ ڕێکخستنی ترت گۆڕیوە، «گەڕاندنەوەی هەمووی» بەکاربهێنە. هێشتا هەڵەیە؟ ڕاپۆرتێک بنێرە."
+          }
+        }
+      }
+    },
+    "How do I report a problem?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wie melde ich ein Problem?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comment signaler un problème ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Come segnalo un problema?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Cómo informo de un problema?"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Como relato um problema?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如何报告问题？"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "كيف أبلغ عن مشكلة؟"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "問題を報告するには？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "문제는 어떻게 신고하나요?"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "چۆن ڕاپۆرتی کێشەیەک بکەم؟"
+          }
+        }
+      }
+    },
+    "Pause and choose Report a Problem, or go to Settings > Diagnostics and tap the time you played. The app makes a file with the details that you can send." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pausiere und wähle „Problem melden“, oder öffne Einstellungen > Diagnose und tippe auf die Zeit, zu der du gespielt hast. Die App erstellt eine Datei mit den Details, die du senden kannst."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mettez en pause et choisissez « Signaler un problème », ou allez dans Réglages > Diagnostic et touchez l’heure de votre partie. L’app crée un fichier avec les détails que vous pouvez envoyer."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Metti in pausa e scegli \"Segnala un problema\", oppure vai in Impostazioni > Diagnostica e tocca l'ora in cui hai giocato. L'app crea un file con i dettagli che puoi inviare."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Haz una pausa y elige «Informar de un problema», o ve a Ajustes > Diagnóstico y toca la hora en que jugaste. La app crea un archivo con los detalles que puedes enviar."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pause e escolha \"Relatar um problema\", ou vá em Configurações > Diagnóstico e toque na hora em que você jogou. O app cria um arquivo com os detalhes que você pode enviar."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂停后选择“报告问题”，或前往 设置 > 诊断 点按你游玩的时间。App 会生成一个包含详细信息的文件供你发送。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "أوقف اللعبة مؤقتًا واختر «الإبلاغ عن مشكلة»، أو افتح الإعدادات > التشخيص واضغط على وقت اللعب. ينشئ التطبيق ملفًا بالتفاصيل يمكنك إرساله."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一時停止して「問題を報告」を選ぶか、設定 > 診断 で遊んだ時刻をタップします。詳細をまとめたファイルが作られるので、それを送ってください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "일시 정지하고 ‘문제 신고’를 선택하거나 설정 > 진단에서 플레이한 시간을 누르세요. 앱이 자세한 내용을 담은 파일을 만들고, 그 파일을 보내면 됩니다."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ڕایبگرە و «ڕاپۆرتکردنی کێشە» هەڵبژێرە، یان بڕۆ بۆ ڕێکخستنەکان > دەستنیشانکردنی کێشە و دەست لەو کاتە بدە کە یاریت کردووە. ئەپەکە پەڕگەیەک بە وردەکارییەکانەوە دروست دەکات کە دەتوانیت بینێریت."
+          }
+        }
+      }
+    },
+    "What does this setting do?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Was macht diese Einstellung?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "À quoi sert ce réglage ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A cosa serve questa impostazione?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Qué hace este ajuste?"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O que este ajuste faz?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这个设置有什么作用？"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ماذا يفعل هذا الإعداد؟"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この設定は何ですか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 설정은 무엇을 하나요?"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ئەم ڕێکخستنە چی دەکات؟"
+          }
+        }
+      }
+    },
+    "Tap the ⓘ next to it. Looking for one? Type its name in the search field at the top of Settings." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tippe auf das ⓘ daneben. Suchst du eine Einstellung? Gib ihren Namen oben unter „Einstellungen“ ins Suchfeld ein."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Touchez le ⓘ à côté. Vous en cherchez un ? Saisissez son nom dans le champ de recherche en haut de Réglages."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tocca la ⓘ accanto. Ne cerchi una? Scrivi il suo nome nel campo di ricerca in cima a Impostazioni."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toca la ⓘ que tiene al lado. ¿Buscas uno? Escribe su nombre en el campo de búsqueda, arriba en Ajustes."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toque no ⓘ ao lado. Procurando um? Digite o nome no campo de busca no topo de Configurações."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "点按旁边的 ⓘ。想找某个设置？在“设置”顶部的搜索栏中输入它的名称。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اضغط ⓘ بجانبه. تبحث عن إعداد؟ اكتب اسمه في حقل البحث أعلى الإعدادات."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "横の ⓘ をタップしてください。設定を探すときは、「設定」の上にある検索欄に名前を入力します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "옆에 있는 ⓘ를 누르세요. 찾는 설정이 있다면 설정 맨 위의 검색창에 이름을 입력하세요."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "دەست لە ⓘی تەنیشتی بدە. بەدوای یەکێکدا دەگەڕێیت؟ ناوەکەی لە خانەی گەڕان لە سەرەوەی ڕێکخستنەکان بنووسە."
+          }
+        }
+      }
+    },
+    "Cheats and widescreen" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cheats und Breitbild"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codes et écran large"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trucchi e widescreen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trucos y pantalla ancha"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cheats e tela larga"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "作弊码和宽屏"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "رموز الغش والشاشة العريضة"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "チートとワイドスクリーン"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "치트와 와이드스크린"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "فێڵ و شاشەی پان"
+          }
+        }
+      }
+    },
+    "Turn them on in Settings > Emulator, then restart the game. Your own cheat files go in through Cheats & Patches: hold the game or open the pause menu." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schalte sie unter Einstellungen > Emulator ein und starte das Spiel dann neu. Eigene Cheat-Dateien importierst du über „Cheats & Patches“: Halte das Spiel gedrückt oder öffne das Pausenmenü."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activez-les dans Réglages > Émulateur, puis redémarrez le jeu. Vos propres fichiers de codes s’ajoutent avec « Codes et correctifs » : restez appuyé sur le jeu ou ouvrez le menu de pause."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Attivali in Impostazioni > Emulatore, poi riavvia il gioco. I tuoi file di trucchi si aggiungono da \"Trucchi e patch\": tieni premuto il gioco o apri il menu di pausa."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Actívalos en Ajustes > Emulador y reinicia el juego. Tus propios archivos de trucos se añaden en «Trucos y parches»: mantén pulsado el juego o abre el menú de pausa."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ligue em Configurações > Emulador e reinicie o jogo. Seus próprios arquivos de cheats entram por \"Cheats e patches\": segure o jogo ou abra o menu de pausa."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 设置 > 模拟器 中打开，然后重新开始游戏。你自己的作弊码文件通过“金手指与补丁”添加：长按游戏或打开暂停菜单。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "شغّلها من الإعدادات > المحاكي ثم أعد تشغيل اللعبة. أضف ملفات الغش الخاصة بك عبر «الغش والتصحيحات»: اضغط مطولًا على اللعبة أو افتح قائمة الإيقاف المؤقت."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "設定 > エミュレーター でオンにして、ゲームを再起動してください。自分のチートファイルは「チートとパッチ」から追加します。ゲームを長押しするか、一時停止メニューを開いてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "설정 > 에뮬레이터에서 켠 다음 게임을 다시 시작하세요. 직접 만든 치트 파일은 ‘치트 및 패치’에서 추가합니다. 게임을 길게 누르거나 일시 정지 메뉴를 여세요."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لە ڕێکخستنەکان > ئیمولەیتەر هەڵیان بکە، پاشان یارییەکە سەرلەنوێ دەستپێبکە. پەڕگەی فێڵی خۆت لە «فێڵ و پاچەکان» زیاد دەکرێت: پەنجە لەسەر یارییەکە ڕابگرە یان مێنیوی ڕاگرتن بکەرەوە."
+          }
+        }
+      }
+    },
+    "Make a free account at RetroAchievements and log in under Settings > RetroAchievements. Hardcore Mode turns off cheats and loading save states." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erstelle ein kostenloses Konto bei RetroAchievements und melde dich unter Einstellungen > RetroAchievements an. Der Hardcore-Modus schaltet Cheats und das Laden von Save States aus."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Créez un compte gratuit sur RetroAchievements et connectez-vous dans Réglages > RetroAchievements. Le Mode Hardcore désactive les codes et le chargement des états sauvegardés."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crea un account gratuito su RetroAchievements e accedi da Impostazioni > RetroAchievements. La Modalità hardcore disattiva i trucchi e il caricamento degli stati salvati."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crea una cuenta gratis en RetroAchievements e inicia sesión en Ajustes > RetroAchievements. El Modo hardcore desactiva los trucos y la carga de estados guardados."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crie uma conta grátis no RetroAchievements e entre em Configurações > RetroAchievements. O Modo hardcore desliga cheats e o carregamento de estados salvos."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 RetroAchievements 免费注册账户，然后在 设置 > RetroAchievements 中登录。硬核模式会关闭作弊码和读取即时存档。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "أنشئ حسابًا مجانيًا على RetroAchievements وسجّل الدخول من الإعدادات > RetroAchievements. الوضع الصارم يوقف رموز الغش وتحميل حالات الحفظ."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RetroAchievementsで無料アカウントを作り、設定 > RetroAchievements でログインします。ハードコアモードではチートとステートセーブのロードが使えません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RetroAchievements에서 무료 계정을 만들고 설정 > RetroAchievements에서 로그인하세요. 하드코어 모드에서는 치트와 세이브 스테이트 불러오기가 꺼집니다."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هەژمارێکی بێبەرامبەر لە RetroAchievements دروست بکە و لە ڕێکخستنەکان > RetroAchievements بچۆ ژوورەوە. دۆخی هاردکۆر فێڵ و بارکردنی دۆخە پاشەکەوتکراوەکان دەکوژێنێتەوە."
+          }
+        }
+      }
+    },
+    "Settings > Texture Packs downloads packs with sharper pictures for some games. You can also import a pack there." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unter Einstellungen > Texturpakete lädst du Pakete mit schärferen Bildern für einige Spiele. Dort kannst du auch ein Paket importieren."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réglages > Packs de textures télécharge des packs aux images plus nettes pour certains jeux. Vous pouvez aussi y importer un pack."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Da Impostazioni > Pacchetti texture scarichi pacchetti con immagini più nitide per alcuni giochi. Lì puoi anche importare un pacchetto."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En Ajustes > Paquetes de texturas puedes descargar paquetes con imágenes más nítidas para algunos juegos. Ahí también puedes importar un paquete."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Em Configurações > Pacotes de texturas você baixa pacotes com imagens mais nítidas para alguns jogos. Lá também dá para importar um pacote."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设置 > 纹理包 可为部分游戏下载画面更清晰的纹理包。你也可以在那里导入纹理包。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "من الإعدادات > حزم الخامات يمكنك تنزيل حزم بصور أوضح لبعض الألعاب. ويمكنك أيضًا استيراد حزمة هناك."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "設定 > テクスチャパック では、一部のゲーム用に画像をくっきりさせるパックをダウンロードできます。パックの読み込みもここでできます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "설정 > 텍스처 팩에서 일부 게임의 그림을 더 선명하게 하는 팩을 다운로드할 수 있습니다. 팩을 가져올 수도 있습니다."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لە ڕێکخستنەکان > پاکێجەکانی تێکسچەر پاکێج بە وێنەی ڕوونتر بۆ هەندێک یاری دادەبەزێنرێت. لەوێ دەتوانیت پاکێجێکیش هاوردە بکەیت."
+          }
+        }
+      }
+    },
+    "Speed and frame rate on the screen" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tempo und Bildrate auf dem Bildschirm"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vitesse et images par seconde à l’écran"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Velocità e frame rate sullo schermo"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Velocidad y fotogramas en la pantalla"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Velocidade e taxa de quadros na tela"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在屏幕上显示速度和帧率"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "السرعة ومعدل الإطارات على الشاشة"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画面に速度とフレームレートを表示"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "화면에 속도와 프레임 표시"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "خێرایی و ژمارەی فرەیم لەسەر شاشە"
+          }
+        }
+      }
+    },
+    "Choose what you want to see in Settings > Overlay (OSD)." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Was du sehen willst, wählst du unter Einstellungen > Overlay (OSD)."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisissez ce que vous voulez voir dans Réglages > Superposition (OSD)."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scegli cosa vuoi vedere in Impostazioni > Overlay (OSD)."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elige lo que quieres ver en Ajustes > Superposición (OSD)."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escolha o que quer ver em Configurações > Sobreposição (OSD)."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 设置 > 叠加层 (OSD) 中选择要显示的内容。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اختر ما تريد رؤيته من الإعدادات > التراكب (OSD)."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "設定 > オーバーレイ (OSD) で表示するものを選べます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "설정 > 오버레이 (OSD)에서 보고 싶은 것을 선택하세요."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لە ڕێکخستنەکان > چینی سەرەوە (OSD) هەڵبژێرە دەتەوێت چی ببینیت."
+          }
+        }
+      }
+    },
+    "MTVU, slow, threads" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MTVU, langsam, Threads"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MTVU, lent, threads"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MTVU, lento, thread"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MTVU, lento, hilos"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MTVU, lento, threads"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MTVU, 慢, 卡, 线程"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MTVU، بطيء، خيوط"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MTVU, 遅い, 重い, スレッド"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MTVU, 느림, 렉, 스레드"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MTVU، خاو، تریدەکان"
+          }
+        }
+      }
+    },
+    "slow, lag, speed, stutter, fps, jit" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "langsam, ruckelt, Tempo, Geschwindigkeit, fps, jit"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "lent, lag, vitesse, saccades, fps, ips, jit"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "lento, lag, velocità, scatti, fps, jit"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "lento, lag, velocidad, tirones, fps, jit"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "lento, lag, velocidade, travando, fps, jit"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "慢, 卡顿, 速度, 掉帧, fps, 帧率, jit"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "بطيء، تقطيع، سرعة، تأخير، fps، jit"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "遅い, 重い, 速度, カクつく, ラグ, fps, jit"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "느림, 렉, 속도, 끊김, 버벅임, fps, jit"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "خاو، وەستان، خێرایی، پچڕان، fps، jit"
+          }
+        }
+      }
+    },
+    "hot, heat, warm, battery, blurry, sharp" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "heiß, Hitze, warm, Akku, Batterie, unscharf, scharf"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "chaud, chaleur, chauffe, batterie, flou, net"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "caldo, calore, scalda, batteria, sfocato, nitido"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "caliente, calor, calienta, batería, borroso, nítido"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "quente, calor, esquenta, bateria, borrado, embaçado, nítido"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "发热, 烫, 热, 电池, 模糊, 清晰"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ساخن، حرارة، دافئ، بطارية، ضبابي، حاد"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "熱い, 発熱, 暖かい, バッテリー, ぼやける, 鮮明"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "뜨거움, 발열, 따뜻함, 배터리, 흐림, 선명"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "گەرم، گەرمی، پاتری، لێڵ، ڕوون"
+          }
+        }
+      }
+    },
+    "super resolution, blurry, sharp, pixelated, jagged edges, smooth" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hochskalierung, unscharf, scharf, verpixelt, Treppchen, Kanten, glatt"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "super résolution, flou, net, pixelisé, crénelage, lisse"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "super risoluzione, sfocato, nitido, sgranato, bordi seghettati, liscio"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "superresolución, borroso, nítido, pixelado, bordes dentados, suave"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "super resolução, embaçado, nítido, pixelado, serrilhado, suave"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "超分辨率, 模糊, 清晰, 像素化, 锯齿, 平滑"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "دقة فائقة، ضبابي، حاد، بكسلات، حواف مسننة، ناعم"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "超解像, ぼやける, 鮮明, ドット, ジャギー, なめらか"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "초해상도, 흐림, 선명, 픽셀, 계단 현상, 부드럽게"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "وردیی بەرز، لێڵ، ڕوون، پیکسڵ، لێواری ددانی، نەرم"
+          }
+        }
+      }
+    },
+    "parallax, gyro, motion, depth, wallpaper" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Parallaxe, Gyroskop, Bewegung, Tiefe, Hintergrundbild"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "parallaxe, gyroscope, mouvement, profondeur, fond d’écran"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "parallasse, giroscopio, movimento, profondità, sfondo"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "paralaje, giroscopio, movimiento, profundidad, fondo de pantalla"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "paralaxe, giroscópio, movimento, profundidade, papel de parede"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "视差, 陀螺仪, 动态, 景深, 壁纸"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تأثير العمق، جيروسكوب، حركة، عمق، خلفية"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "視差, ジャイロ, 動き, 奥行き, 壁紙"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "시차, 자이로, 움직임, 깊이, 배경화면"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "پارالاکس، جایرۆسکۆپ، جووڵە، قووڵی، وێنەی پاشبنەما"
+          }
+        }
+      }
+    },
+    "reset" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zurücksetzen, Standard"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "réinitialiser, par défaut"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ripristina, reimposta, predefinito"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "restablecer, predeterminado"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "redefinir, restaurar, padrão"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重置, 还原, 默认"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إعادة ضبط، إعادة تعيين، افتراضي"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リセット, 初期化, デフォルト"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "재설정, 초기화, 기본값"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ڕێکخستنەوە، بنەڕەت"
+          }
+        }
+      }
+    },
+    "record buttons, combo, sequence, auto play" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tasten aufnehmen, Kombo, Abfolge, automatisch drücken"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "enregistrer des boutons, combo, séquence, appui automatique"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "registra tasti, combo, sequenza, automatico"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "grabar botones, combo, secuencia, automático"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "gravar botões, combo, sequência, automático"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "录制按键, 连招, 序列, 自动按键"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تسجيل الأزرار، كومبو، تسلسل، تلقائي"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ボタン記録, コンボ, 連続入力, 自動"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "버튼 녹화, 콤보, 연속 입력, 자동"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تۆمارکردنی دوگمە، کۆمبۆ، زنجیرە، خۆکار"
+          }
+        }
+      }
+    },
+    "chd, convert, compress, space, full, free up, iso" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "chd, umwandeln, konvertieren, komprimieren, Speicherplatz, voll, freigeben, iso"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "chd, convertir, compresser, espace, plein, libérer, iso"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "chd, converti, comprimi, spazio, pieno, libera, iso"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "chd, convertir, comprimir, espacio, lleno, liberar, iso"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "chd, converter, comprimir, espaço, cheio, liberar, iso"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "chd, 转换, 压缩, 空间, 已满, 释放, iso"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "chd، تحويل، ضغط، مساحة، ممتلئ، تحرير، iso"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "chd, 変換, 圧縮, 容量, 空き, いっぱい, iso"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "chd, 변환, 압축, 공간, 용량, 가득, 확보, iso"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "chd، گۆڕین، پەستاندن، شوێن، پڕ، بەتاڵکردن، iso"
           }
         }
       }
