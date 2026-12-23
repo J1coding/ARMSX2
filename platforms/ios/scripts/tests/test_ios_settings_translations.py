@@ -20,7 +20,10 @@ ROWS_WITHOUT_INFO = {
     ("Controls/PadMacroStudio.swift", "Export All Macros"),
     ("Controls/PadMacroStudio.swift", "Import Macros"),
     ("Controls/PadMacroStudio.swift", "New Macro"),
+    ("Settings/AppIconSettingsView.swift", "Delete Logo"),
+    ("Settings/DiscordSettingsView.swift", "Cancel"),
     ("Settings/MemoryCardBackupsView.swift", "Back Up Now"),
+    ("Settings/MenuSoundsSettingsView.swift", "Remove Audio Pack"),
     ("Settings/RetroAchievementsSettingsView.swift", "Why is RetroAchievements unavailable?"),
 }
 
