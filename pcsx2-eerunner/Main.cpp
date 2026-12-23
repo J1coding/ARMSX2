@@ -43,6 +43,10 @@
 #include <unistd.h>
 #endif
 
+#ifdef ENABLE_VU_WEB
+#include "VuWeb.h"
+#endif
+
 #ifdef _WIN32
 #include "common/RedtapeWindows.h"
 #endif
@@ -6413,6 +6417,11 @@ int main(int argc, char* argv[])
 	EERunner::SettingsOverride();
 
 	std::atomic<int> thread_ret;
+#ifdef ENABLE_VU_WEB
+	// EERUNNER_VUWEB=<folder>: VU1 in a web view, with the page of that folder.
+	if (const char* e = std::getenv("EERUNNER_VUWEB"))
+		return VuWeb::RunWithPage(e, [&] { CPUThreadMain(&params, &thread_ret); return thread_ret.load(); });
+#endif
 	std::thread cputhread(CPUThreadMain, &params, &thread_ret);
 	cputhread.join();
 

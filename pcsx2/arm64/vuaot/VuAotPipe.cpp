@@ -962,6 +962,11 @@ namespace vuaot
 
 			if (branch >= 2)
 			{
+				if (cfg_.splitBranches && branch_)
+				{
+					regs_.needExactMatch |= 7;
+					break;
+				}
 				if ((branch == 3) || (branch == 4))
 				{
 					flagPass(aBranchAddr, sCount + found, found, v);
@@ -1357,6 +1362,16 @@ namespace vuaot
 				branch = 2;
 			}
 
+			if (cfg_.splitBranches && count_ >= maxPairs)
+			{
+				MvuOp& last = info();
+				if (last.lOp.VI_write.reg && last.lOp.VI_write.used && !last.lOp.readFlags)
+				{
+					last.lOp.backupVI = true;
+					regs_.viBackUp = last.lOp.VI_write.reg;
+				}
+				branch_ = 0;
+			}
 			if (branch_)
 			{
 				setFlagInfo();

@@ -1,0 +1,13 @@
+<!doctype html>
+<meta charset="utf-8">
+<script>
+new Worker('worker.js'); // runs VU1
+
+// iOS moves a page that never draws to the slow cores after about 50 seconds.
+let light = false;
+setInterval(() => {
+  light = !light;
+  document.body.style.backgroundColor = light ? 'rgb(1,1,1)' : 'rgb(0,0,0)';
+}, 100);
+</script>
+<body></body>

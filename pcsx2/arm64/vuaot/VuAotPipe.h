@@ -81,6 +81,7 @@ namespace vuaot
 		bool flagHack = true;    // EmuConfig.Speedhacks.vuFlagHack (shipped default on)
 		bool xgkickHack = false; // Gamefix XgKickHack
 		bool ibitHack = false;   // Gamefix IbitHack (only affects IADDI const-prop, which is off)
+		bool splitBranches = false; // the caller makes blocks of a branch in a delay slot: maxPairs can end one between the two
 
 		u32 microMemSize() const { return vuIndex ? 0x4000u : 0x1000u; }
 		u32 progMemMask() const { return microMemSize() / 4 - 1; }
