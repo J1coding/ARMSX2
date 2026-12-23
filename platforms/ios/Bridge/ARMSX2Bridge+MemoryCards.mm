@@ -201,6 +201,9 @@ static NSString* ARMSX2ExtractFolderCard(zip_t* archive, zip_int64_t count, cons
         NSString *safeName = entryName.lastPathComponent;
         if ([safeName hasPrefix:@"."])
             continue;
+        NSString *base = safeName.stringByDeletingPathExtension;
+        for (int number = 2; [NSFileManager.defaultManager fileExistsAtPath:[memcardDir stringByAppendingPathComponent:safeName]]; number++)
+            safeName = [NSString stringWithFormat:@"%@ %d.ps2", base, number];
 
         auto file = zip_fopen_index_managed(zf.get(), i, ZIP_FL_ENC_GUESS);
         if (!file)
