@@ -29,13 +29,11 @@ struct BIOSRow: View {
                     if bios.valid && !bios.descriptionText.isEmpty {
                         Text(bios.descriptionText)
                             .font(.caption2)
-                            .foregroundStyle(secondaryTextColour.opacity(0.78))
-                            .lineLimit(1)
+                            .foregroundStyle(secondaryTextColour)
                     } else if !bios.valid {
                         Text(settings.localized("Companion ROM or unsupported BIOS dump"))
                             .font(.caption2)
-                            .foregroundStyle(secondaryTextColour.opacity(0.78))
-                            .lineLimit(1)
+                            .foregroundStyle(secondaryTextColour)
                     }
                 }
                 Spacer()
@@ -44,6 +42,7 @@ struct BIOSRow: View {
                         .foregroundStyle(accentColour)
                 }
             }
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .foregroundStyle(contentTextColour)
