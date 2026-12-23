@@ -66,7 +66,7 @@ struct MemoryCardSettingsView: View {
 
                 SettingsToggle("Folder Memory Card", id: "settings.memory-cards.folder", isOn: $createFolderCard,
                                line: "Handy for one game's saves.",
-                               info: "File cards support 8 MB, 16 MB, 32 MB, and 64 MB. Folder cards match the ARMSX2/PCSX2 folder-card behavior and are useful for game-specific saves.")
+                               info: "File cards support 8 MB, 16 MB, 32 MB, and 64 MB. Folder cards match the ARMSX2/PCSX2 folder-card behaviour and are useful for game-specific saves.")
 
                 if !createFolderCard {
                     SettingsPicker("Size", id: "settings.memory-cards.size", selection: $newCardSizeMB,

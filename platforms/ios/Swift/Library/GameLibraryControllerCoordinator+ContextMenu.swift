@@ -36,7 +36,7 @@ extension GameLibraryControllerCoordinator {
                 ),
                 GameLibraryControllerMenuItem(
                     action: .toggleFavorite,
-                    title: settings.localized(game.isFavorite ? "Remove from favorites" : "Add to favorites"),
+                    title: settings.localized(game.isFavorite ? "Remove from Favourites" : "Add to Favourites"),
                     systemImage: game.isFavorite ? "star.slash" : "star"
                 ),
                 GameLibraryControllerMenuItem(

@@ -29,14 +29,14 @@ final class PS2Textures {
         let folder = PS2Folder(.rows) { [unowned self] in
             var list = [options(), installedPacks()]
             if catalog.failed {
-                list.append(.line("textures.failed", ps2Text("Could not reach the texture catalog. Check your connection and try again."), .dim))
+                list.append(.line("textures.failed", ps2Text("Could not reach the texture catalogue. Check your connection and try again."), .dim))
             } else if catalog.packs == nil {
-                list.append(.line("textures.loading", ps2Text("Loading catalog…"), .dim))
+                list.append(.line("textures.loading", ps2Text("Loading catalogue…"), .dim))
             } else {
                 list += [covers(onlyMine: true), covers(onlyMine: false)]
             }
             if catalog.stale {
-                list.append(.line("textures.stale", ps2Text("Showing a saved copy of the catalog. Could not refresh."), .dim))
+                list.append(.line("textures.stale", ps2Text("Showing a saved copy of the catalogue. Could not refresh."), .dim))
             }
             return list + [
                 Self.link("textures.submit", ps2Text("Contact us on our Discord to submit a pack ↗"), TextureCatalogCard.discord),

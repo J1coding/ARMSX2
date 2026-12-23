@@ -18,7 +18,7 @@ struct VirtualPadCustomSkinSection: View {
                 "Automatic Download Custom Skin", id: "settings.virtual-pad.auto-download",
                 isOn: Bindable(settings.controller).automaticDownloadCustomSkin,
                 line: "Gets a matching skin for new games.",
-                info: "When a newly added game's serial matches the community catalog, its custom skin and recommended layout are downloaded automatically. You choose whether to apply them when launching the game.",
+                info: "When a newly added game's serial matches the community catalogue, its custom skin and recommended layout are downloaded automatically. You choose whether to apply them when launching the game.",
                 default: false
             )
             SettingsButton(

@@ -128,7 +128,7 @@ private struct OrbitKeysSettingsControls: View {
                 Toggle(
                     isOn: settingBinding(\.showsColorsOnAllBoxes, set: model.setColorsOnAllBoxes)
                 ) {
-                    Label(SettingsStore.shared.localized("Colors on all boxes"), systemImage: "paintpalette")
+                    Label(SettingsStore.shared.localized("Colours on all boxes"), systemImage: "paintpalette")
                 }
             }
 

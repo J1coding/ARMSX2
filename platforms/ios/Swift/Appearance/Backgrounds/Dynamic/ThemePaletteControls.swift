@@ -119,7 +119,7 @@ struct ThemePaletteControls: View {
         let selection = activeMultiColorSelection
 
         return VStack(alignment: .leading, spacing: 10) {
-            Toggle("Multi-Color", isOn: multiColorEnabledBinding)
+            Toggle("Multi-Colour", isOn: multiColorEnabledBinding)
 
             Toggle("Animate", isOn: selection.animates)
                 .disabled(!selection.wrappedValue.isEnabled)

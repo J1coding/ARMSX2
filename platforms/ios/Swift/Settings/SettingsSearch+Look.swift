@@ -80,7 +80,7 @@ extension SettingsSearch {
               words: "transparent, see-through, blur, liquid"),
         .init("Game-Card Zoom Animation", .appearanceGlass, row: "settings.appearance.game-card-zoom",
               words: "animation, library"),
-        .init("Favorite Glowing Effect", .appearanceGlass, row: "settings.appearance.favorite-glowing-effect",
+        .init("Favourite Glowing Effect", .appearanceGlass, row: "settings.appearance.favorite-glowing-effect",
               words: "star, glow"),
         .init("Cover Colours in Game Menus", .appearanceGlass, row: "settings.appearance.game-menu-cover-colours",
               words: "artwork, tint, color"),

@@ -77,7 +77,7 @@ SAME_IN_SOME_LANGUAGES = {
     "Cheats & Patches": "de", "Patches & Cheats": "de", "D-pad": "pt", "Database": "it", "Detail": "de",
     "Dispersion": "fr", "Drift": "de", "Emulator": "de", "General": "es", "Gold": "de", "Gyroscope": "fr",
     "Hostname": "de", "Interpreter": "de", "Legacy": "it", "Metal (Hardware)": "de", "Modes": "fr",
-    "Multicolor": "es", "Name": "de", "Notifications": "fr", "Obsidian": "de", "Offset X": "it",
+    "Multicolour": "es", "Name": "de", "Notifications": "fr", "Obsidian": "de", "Offset X": "it",
     "Offset Y": "it", "Offset Z": "it", "Options": "fr", "Options / Start": "fr", "Orbs": "de", "Orientation": "fr",
     "Password": "it", "Performance": "fr", "Performance (50%)": "fr", "Perturbation": "fr",
     "Port 1 + Port 2 Multitap": "de", "Royal": "fr", "Session": "fr", "Sessions": "fr", "Tension": "fr", "Triangle": "fr",

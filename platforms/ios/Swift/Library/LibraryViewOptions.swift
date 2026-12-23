@@ -117,7 +117,7 @@ private enum LibraryViewPage: String, CaseIterable, Identifiable {
                   value: library.activeHideGameNameBinding(isLandscape: landscape)),
             .init(id: "hide-info", title: "Hide Game Info",
                   value: library.activeHideGameInfoBinding(isLandscape: landscape)),
-            .init(id: "hide-favorite", title: "Hide Favorite Button",
+            .init(id: "hide-favorite", title: "Hide Favourite Button",
                   value: library.activeHideFavoriteButtonBinding(isLandscape: landscape)),
             .init(id: "hide-region", title: "Hide Region Flag",
                   value: library.activeHideRegionFlagBinding(isLandscape: landscape)),

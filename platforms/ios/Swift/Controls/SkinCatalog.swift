@@ -145,9 +145,9 @@ enum SkinCatalogError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .unreachable:
-            return "Can't reach the skin catalog. Check your connection and try again."
+            return "Can't reach the skin catalogue. Check your connection and try again."
         case .serverError, .malformed:
-            return "The skin catalog has a problem right now. Try again later."
+            return "The skin catalogue has a problem right now. Try again later."
         }
     }
 }

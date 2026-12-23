@@ -145,7 +145,7 @@ enum ThemePalette: String, CaseIterable, Identifiable, Equatable, Codable {
         case .noir:
             return "Black Noir"
         case .multicolor:
-            return "Multicolor"
+            return "Multicolour"
         case .deepTeal:
             return "Deep Teal"
         case .neonGreen:

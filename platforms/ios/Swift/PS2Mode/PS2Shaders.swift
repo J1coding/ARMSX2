@@ -216,7 +216,7 @@ final class PS2Shaders {
             var list: [PS2Node] = []
             if let error = catalog.lastError { list.append(.line("shaders.error", ps2Text(error), .dim)) }
             guard !catalog.entries.isEmpty else {
-                return catalog.isLoading || list.isEmpty ? [.line("shaders.loading", ps2Text("Loading catalog…"), .dim)] : list
+                return catalog.isLoading || list.isEmpty ? [.line("shaders.loading", ps2Text("Loading catalogue…"), .dim)] : list
             }
             guard query.isEmpty else {
                 let found = catalog.entries.filter { $0.name.localizedStandardContains(query) || $0.category.localizedStandardContains(query) }

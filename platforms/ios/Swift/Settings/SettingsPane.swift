@@ -140,7 +140,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .help:
             return "Help"
         case .licenses:
-            return "Licenses & Credits"
+            return "Licences & Credits"
         case .skinBrowser:
             return "Browse Skins"
         case .speedhacks:
@@ -219,7 +219,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .retroAchievements:
             return "trophy"
         case .discord:
-            return "person.2.wave.2"
+            return "person.2"
         case .overlay:
             return "text.below.photo"
         case .gameController:

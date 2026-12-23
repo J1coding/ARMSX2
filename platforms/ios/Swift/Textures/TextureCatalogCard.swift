@@ -28,7 +28,7 @@ struct TextureCatalogCard: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else if model.failed {
-                Text(settings.localized("Could not reach the texture catalog. Check your connection and try again."))
+                Text(settings.localized("Could not reach the texture catalogue. Check your connection and try again."))
                     .font(.footnote)
                     .foregroundStyle(.red)
                 Button(settings.localized("Try Again"), systemImage: "arrow.clockwise", action: retry)
@@ -38,7 +38,7 @@ struct TextureCatalogCard: View {
             } else {
                 HStack(spacing: 8) {
                     ProgressView()
-                    Text(settings.localized("Loading catalog…"))
+                    Text(settings.localized("Loading catalogue…"))
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -64,7 +64,7 @@ struct TextureCatalogCard: View {
         }
 
         if model.stale {
-            Text(settings.localized("Showing a saved copy of the catalog. Could not refresh."))
+            Text(settings.localized("Showing a saved copy of the catalogue. Could not refresh."))
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }

@@ -176,14 +176,14 @@ enum PS2About {
                         fact("screen", ps2Text("Display"), "\(Int(size.width)) x \(Int(size.height)), \(screen.maximumFramesPerSecond) Hz"),
                     ]
                 },
-                PS2Node(key: "about.license", title: ps2Text("License"), kind: .folder(PS2Folder(.text) {
+                PS2Node(key: "about.license", title: ps2Text("Licence"), kind: .folder(PS2Folder(.text) {
                     [
                         .line("license.name", ps2Text("GNU General Public License v3"), .heading),
                         .line("license.text", ps2Text("ARMSX2 is free software: you can share and change it under the GNU General Public License, version 3 or later. It comes with no warranty.")),
                         link("license.link", "gnu.org/licenses/gpl-3.0", "https://www.gnu.org/licenses/gpl-3.0.html"),
                     ]
                 })),
-                PS2Node(key: "about.licenses", title: ps2Text("Licenses & Credits"), kind: PS2SettingsHost.kind(.licenses, controller)),
+                PS2Node(key: "about.licenses", title: ps2Text("Licences & Credits"), kind: PS2SettingsHost.kind(.licenses, controller)),
                 link("about.pcsx2", ps2Text("PCSX2 project"), "https://github.com/PCSX2/pcsx2"),
                 link("about.github", ps2Text("GitHub repository"), "https://github.com/ARMSX2/ARMSX2"),
                 link("about.discord", ps2Text("Discord"), TextureCatalogCard.discord.absoluteString),

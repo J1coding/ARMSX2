@@ -37,7 +37,7 @@ enum VirtualPadSkin: Int, CaseIterable, Identifiable {
     var label: String {
         switch self {
         case .armsx2Refresh:
-            return "White Colored"
+            return "White Coloured"
         case .pearlFrost:
             return "Pearl Frost"
         case .crispVector:
@@ -51,9 +51,9 @@ enum VirtualPadSkin: Int, CaseIterable, Identifiable {
         case .whiteDS:
             return "White DS"
         case .whiteFullColorButton:
-            return "White Full Color Button"
+            return "White Full Colour Button"
         case .blackColored:
-            return "Black Colored"
+            return "Black Coloured"
         case .blackDS:
             return "Black DS"
         case .blackWhite:

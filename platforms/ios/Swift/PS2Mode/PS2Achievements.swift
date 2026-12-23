@@ -109,7 +109,7 @@ final class PS2Achievements {
     /// Where the pop-ups show, how large and how loud, which the app's own pane does not have.
     private func popups() -> [PS2Node] {
         let places = [
-            ps2Text("Top Left"), ps2Text("Top"), ps2Text("Top Right"), ps2Text("Left"), ps2Text("Center"), ps2Text("Right"),
+            ps2Text("Top Left"), ps2Text("Top"), ps2Text("Top Right"), ps2Text("Left"), ps2Text("Centre"), ps2Text("Right"),
             ps2Text("Bottom Left"), ps2Text("Bottom"), ps2Text("Bottom Right"),
         ]
         func place(_ key: String, _ title: String, get: @escaping @MainActor () -> Int, set: @escaping @MainActor (Int) -> Void) -> PS2Node {

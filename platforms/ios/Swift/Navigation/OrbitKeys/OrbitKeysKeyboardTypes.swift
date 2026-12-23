@@ -38,7 +38,7 @@ enum OrbitKeysGridPosition: Int, CaseIterable, Identifiable, Sendable {
         case .top: "Top"
         case .topRight: "Top Right"
         case .left: "Left"
-        case .center: "Center"
+        case .center: "Centre"
         case .right: "Right"
         case .bottomLeft: "Bottom Left"
         case .bottom: "Bottom"

@@ -106,14 +106,14 @@ struct LicenseView: View {
                 }
             }
         }
-        .navigationTitle("Licenses")
+        .navigationTitle(SettingsStore.shared.localized("Licences & Credits"))
         .navigationBarTitleDisplayMode(.inline)
 #if ARMSX2_APP_STORE
         .toolbar {
             Menu("Full Texts", systemImage: "doc.text") {
                 Link("Source Code", destination: URL(string: "https://github.com/ARMSX2/ARMSX2/commit/\(ARMSX2SourceCommit())")!)
                 Button("GPL v3") { licenseText = Bundle.main.url(forResource: "GPL", withExtension: "html") }
-                Button("Third-Party Licenses") {
+                Button("Third-Party Licences") {
                     licenseText = Bundle.main.url(forResource: "ThirdPartyLicenses", withExtension: "html")
                 }
             }

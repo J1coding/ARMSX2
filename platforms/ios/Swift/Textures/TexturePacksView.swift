@@ -271,7 +271,7 @@ struct TextureReplacementSettings: View {
             SettingsPicker("Texture Preloading", id: "settings.textures.preloading",
                            selection: $settings.texturePreloading,
                            options: [(0, "Off"), (1, "Partial"), (2, "Full")],
-                           info: "Core texture preloading mode. Full can improve replacement behavior but may increase memory use.",
+                           info: "Core texture preloading mode. Full can improve replacement behaviour but may increase memory use.",
                            default: 2)
             if settings.loadTextureReplacements && (settings.precacheTextureReplacements || settings.texturePreloading > 0) {
                 SettingsNote("Large texture packs can use a lot of RAM when preload/precache is active and may cause stalls or crashes.", warning: true)

@@ -274,7 +274,7 @@ final class PS2Menus {
             return [Self.action("play", ps2Text("Play")) { [weak self] in self?.play(game) }] + [savedStates.list(of: game)].compactMap(\.self) + [
                 settings.node("settings", ps2Text("Per-Game Settings")),
                 patches.node(iso: game.bootName), bios.node(for: game), cardManager.node(for: game),
-                Self.action("favorite", ps2Text(isFavorite(game) ? "Remove from favorites" : "Add to favorites")) {
+                Self.action("favorite", ps2Text(isFavorite(game) ? "Remove from Favourites" : "Add to Favourites")) {
                     _ = GameLibraryModel.shared.toggleFavorite(game)
                 },
                 Self.action("rename", ps2Text("Rename")) { [weak self] in
@@ -326,8 +326,8 @@ final class PS2Menus {
 
     /// The Browser's colour and, for Custom, its red, green and blue.
     private func colors() -> [PS2Node] {
-        let choice = Self.choice("browser.color", ps2Text("Browser Color"),
-                                 [ps2Text("Default"), ps2Text("Dynamic"), ps2Text("Color Cycle"), ps2Text("Custom")],
+        let choice = Self.choice("browser.color", ps2Text("Browser Colour"),
+                                 [ps2Text("Default"), ps2Text("Dynamic"), ps2Text("Colour Cycle"), ps2Text("Custom")],
                                  { PS2Choices.browserColor.rawValue }) { PS2Choices.browserColor = .init(rawValue: $0) ?? .standard }
         guard PS2Choices.browserColor == .custom else { return [choice] }
         return [choice] + [ps2Text("Red"), ps2Text("Green"), ps2Text("Blue")].enumerated().map { index, name in

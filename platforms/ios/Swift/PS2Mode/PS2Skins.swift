@@ -85,7 +85,7 @@ final class PS2Skins {
     private func browse(_ use: @escaping @MainActor (String?) -> Void) -> PS2Node {
         let folder = PS2Folder(.grid) { [unowned self] in
             guard !catalog.skins.isEmpty else {
-                let state = catalog.lastError ?? (catalog.lastUpdated == nil || catalog.isLoading ? "Loading catalog…" : "No skins are published yet.")
+                let state = catalog.lastError ?? (catalog.lastUpdated == nil || catalog.isLoading ? "Loading catalogue…" : "No skins are published yet.")
                 return [.line("skins.state", ps2Text(state), .dim)]
             }
             let shown = catalog.skins.filter {
