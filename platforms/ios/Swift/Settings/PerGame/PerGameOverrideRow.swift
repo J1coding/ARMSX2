@@ -16,7 +16,6 @@ struct PerGamePicker<Value: Hashable>: View {
     private let info: String?
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.uiAccentColour) private var accentColour
 
     init(
         _ title: String,
@@ -58,14 +57,12 @@ struct PerGamePicker<Value: Hashable>: View {
                                 Text(allGames)
                                     .font(.footnote)
                                     .foregroundStyle(.secondary)
-                                Text(value).foregroundStyle(accentColour)
+                                Text(value)
                             }
                             .lineLimit(1)
                         }
                         VStack(alignment: dynamicTypeSize.isAccessibilitySize ? .leading : .trailing, spacing: 2) {
                             Text(value)
-                                .foregroundStyle(accentColour)
-                                .minimumScaleFactor(0.75)
                             if let allGames {
                                 Text(allGames)
                                     .font(.footnote)
@@ -73,10 +70,10 @@ struct PerGamePicker<Value: Hashable>: View {
                             }
                         }
                         .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                     }
                     Image(systemName: "chevron.up.chevron.down")
                         .font(.footnote)
-                        .foregroundStyle(accentColour)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
