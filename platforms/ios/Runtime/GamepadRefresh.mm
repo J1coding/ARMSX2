@@ -54,12 +54,13 @@ void ARMSX2RefreshIOSGamepads()
                     ARMSX2ResetNativeGamepadRumbleOnMain();
                 });
             }
-            // A modifier still held here would keep every later press on this pad soft.
+            // Nothing else lets go of what the controller held.
             const u32 pad_slot = ARMSX2PadSlotForGamepadIndex(slot);
-            const u32 pressure = PadDualshock2::Inputs::PAD_PRESSURE;
-            if (PadBase* pad = pad_slot < Pad::NUM_CONTROLLER_PORTS ? Pad::GetPad(static_cast<u8>(pad_slot)) : nullptr;
-                pad && pad->GetRawInput(pressure) != 0 && !(pad_slot == 0 && g_touchPadState[pressure]))
-                pad->Set(pressure, 0.0f);
+            PadBase* pad = pad_slot < Pad::NUM_CONTROLLER_PORTS ? Pad::GetPad(static_cast<u8>(pad_slot)) : nullptr;
+            for (u32 input = 0; pad && input < PadDualshock2::Inputs::LENGTH; input++) {
+                if (pad->GetRawInput(input) != 0 && !(pad_slot == 0 && g_touchPadState[input]))
+                    pad->Set(input, 0.0f);
+            }
             SDL_CloseGamepad(gamepad);
             s_gamepads[slot] = nullptr;
         }
