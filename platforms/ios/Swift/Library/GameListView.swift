@@ -46,6 +46,7 @@ struct GameListView: View {
     @State private var appearance = GameLibraryAppearance.shared
     @State private var library = GameLibraryModel.shared
     @State private var controller = GameLibraryControllerCoordinator()
+    @AppStorage("ARMSX2iOSGameMenuHintShown") private var menuHintShown = false
     // SettingsStore owns background configuration; the shared container renders it.
     private var hasCustomBackground: Bool { settings.hasCustomBackground }
 
@@ -223,6 +224,37 @@ struct GameListView: View {
         }
     }
 
+    /// Waits for what covers the library, such as the result of the first import.
+    private var showsMenuHint: Bool {
+        !menuHintShown && menuTabIsActive && !library.games.isEmpty
+            && sharedMenuControllerInput?.hasConnectedController != true
+            && !fileImporter.showImportAlert && fileImporter.copying == nil
+            && GameSession.shared.pendingJITGameBoot == nil && GameSession.shared.bootDisclaimerMessage == nil
+            && ControllerPrompt.shared.request == nil
+            && library.arrangement.openFolder == nil && !library.arrangement.isEditing
+            && !controller.controllerNavigationPresentationActive
+    }
+
+    private var menuHint: some View {
+        Text(settings.localized("Hold a game in the library to open its menu, with its settings, cover, saves and cheats."))
+            .font(.subheadline)
+            .foregroundStyle(OverlayTheme.textPrimary)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(OverlayFrostBackground().clipShape(.rect(cornerRadius: 14, style: .continuous)))
+            .frame(maxWidth: 360)
+            .padding(.horizontal, 16)
+            .padding(.bottom, tabBarMargin + 8)
+            .allowsHitTesting(false)
+            .transition(.opacity)
+            .task {
+                try? await Task.sleep(for: .seconds(8))
+                if !Task.isCancelled { menuHintShown = true }
+            }
+    }
+
     private var isShort: Bool { verticalSizeClass == .compact }
 
     var body: some View {
@@ -274,6 +306,12 @@ struct GameListView: View {
                                 .frame(maxWidth: isShort ? (controller.libraryContainerSize.width - 320) / 2 : nil, alignment: .leading)
                                 .padding(.bottom, isShort ? 0 : tabBarMargin)
                         }
+                    }
+                    .overlay(alignment: .bottom) {
+                        ZStack {
+                            if showsMenuHint { menuHint }
+                        }
+                        .animation(.easeOut(duration: 0.3), value: showsMenuHint)
                     }
                     .overlay(alignment: .leading) {
                         if library.arrangement.openFolder != nil {
@@ -699,6 +737,7 @@ struct GameListView: View {
             controller.handleNavigationZoneChange(zone)
         }
         .onChange(of: controller.controllerContextMenuState.gameID) { _, gameID in
+            if gameID != nil { menuHintShown = true }
             pushControllerContext()
             controller.handleContextMenuGameChange(gameID)
         }
