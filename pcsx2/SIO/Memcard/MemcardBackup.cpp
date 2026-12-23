@@ -879,7 +879,6 @@ namespace MemcardBackup
 
 		const std::string live = CardPath(snap.card);
 		const std::string staging = live + ".restoring";
-		const std::string previous = live + ".previous";
 
 		// Unpack and check before touching the live card, so a backup that cannot be read changes
 		// nothing.
@@ -905,12 +904,26 @@ namespace MemcardBackup
 			}
 		}
 
+		return ReplaceLocked(snap.card, staging);
+	}
+
+	Outcome Store::Replace(const std::string& card, const std::string& staging, const std::function<bool()>& in_use)
+	{
+		std::lock_guard lock(s_store_mutex);
+		return ReplaceLocked(card, staging, in_use);
+	}
+
+	Outcome Store::ReplaceLocked(const std::string& card, const std::string& staging, const std::function<bool()>& in_use)
+	{
+		const std::string live = CardPath(card);
+		const std::string previous = live + ".previous";
+
 		// The card as it is now, broken or not, so restoring the wrong copy cannot destroy it.
 		if (m_ops->Exists(live))
 		{
 			const bool live_is_good = (Verify(live) == Health::Good);
 			std::string pre_error;
-			if (!WriteSnapshot(snap.card, Reason::PreRestore, std::string(), live_is_good, std::string(), &pre_error) &&
+			if (!WriteSnapshot(card, Reason::PreRestore, std::string(), live_is_good, std::string(), &pre_error) &&
 				live_is_good)
 			{
 				m_ops->Remove(staging);
@@ -921,7 +934,7 @@ namespace MemcardBackup
 		// Swap through a sidelined copy rather than deleting first, so a failure part-way leaves the
 		// original recoverable instead of leaving no card at all.
 		m_ops->Remove(previous);
-		if (m_ops->Exists(live) && !m_ops->Rename(live, previous))
+		if (m_ops->Exists(live) && ((in_use && in_use()) || !m_ops->Rename(live, previous)))
 		{
 			m_ops->Remove(staging);
 			return Fail("The current card is in use and could not be replaced.");
@@ -936,7 +949,7 @@ namespace MemcardBackup
 		}
 		m_ops->Remove(previous);
 
-		return Outcome{true, fmt::format("Restored {}.", snap.card)};
+		return Outcome{true, fmt::format("Restored {}.", card)};
 	}
 
 	void SetRestorePromptHandler(RestorePromptHandler handler)

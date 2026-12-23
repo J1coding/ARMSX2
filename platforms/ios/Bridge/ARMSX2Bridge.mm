@@ -29,6 +29,9 @@
 @implementation ARMSX2RetroAchievementsToastInfo
 @end
 
+@implementation ARMSX2SavesResult
+@end
+
 static NSString* ARMSX2RegionFallbackForSerial(const std::string& serial)
 {
     std::string normalized;

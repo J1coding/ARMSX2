@@ -87,6 +87,19 @@ typedef NS_ENUM(NSInteger, ARMSX2PadButton) {
 @property (nonatomic, assign) NSTimeInterval duration;
 @end
 
+@interface ARMSX2SavesResult : NSObject
+/// What went wrong. Nil after a cancel, too.
+@property (nonatomic, copy, nullable) NSString *problem;
+@property (nonatomic, assign) NSInteger cards;
+@property (nonatomic, assign) NSInteger states;
+/// Empty or damaged, so left out.
+@property (nonatomic, assign) NSInteger damaged;
+/// Could not be written, though there is space.
+@property (nonatomic, assign) NSInteger failed;
+/// Save states left out because their game has no free slot.
+@property (nonatomic, assign) NSInteger withoutSlot;
+@end
+
 typedef void (^ARMSX2SaveStateCompletion)(BOOL success);
 typedef void (^ARMSX2TemporaryStateCreationCompletion)(NSString * _Nullable token);
 typedef void (^ARMSX2RetroAchievementsCompletion)(BOOL success, NSString * _Nonnull message);
@@ -540,6 +553,12 @@ extern NSString *_Nonnull const ARMSX2ChdErrorDomain;
 /// Makes no second copy when the newest backup already matches the card.
 + (nullable NSString *)backUpMemoryCard:(nonnull NSString *)name NS_SWIFT_NAME(backUpMemoryCard(_:));
 + (nullable NSString *)restoreMemoryCardBackup:(nonnull NSString *)path ofCard:(nonnull NSString *)name NS_SWIFT_NAME(restoreMemoryCardBackup(_:of:));
+
+// One zip of every memory card and save state, or of one card. These block and refuse while a game is open too.
+/// After a problem or a cancel there is no file.
++ (nonnull ARMSX2SavesResult *)writeSavesToPath:(nonnull NSString *)path card:(nullable NSString *)card freeBytes:(int64_t)freeBytes progress:(nonnull NSProgress *)progress NS_SWIFT_NAME(writeSaves(toPath:card:freeBytes:progress:));
+/// `staging` is a new folder on the same volume for the files that are not checked yet.
++ (nonnull ARMSX2SavesResult *)restoreSavesFromPath:(nonnull NSString *)path staging:(nonnull NSString *)staging freeBytes:(int64_t)freeBytes progress:(nonnull NSProgress *)progress NS_SWIFT_NAME(restoreSaves(fromPath:staging:freeBytes:progress:));
 
 @end
 

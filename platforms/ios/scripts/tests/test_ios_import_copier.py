@@ -35,6 +35,8 @@ func put(_ path: String, _ text: String) -> URL {
 
 _ = put("iso/Game.iso", "old")
 let leftover = put("tmp/Import/leftover", "half a game")
+_ = ImportFileCopier.takeUnfinished()
+expect(leftover, nil, "left by an earlier launch")
 
 // Files hands over the library's own file, here through a link as with /var and /private/var.
 try! FileManager.default.createSymbolicLink(at: root.appendingPathComponent("link"), withDestinationURL: root)

@@ -62,7 +62,7 @@ struct PS2ModeView: View {
                         self.file = nil
                         if case .success(let urls) = result, let url = urls.first { done(url) }
                     }
-                case .save(let url): ExportDocumentPicker(exportURLs: [url])
+                case .save(let url): ExportDocumentPicker(file: ExportFile(url: url, isTemporary: false))
                 }
             }
             .onChange(of: controllerInput.latestEvent) { _, event in

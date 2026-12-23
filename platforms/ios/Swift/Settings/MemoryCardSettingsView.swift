@@ -16,10 +16,12 @@ struct MemoryCardSettingsView: View {
     @State private var resultMessage: String?
     @State private var showResult = false
     @State private var pendingDeleteCard: String?
-    @State private var pendingExportCard: String?
+    @State private var exportFile: ExportFile?
     @State private var backups: [(card: String, line: String)] = []
     @State private var openBackups: ExportableCard?
     @State private var showZipImportPicker = false
+    @State private var showRestorePicker = false
+    @State private var isBusy = false
 
     private let cardSizes = [8, 16, 32, 64]
     private let pathLikeCharacters: [Character] = ["/", "\\", ":", "*", "?", "\"", "<", ">", "|"]
@@ -35,7 +37,7 @@ struct MemoryCardSettingsView: View {
             + (createFolderCard ? [] : ["settings.memory-cards.size"])
             + ["settings.memory-cards.create"]
             + cards
-            + ["settings.memory-cards.import"]
+            + ["settings.memory-cards.import", "settings.memory-cards.back-up-all", "settings.memory-cards.restore-all"]
     }
 
     var body: some View {
@@ -87,7 +89,7 @@ struct MemoryCardSettingsView: View {
                             Text(card)
                             Spacer()
                             Button {
-                                pendingExportCard = card
+                                exportCard(card)
                             } label: {
                                 Image(systemName: "square.and.arrow.up")
                             }
@@ -96,7 +98,7 @@ struct MemoryCardSettingsView: View {
                                 id: Self.exportID(card),
                                 label: settings.localized("Export") + " " + card
                             ) {
-                                pendingExportCard = card
+                                exportCard(card)
                             }
                             Button {
                                 pendingDeleteCard = card
@@ -124,6 +126,18 @@ struct MemoryCardSettingsView: View {
                                info: "Adds a memory card from a ZIP, such as a downloaded save. The first .ps2 file inside is used.") {
                     showZipImportPicker = true
                 }
+            }
+
+            SettingsGroup("All Saves") {
+                SettingsButton("Back Up All Saves", id: "settings.memory-cards.back-up-all", icon: "square.and.arrow.up",
+                               info: "Puts all your memory cards and save states in one file. Keep it in iCloud Drive and you can restore it on another device.") {
+                    backUpSaves(named: "ARMSX2 Saves " + Date.now.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day()))
+                }
+                .disabled(isBusy)
+                SettingsButton("Restore Saves", id: "settings.memory-cards.restore-all", icon: "square.and.arrow.down",
+                               info: "Takes a file from Back Up All Saves, or a folder card you exported.",
+                               action: confirmRestore)
+                    .disabled(isBusy)
             }
         }
         .navigationTitle(settings.localized("Memory Cards"))
@@ -156,17 +170,16 @@ struct MemoryCardSettingsView: View {
                 },
             ]
         )
-        .sheet(item: Binding(
-            get: { pendingExportCard.map { ExportableCard(name: $0) } },
-            set: { pendingExportCard = $0?.name }
-        )) { exportable in
-            if let url = memoryCardURL(for: exportable.name) {
-                ExportDocumentPicker(exportURLs: [url])
-            } else {
-                EmptyView()
-            }
+        .sheet(item: $exportFile) { file in
+            ExportDocumentPicker(file: file)
         }
         .sheet(item: $openBackups, onDismiss: refresh) { MemoryCardBackupsView(card: $0.name) }
+        .sheet(isPresented: $showRestorePicker) {
+            ImportDocumentPicker(allowedContentTypes: [.zip], allowsMultipleSelection: false, asCopy: false) { result in
+                showRestorePicker = false
+                if case .success(let urls) = result, let url = urls.first { restoreSaves(from: url) }
+            }
+        }
         .sheet(isPresented: $showZipImportPicker) {
             ImportDocumentPicker(
                 allowedContentTypes: [.zip, UTType("com.pkware.zip-archive"), .archive].compactMap { $0 },
@@ -251,14 +264,92 @@ struct MemoryCardSettingsView: View {
         return MemoryCardBackupsView.title(newest) + " · " + size.formatted(.byteCount(style: .file))
     }
 
-    private func memoryCardURL(for name: String) -> URL? {
-        let directory = ARMSX2Bridge.memoryCardDirectory()
-        let url = URL(fileURLWithPath: (directory as NSString).appendingPathComponent(name))
-        var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), !isDirectory.boolValue else {
-            return nil
+    private func exportCard(_ name: String) {
+        let url = URL(filePath: ARMSX2Bridge.memoryCardDirectory()).appending(path: name)
+        guard let isFolder = try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory else { return refresh() }
+        if isFolder {
+            backUpSaves(named: name, card: name)
+        } else {
+            exportFile = ExportFile(url: url, isTemporary: false)
         }
-        return url
+    }
+
+    private func backUpSaves(named name: String, card: String? = nil) {
+        guard !isBusy else { return }
+        isBusy = true
+        Task {
+            let folder = ImportFileCopier.stagingFolder.appending(path: UUID().uuidString)
+            let file = folder.appending(path: name + ".zip")
+            let export = ExportFile(url: file, isTemporary: true)
+            let (problem, damaged) = await FileImportHandler.shared.withCopyPanel { progress in
+                progress.localizedDescription = file.lastPathComponent
+                return await Task.detached {
+                    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                    let result = ARMSX2Bridge.writeSaves(toPath: file.path, card: card, freeBytes: ChdConverter.freeBytes(at: folder) ?? .max, progress: progress)
+                    return (result.problem, result.damaged)
+                }.value
+            }
+            isBusy = false
+            let leftOut = damaged > 0 ? leftOutLine(damaged) : nil
+            if let problem {
+                show([settings.localized(problem), leftOut].compactMap { $0 }.joined(separator: "\n"))
+            } else if FileManager.default.fileExists(atPath: file.path) {
+                guard let leftOut else { return exportFile = export }
+                ControllerPrompt.shared.ask(settings.localized("Back Up All Saves"), message: leftOut,
+                                            actions: [.init(title: settings.localized("OK"), isCancel: true) { exportFile = export }])
+            }
+        }
+    }
+
+    private func leftOutLine(_ count: Int) -> String {
+        String(format: settings.localized("Left out because they are empty or damaged: %d."), count)
+    }
+
+    private func confirmRestore() {
+        guard !ARMSX2Bridge.isVMRunning() else { return show("Close the game first, then try again.") }
+        ControllerPrompt.shared.ask(
+            settings.localized("Restore Saves"),
+            message: settings.localized("A card in the file replaces yours if the name is the same. Yours is added to Backups first. Your save states all stay. If a slot is taken, the one from the file goes to a free slot."),
+            actions: [.cancel, .init(title: settings.localized("Restore")) { showRestorePicker = true }]
+        )
+    }
+
+    private func restoreSaves(from url: URL) {
+        isBusy = true
+        Task {
+            let lines = await FileImportHandler.shared.withCopyPanel { progress in
+                let accessing = url.startAccessingSecurityScopedResource()
+                defer { if accessing { url.stopAccessingSecurityScopedResource() } }
+                do {
+                    let (problem, counts) = try await Task.detached {
+                        try ImportFileCopier.download(url, progress: progress)
+                        let staging = ImportFileCopier.stagingFolder.appending(path: UUID().uuidString)
+                        defer { try? FileManager.default.removeItem(at: staging) }
+                        try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+                        let restore = ARMSX2Bridge.restoreSaves(fromPath: url.path, staging: staging.path,
+                                                                freeBytes: ChdConverter.freeBytes(at: staging) ?? .max, progress: progress)
+                        return (restore.problem, [restore.cards, restore.states, restore.damaged, restore.withoutSlot, restore.failed])
+                    }.value
+                    return [
+                        problem.map(settings.localized),
+                        counts[0] + counts[1] > 0 || problem == nil && !progress.isCancelled ? String(format: settings.localized("Memory cards restored: %1$d. Save states restored: %2$d. To use a card, choose it in Slot 1 or Slot 2."), counts[0], counts[1]) : nil,
+                        counts[2] > 0 ? leftOutLine(counts[2]) : nil,
+                        counts[3] > 0 ? String(format: settings.localized("Save states not restored because all slots of their game are full: %d."), counts[3]) : nil,
+                        counts[4] > 0 ? String(format: settings.localized("Could not be saved on this device: %d. Try again."), counts[4]) : nil,
+                    ].compactMap { $0 }
+                } catch {
+                    return progress.isCancelled ? [] : [error.localizedDescription]
+                }
+            }
+            isBusy = false
+            refresh()
+            if !lines.isEmpty { show(lines.joined(separator: "\n")) }
+        }
+    }
+
+    private func show(_ message: String) {
+        resultMessage = message
+        showResult = true
     }
 
     private func importMemcardZip(_ urls: [URL]) {
@@ -285,12 +376,43 @@ private struct ExportableCard: Identifiable {
     var id: String { name }
 }
 
+/// A temporary file goes with this, also when the export window is swiped away or never opens.
+@MainActor
+final class ExportFile: Identifiable {
+    let url: URL
+    var isTemporary: Bool
+
+    init(url: URL, isTemporary: Bool) {
+        self.url = url
+        self.isTemporary = isTemporary
+    }
+
+    deinit {
+        if isTemporary { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+    }
+}
+
 struct ExportDocumentPicker: UIViewControllerRepresentable {
-    let exportURLs: [URL]
+    let file: ExportFile
+
+    func makeCoordinator() -> Coordinator { Coordinator(file: file) }
 
     func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
-        UIDocumentPickerViewController(forExporting: exportURLs, asCopy: true)
+        let picker = UIDocumentPickerViewController(forExporting: [file.url], asCopy: !file.isTemporary)
+        picker.delegate = context.coordinator
+        return picker
     }
 
     func updateUIViewController(_ uiViewController: UIDocumentPickerViewController, context: Context) {}
+
+    final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        private let file: ExportFile
+
+        init(file: ExportFile) { self.file = file }
+
+        /// The file is moved, not copied, so it is the player's from here on.
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            file.isTemporary = false
+        }
+    }
 }

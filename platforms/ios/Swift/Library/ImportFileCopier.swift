@@ -9,17 +9,17 @@ enum ImportFileCopier {
     private static let unfinishedKey = "ARMSX2iOSUnfinishedImport"
 
     /// Emptied once per launch, so a copy cut off by iOS doesn't keep its space.
-    private static let stagingFolder: URL = {
+    static let stagingFolder: URL = {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Import", isDirectory: true)
         try? FileManager.default.removeItem(at: folder)
         return folder
     }()
 
-    /// The file an earlier launch was copying when it ended. Answers once, and frees what was copied.
+    /// The file an earlier launch was copying when it ended. Answers once, and frees what any copy left.
     static func takeUnfinished() -> String? {
+        _ = stagingFolder
         guard let name = UserDefaults.standard.string(forKey: unfinishedKey) else { return nil }
         UserDefaults.standard.removeObject(forKey: unfinishedKey)
-        _ = stagingFolder
         return name
     }
 

@@ -184,7 +184,13 @@ namespace MemcardBackup
 		/// card lists never show them.
 		Outcome Restore(const Snapshot& snapshot);
 
+		/// The second half of Restore() for a card that was unpacked elsewhere: snapshots the live card
+		/// `card`, then swaps in the one at `staging`, which must verify and be on the same file system.
+		/// `in_use` is asked last, because the snapshot takes long enough for a game to start.
+		Outcome Replace(const std::string& card, const std::string& staging, const std::function<bool()>& in_use);
+
 	private:
+		Outcome ReplaceLocked(const std::string& card, const std::string& staging, const std::function<bool()>& in_use = {});
 		std::string BackupDirFor(const std::string& card) const;
 		std::optional<Snapshot> WriteSnapshot(const std::string& card, Reason reason, const std::string& game,
 			bool healthy, const std::string& hash, std::string* error);

@@ -14,6 +14,7 @@
 #include "common/ZipHelpers.h"
 
 #include "IOSRuntime.h"
+#include "SavesArchive.h"
 
 #include <memory>
 
@@ -468,6 +469,69 @@ static NSString *ARMSX2MemoryCardBackupProblem(const MemcardBackup::Outcome& out
             chosen = snapshot;
     }
     return ARMSX2MemoryCardBackupProblem(MemcardBackup::RestoreSnapshot(chosen));
+}
+
+#pragma mark - All saves in one file
+
+static SavesArchive::Watcher ARMSX2WatchSaves(NSProgress *progress)
+{
+    progress.kind = NSProgressKindFile;
+    return {[progress](u64 done, u64 total) {
+                progress.totalUnitCount = total;
+                progress.completedUnitCount = done;
+            },
+        [progress] { return progress.cancelled || VMManager::GetState() != VMState::Shutdown; }};
+}
+
+static NSString *ARMSX2SavesProblem(SavesArchive::Status status)
+{
+    switch (status) {
+        case SavesArchive::Status::Stopped:
+            return VMManager::GetState() != VMState::Shutdown ? @"Close the game first, then try again." : nil;
+        case SavesArchive::Status::Empty:
+            return @"There are no saves to back up yet.";
+        case SavesArchive::Status::NotABackup:
+            return @"This is not an ARMSX2 backup, or the file is damaged.";
+        case SavesArchive::Status::NoSpace:
+            return @"Check that the device has free space, then try again.";
+        case SavesArchive::Status::WriteFailed:
+            return @"The backup could not be made. Try again.";
+        default:
+            return nil;
+    }
+}
+
+static ARMSX2SavesResult *ARMSX2MakeSavesResult(const SavesArchive::Result& result)
+{
+    NSLog(@"[ARMSX2Bridge] saves status=%d cards=%d states=%d damaged=%d failed=%d withoutSlot=%d", static_cast<int>(result.status),
+          result.cards, result.states, result.damaged, result.failed, result.no_slot);
+
+    ARMSX2SavesResult *made = [[ARMSX2SavesResult alloc] init];
+    made.problem = ARMSX2SavesProblem(result.status);
+    made.cards = result.cards;
+    made.states = result.states;
+    made.damaged = result.damaged;
+    made.failed = result.failed;
+    made.withoutSlot = result.no_slot;
+    return made;
+}
+
++ (nonnull ARMSX2SavesResult *)writeSavesToPath:(nonnull NSString *)path card:(nullable NSString *)card freeBytes:(int64_t)freeBytes progress:(nonnull NSProgress *)progress {
+    VMManager::WaitForSaveStateFlush();
+    std::vector<std::string> cards;
+    for (NSString *name in card ? @[card] : [self availableMemoryCards])
+        cards.push_back(name.UTF8String);
+    return ARMSX2MakeSavesResult(SavesArchive::Write(path.fileSystemRepresentation, MemcardBackup::Store::ForDataRoot(), cards,
+        card ? std::string() : EmuFolders::Savestates, freeBytes, ARMSX2WatchSaves(progress)));
+}
+
++ (nonnull ARMSX2SavesResult *)restoreSavesFromPath:(nonnull NSString *)path staging:(nonnull NSString *)staging freeBytes:(int64_t)freeBytes progress:(nonnull NSProgress *)progress {
+    VMManager::WaitForSaveStateFlush();
+    [self memoryCardDirectory];
+    FileSystem::CreateDirectoryPath(EmuFolders::Savestates.c_str(), false);
+    MemcardBackup::Store store = MemcardBackup::Store::ForDataRoot();
+    return ARMSX2MakeSavesResult(SavesArchive::Restore(path.fileSystemRepresentation, store, EmuFolders::Savestates,
+        staging.fileSystemRepresentation, freeBytes, ARMSX2WatchSaves(progress)));
 }
 
 @end

@@ -1213,7 +1213,7 @@ bool FileMcd_IsMemoryCardFormatted(const std::string& path)
 	if (!fp)
 		return false;
 
-	return FileMcd_IsMemoryCardFormatted(fp.get());
+	return FileMcd_IsMemoryCardFormatted(fp.get()) || IsConquestCard(fp.get());
 }
 
 bool FileMcd_IsMemoryCardFormatted(std::FILE* fp)
