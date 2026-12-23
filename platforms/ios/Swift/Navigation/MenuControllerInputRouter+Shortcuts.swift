@@ -127,9 +127,10 @@ extension MenuControllerInputRouter {
         }
 
         let settings = SettingsStore.shared
+        let order = macroPressOrders[profileID, default: .init()]
         var active = Set<ControllerMacroAction>()
         for action in ControllerMacroAction.allCases
-        where settings.controller.controllerMacroBinding(for: action).isPressed(on: gamepad) {
+        where order.completes(settings.controller.controllerMacroBinding(for: action)) {
             active.insert(action)
         }
 

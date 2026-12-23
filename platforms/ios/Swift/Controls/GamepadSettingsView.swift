@@ -451,7 +451,7 @@ struct ControllerMacrosSettingsView: View {
                     SettingsPicker("First Button", id: "controller.macros.\(action.rawValue).first",
                                    selection: buttonBinding(for: action, first: true),
                                    options: ControllerMacroButton.allCases.map { ($0, $0.title) },
-                                   info: "The first button of the shortcut. Press both buttons together to use it.",
+                                   info: "The first button of the shortcut. Hold it and press the second right after.",
                                    default: action.defaultBinding.first)
                     SettingsPicker("Second Button", id: "controller.macros.\(action.rawValue).second",
                                    selection: buttonBinding(for: action, first: false),

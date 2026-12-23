@@ -95393,67 +95393,67 @@
         }
       }
     },
-    "The first button of the shortcut. Press both buttons together to use it." : {
+    "The first button of the shortcut. Hold it and press the second right after." : {
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "الزر الأول من الاختصار. اضغط الزرين معًا لاستخدامه."
+            "value" : "الزر الأول من الاختصار. أمسكه واضغط الثاني بعده مباشرةً."
           }
         },
         "ckb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "یەکەم دوگمەی کورتەڕێکە. بۆ بەکارهێنانی هەردوو دوگمە پێکەوە بگوشە."
+            "value" : "یەکەم دوگمەی کورتەڕێکە. ڕایبگرە و دەستبەجێ دوگمەی دووەم دابگرە."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Die erste Taste des Shortcuts. Beide Tasten zusammen drücken, um ihn zu nutzen."
+            "value" : "Die erste Taste des Shortcuts. Halte sie und drücke gleich danach die zweite."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El primer botón del atajo. Pulsa ambos botones a la vez para usarlo."
+            "value" : "El primer botón del atajo. Mantenlo pulsado y pulsa el segundo justo después."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Le premier bouton du raccourci. Appuyez sur les deux boutons ensemble pour l'utiliser."
+            "value" : "Le premier bouton du raccourci. Maintenez-le et appuyez sur le second juste après."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Il primo pulsante della scorciatoia. Premi insieme i due pulsanti per usarla."
+            "value" : "Il primo pulsante della scorciatoia. Tienilo premuto e premi il secondo subito dopo."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ショートカットの 1 つ目のボタンです。2 つのボタンを同時に押して使います。"
+            "value" : "ショートカットの 1 つ目のボタンです。押したまま、すぐに 2 つ目を押します。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "단축키의 첫 번째 버튼입니다. 두 버튼을 함께 눌러 사용합니다."
+            "value" : "단축키의 첫 번째 버튼입니다. 누른 채 바로 두 번째 버튼을 누르세요."
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O primeiro botão do atalho. Pressione os dois botões juntos para usá-lo."
+            "value" : "O primeiro botão do atalho. Segure-o e pressione o segundo logo em seguida."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "快捷键的第一个按键。同时按下两个按键即可使用。"
+            "value" : "快捷键的第一个按键。按住它，并立即按第二个。"
           }
         }
       }
