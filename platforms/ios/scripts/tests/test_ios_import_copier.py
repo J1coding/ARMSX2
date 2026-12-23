@@ -1,12 +1,11 @@
 """An import never costs the player a file: the old one stays until the new one is complete."""
 
-import os
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
-from ios_source import swift
+from ios_source import read, swift
 
 
 DRIVER = """
@@ -63,11 +62,13 @@ class ImportCopierTests(unittest.TestCase):
             build = Path(tmp)
             (build / "main.swift").write_text(DRIVER, encoding="utf-8")
             (build / "root/tmp").mkdir(parents=True)
+            # macOS has a fixed temporary folder, and it holds this test's own files too.
+            (build / "copier.swift").write_text(
+                read(swift("ImportFileCopier.swift")).replace("FileManager.default.temporaryDirectory", "root.appendingPathComponent(\"tmp\")"),
+                encoding="utf-8")
             exe = build / "driver"
-            subprocess.run(["xcrun", "swiftc", str(swift("ImportFileCopier.swift")), str(build / "main.swift"),
-                            "-o", str(exe)], check=True)
-            out = subprocess.run([str(exe), str(build / "root")], check=True, capture_output=True, text=True,
-                                 env={**os.environ, "TMPDIR": str(build / "root/tmp")})
+            subprocess.run(["xcrun", "swiftc", str(build / "copier.swift"), str(build / "main.swift"), "-o", str(exe)], check=True)
+            out = subprocess.run([str(exe), str(build / "root")], check=True, capture_output=True, text=True)
             self.assertEqual(out.stdout, "")
 
 

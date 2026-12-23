@@ -66,7 +66,7 @@ enum SaveStateSlot { static let autoSlot = -2 }
     if events != want { print(what, events) }
     events = []
 }
-@MainActor func wait() async { try? await Task.sleep(for: .milliseconds(250)) }
+@MainActor func settle() async { try? await Task.sleep(for: .milliseconds(250)) }
 
 let auto = SaveStateAutoSave.shared
 @MainActor func leave() { auto.appLeaves { events.append("pause") } }
@@ -78,7 +78,7 @@ leave()
 expect(["pause", "save"], "after some play")
 if UIApplication.shared.held.isEmpty { print("nothing keeps the save alive") }
 saved?(true)
-await wait()
+await settle()
 auto.tick(30)
 leave()
 expect(["pause"], "again within a minute")
@@ -91,25 +91,25 @@ ARMSX2Bridge.writing = true
 leave()
 expect([], "writing a memory card")
 auto.appReturns()
-await wait()
+await settle()
 expect([], "back before the card was done")
 leave()
 ARMSX2Bridge.writing = false
-await wait()
+await settle()
 expect(["pause"], "card done")
 
 (ARMSX2Bridge.writing, ARMSX2Bridge.paused) = (true, true)
 leave()
-await wait()
+await settle()
 expect(["resumed"], "paused with a half-written card")
 ARMSX2Bridge.writing = false
-await wait()
+await settle()
 expect(["pause", "paused again"], "card done under the pause menu")
 ARMSX2Bridge.writing = true
 leave()
-await wait()
+await settle()
 auto.appReturns()
-await wait()
+await settle()
 expect(["resumed", "paused again"], "back at the pause menu before the card was done")
 auto.appReturns()
 expect([], "back once more")
