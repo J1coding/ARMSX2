@@ -111,14 +111,14 @@ private func compositeFaceResolve(
 }
 
 @MainActor
-private protocol CompositeDPadTouchHandling: AnyObject {
+protocol CompositeDPadTouchHandling: AnyObject {
     func touchBegan(at offset: CGPoint)
     func touchMoved(at offset: CGPoint)
-    func touchEnded()
+    func touchEnded(cancelled: Bool)
 }
 
 @MainActor
-private final class CompositeDPadTouchView: UIView {
+final class CompositeDPadTouchView: UIView {
     weak var handler: CompositeDPadTouchHandling?
 
     override init(frame: CGRect) {
@@ -148,11 +148,11 @@ private final class CompositeDPadTouchView: UIView {
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-        handler?.touchEnded()
+        handler?.touchEnded(cancelled: false)
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-        handler?.touchEnded()
+        handler?.touchEnded(cancelled: true)
     }
 
     // Confine capture to the inscribed circle so the square frame's corners
@@ -174,10 +174,10 @@ private final class CompositeDPadTouchView: UIView {
 }
 
 @MainActor
-private struct CompositeDPadTouchSurface: UIViewRepresentable {
+struct CompositeDPadTouchSurface: UIViewRepresentable {
     let onBegan: () -> Void
     let onLocation: (CGPoint) -> Void
-    let onEnded: () -> Void
+    let onEnded: (_ cancelled: Bool) -> Void
 
     func makeCoordinator() -> Coordinator {
         Coordinator(onBegan: onBegan, onLocation: onLocation, onEnded: onEnded)
@@ -199,9 +199,9 @@ private struct CompositeDPadTouchSurface: UIViewRepresentable {
     final class Coordinator: NSObject, CompositeDPadTouchHandling {
         var onBegan: () -> Void
         var onLocation: (CGPoint) -> Void
-        var onEnded: () -> Void
+        var onEnded: (_ cancelled: Bool) -> Void
 
-        init(onBegan: @escaping () -> Void, onLocation: @escaping (CGPoint) -> Void, onEnded: @escaping () -> Void) {
+        init(onBegan: @escaping () -> Void, onLocation: @escaping (CGPoint) -> Void, onEnded: @escaping (_ cancelled: Bool) -> Void) {
             self.onBegan = onBegan
             self.onLocation = onLocation
             self.onEnded = onEnded
@@ -216,8 +216,8 @@ private struct CompositeDPadTouchSurface: UIViewRepresentable {
             onLocation(offset)
         }
 
-        func touchEnded() {
-            onEnded()
+        func touchEnded(cancelled: Bool) {
+            onEnded(cancelled)
         }
     }
 }
@@ -284,7 +284,7 @@ struct CompositeDPadView: View {
                 onLocation: { offset in
                     apply(compositeDPadResolve(offset: offset, centroid: centroid, deadzone: deadzone, faces: faces))
                 },
-                onEnded: {
+                onEnded: { _ in
                     releaseAll()
                 }
             )
