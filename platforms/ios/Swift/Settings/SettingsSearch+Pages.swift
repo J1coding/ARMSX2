@@ -27,7 +27,7 @@ extension SettingsSearch {
               words: "save, game saves"),
         .init("Create Card", .memoryCards, row: "settings.memory-cards.create",
               words: "new memory card, save"),
-        .init("Import Card from ZIP", .memoryCards, row: "settings.memory-cards.import",
+        .init("Import Card", .memoryCards, row: "settings.memory-cards.import",
               words: "import save, backup, transfer"),
         .init("Back Up All Saves", .memoryCards, row: "settings.memory-cards.back-up-all",
               words: "import save, backup, transfer"),

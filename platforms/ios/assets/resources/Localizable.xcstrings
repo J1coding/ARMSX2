@@ -78103,71 +78103,6 @@
         }
       }
     },
-    "Takes the first .ps2 file in the archive." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "يأخذ أول ملف ‎.ps2 في الأرشيف."
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "یەکەم فایلی ‎.ps2 لە ئەرشیفەکە وەردەگرێت."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nimmt die erste .ps2-Datei im Archiv."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Toma el primer archivo .ps2 del zip."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Prend le premier fichier .ps2 de l'archive."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Prende il primo file .ps2 nell'archivio."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "アーカイブ内の最初の.ps2ファイルを使います。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "압축 파일의 첫 .ps2 파일을 가져옵니다."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Usa o primeiro arquivo .ps2 do zip."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "取压缩包中的第一个 .ps2 文件。"
-          }
-        }
-      }
-    },
     "For games that want a PS2 hard drive." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -99159,71 +99094,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "卡文件可以大于 PS2 的 8 MB。少数游戏无法使用超过 8 MB 的卡。"
-          }
-        }
-      }
-    },
-    "Adds a memory card from a ZIP, such as a downloaded save. The first .ps2 file inside is used." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "يضيف بطاقة ذاكرة من ZIP، مثل حفظ تم تنزيله. يُستخدم أول ملف .ps2 بداخله."
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "کارتێکی بیرگە لە ZIPێکەوە زیاد دەکات، وەک پاشەکەوتێکی داگیراو. یەکەم فایلی .ps2ی ناوی بەکاردێت."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fügt eine Speicherkarte aus einer ZIP hinzu, etwa einen heruntergeladenen Spielstand. Die erste .ps2-Datei darin wird genutzt."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Añade una tarjeta de memoria desde un ZIP, como una partida descargada. Se usa el primer archivo .ps2 de dentro."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ajoute une carte mémoire depuis un ZIP, comme une sauvegarde téléchargée. Le premier fichier .ps2 à l'intérieur est utilisé."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aggiunge una memory card da uno ZIP, come un salvataggio scaricato. Viene usato il primo file .ps2 al suo interno."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ダウンロードしたセーブなど、ZIP からメモリーカードを追加します。中の最初の .ps2 ファイルが使われます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "다운로드한 저장 데이터 같은 ZIP에서 메모리 카드를 추가합니다. 안에 있는 첫 번째 .ps2 파일을 사용합니다."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Adiciona um cartão de memória a partir de um ZIP, como um save baixado. O primeiro arquivo .ps2 dentro dele é usado."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "从 ZIP 添加记忆卡，例如下载的存档。使用其中第一个 .ps2 文件。"
           }
         }
       }
@@ -126979,71 +126849,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "دەستکاریی I-Bit"
-          }
-        }
-      }
-    },
-    "Import Card from ZIP" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Karte aus ZIP importieren"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Importer une carte depuis un ZIP"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Importa card da ZIP"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Importar tarjeta desde ZIP"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Importar cartão de um ZIP"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "从 ZIP 导入记忆卡"
-          }
-        },
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "استيراد بطاقة من ZIP"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ZIPからカードをインポート"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ZIP에서 카드 가져오기"
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "هاوردەکردنی کارت لە ZIP"
           }
         }
       }
@@ -182233,136 +182038,6 @@
         }
       }
     },
-    "No .ps2 memory card was found in the archive, or it could not be read." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "لم يُعثر على بطاقة ذاكرة ‎.ps2 في الأرشيف، أو تعذّرت قراءتها."
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "هیچ کارتێکی بیرگەی ‎.ps2 لە ئەرشیفەکەدا نەدۆزرایەوە، یان نەخوێندرایەوە."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Im Archiv wurde keine .ps2-Speicherkarte gefunden, oder sie war nicht lesbar."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No se encontró ninguna tarjeta de memoria .ps2 en el archivo, o no se pudo leer."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aucune carte mémoire .ps2 n’a été trouvée dans l’archive, ou elle est illisible."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nell’archivio non c’è nessuna memory card .ps2, oppure non è leggibile."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "アーカイブに .ps2 メモリーカードが見つからないか、読み込めませんでした。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "압축 파일에서 .ps2 메모리 카드를 찾지 못했거나 읽을 수 없습니다."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nenhum cartão de memória .ps2 foi encontrado no arquivo, ou ele não pôde ser lido."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "压缩包中没有找到 .ps2 记忆卡，或无法读取。"
-          }
-        }
-      }
-    },
-    "No archive was selected." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "لم يتم اختيار أرشيف."
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "هیچ ئەرشیفێک هەڵنەبژێردرا."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Es wurde kein Archiv ausgewählt."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No se seleccionó ningún archivo comprimido."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aucune archive n’a été choisie."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nessun archivio selezionato."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "アーカイブが選択されていません。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "압축 파일을 선택하지 않았습니다."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nenhum arquivo compactado foi escolhido."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "未选择压缩包。"
-          }
-        }
-      }
-    },
     "No external folder was selected." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -232409,6 +232084,331 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "نەتوانرا ڕیزبەندییەکە هەناردە بکرێت."
+          }
+        }
+      }
+    },
+    "Import Card" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Karte importieren"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importer une carte"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importa card"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importar tarjeta"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importar cartão"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "导入记忆卡"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "استيراد بطاقة"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "カードをインポート"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "카드 가져오기"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هاوردەکردنی کارت"
+          }
+        }
+      }
+    },
+    "No memory card was found in that file, or it could not be read." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In dieser Datei wurde keine Speicherkarte gefunden, oder sie war nicht lesbar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune carte mémoire n’a été trouvée dans ce fichier, ou elle est illisible."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In questo file non c’è nessuna memory card, oppure non è leggibile."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se encontró ninguna tarjeta de memoria en ese archivo, o no se pudo leer."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nenhum cartão de memória foi encontrado nesse arquivo, ou ele não pôde ser lido."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该文件中没有找到记忆卡，或无法读取。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لم يُعثر على بطاقة ذاكرة في هذا الملف، أو تعذّرت قراءتها."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このファイルにメモリーカードが見つからないか、読み込めませんでした。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 파일에서 메모리 카드를 찾지 못했거나 읽을 수 없습니다."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هیچ کارتێکی بیرگە لەو فایلەدا نەدۆزرایەوە، یان نەخوێندرایەوە."
+          }
+        }
+      }
+    },
+    "A .ps2 file, or a ZIP with one inside." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine .ps2-Datei oder eine ZIP, in der eine liegt."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un fichier .ps2, ou un ZIP qui en contient un."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un file .ps2, o uno ZIP che ne contiene uno."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un archivo .ps2, o un ZIP que contenga uno."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Um arquivo .ps2, ou um ZIP com um dentro."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一个 .ps2 文件，或内含 .ps2 文件的 ZIP。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ملف ‎.ps2 أو ملف ZIP يحتوي على واحد."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : ".ps2ファイル、または.ps2ファイルが入ったZIP。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : ".ps2 파일 또는 .ps2 파일이 들어 있는 ZIP."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "فایلێکی ‎.ps2، یان ZIPێک کە یەکێکی تێدابێت."
+          }
+        }
+      }
+    },
+    "Tap a card to put it in Slot 1." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tippe auf eine Karte, um sie in Slot 1 zu stecken."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Touchez une carte pour la mettre dans l’emplacement 1."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tocca una card per metterla nello Slot 1."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toca una tarjeta para ponerla en la ranura 1."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toque em um cartão para colocá-lo no Slot 1."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "轻点记忆卡即可放入插槽 1。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اضغط على بطاقة لوضعها في الفتحة 1."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "カードをタップするとスロット 1に入ります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "카드를 탭하면 슬롯 1에 넣습니다."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "دەست لە کارتێک بدە بۆ دانانی لە خانەی 1."
+          }
+        }
+      }
+    },
+    "Imported \"%@\". Tap it in the list to use it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ importiert. Tippe in der Liste darauf, um sie zu benutzen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » importée. Touchez-la dans la liste pour l’utiliser."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "\"%@\" importata. Toccala nell’elenco per usarla."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se importó \"%@\". Tócala en la lista para usarla."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "\"%@\" importado. Toque nele na lista para usá-lo."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已导入“%@”。在列表中轻点它即可使用。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تم استيراد \"%@\". اضغط عليها في القائمة لاستخدامها."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」をインポートしました。使うにはリストでタップしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "\"%@\"을(를) 가져왔습니다. 사용하려면 목록에서 탭하세요."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "\"%@\" هاوردە کرا. بۆ بەکارهێنانی، لە لیستەکە دەستی لێ بدە."
           }
         }
       }
