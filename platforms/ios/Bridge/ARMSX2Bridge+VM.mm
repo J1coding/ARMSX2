@@ -40,7 +40,7 @@
 + (void)requestVMStop {
     ARMSX2StopPadMacros();
     s_requestVMStop.store(true);
-    NSLog(@"[ARMSX2Bridge] VM stop requested");
+    fprintf(stderr, "@@DIAG_STOP_REQUEST@@\n");
 }
 
 + (void)setVMPaused:(BOOL)paused {

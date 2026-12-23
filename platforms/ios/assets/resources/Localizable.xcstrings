@@ -15471,71 +15471,6 @@
         }
       }
     },
-    "Tap a session to report it. The last 10 launches are kept." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "اضغط على جلسة للإبلاغ عنها. يُحتفظ بآخر 10 عمليات تشغيل."
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "کرتە لە دانیشتنێک بکە بۆ ڕاپۆرتکردنی. دوایین 10 کردنەوە هەڵدەگیرێن."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tippe auf eine Sitzung, um sie zu melden. Die letzten 10 Starts bleiben erhalten."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Toca una sesión para informar de ella. Se conservan los últimos 10 inicios."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Touchez une session pour la signaler. Les 10 derniers lancements sont conservés."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tocca una sessione per segnalarla. Vengono conservati gli ultimi 10 avvii."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "セッションをタップして報告します。直近10回の起動分が保存されます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "세션을 눌러 신고하세요. 최근 10회 실행분이 보관됩니다."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Toque em uma sessão para relatá-la. Os últimos 10 inícios são mantidos."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "点按会话即可报告。会保留最近 10 次启动。"
-          }
-        }
-      }
-    },
     "Tap it, tap Share, then Save to Files." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -232409,6 +232344,136 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "\"%@\" هاوردە کرا. بۆ بەکارهێنانی، لە لیستەکە دەستی لێ بدە."
+          }
+        }
+      }
+    },
+    "Crashed while stopping" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beim Beenden abgestürzt"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A planté à la fermeture"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crash durante la chiusura"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se cerró de golpe al detenerlo"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travou ao parar"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止时崩溃"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تعطّل أثناء الإيقاف"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止中にクラッシュ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "중지하는 중 충돌함"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لە کاتی وەستاندندا تێکچوو"
+          }
+        }
+      }
+    },
+    "Tap a session to report it. The last 10 with a game are kept." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tippe auf eine Sitzung, um sie zu melden. Die letzten 10 mit einem Spiel bleiben erhalten."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Touchez une session pour la signaler. Les 10 dernières avec un jeu sont conservées."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tocca una sessione per segnalarla. Vengono conservate le ultime 10 con un gioco."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toca una sesión para informar de ella. Se conservan las últimas 10 con un juego."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toque em uma sessão para relatá-la. As últimas 10 com um jogo são mantidas."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "点按会话即可报告。会保留最近 10 次运行过游戏的会话。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اضغط على جلسة للإبلاغ عنها. يُحتفظ بآخر 10 جلسات تضمنت لعبة."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "セッションをタップして報告します。ゲームを起動した直近10回分が保存されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "세션을 눌러 신고하세요. 게임을 실행한 최근 10회분이 보관됩니다."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "کرتە لە دانیشتنێک بکە بۆ ڕاپۆرتکردنی. دوایین 10 دانیشتن کە یارییان تێدابووە هەڵدەگیرێن."
           }
         }
       }
