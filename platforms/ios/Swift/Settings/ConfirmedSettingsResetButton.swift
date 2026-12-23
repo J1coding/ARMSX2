@@ -59,6 +59,7 @@ struct ConfirmedSettingsResetButton: View {
             label: title,
             action: confirm
         )
+        .environment(\.controllerFocusOutset, SettingsCardBackground.focusOutset)
         .onDisappear {
             completionTask?.cancel()
             completionTask = nil

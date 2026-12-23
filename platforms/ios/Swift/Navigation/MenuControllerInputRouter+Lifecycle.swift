@@ -226,6 +226,15 @@ extension MenuControllerInputRouter {
         }
     }
 
+    /// A finger gets the system keyboard. A controller can't reach that one.
+    var typesOnPad: Bool {
+#if !ARMSX2_APP_STORE
+        // It steers PS2 Mode without taking over the navigation.
+        if PS2Mode.shared.isActive, hasConnectedController { return true }
+#endif
+        return isControllerNavigationEnabled
+    }
+
     func prepareControllerNavigationForInput() -> Bool {
         if isControllerNavigationEnabled { return true }
 #if !ARMSX2_APP_STORE

@@ -160,6 +160,7 @@ struct SettingsCardBackground: View {
     /// Keeps small text above 4.5:1 on a dark row, even over a white background.
     static let quietText = 0.82
     static let rowSpacing: CGFloat = 10
+    static let focusOutset = CGSize(width: 12, height: 8)
 
     var rowID: String?
     /// Text without a setting gets no glass row of its own.
@@ -204,6 +205,7 @@ private struct SettingsRowBackground: ViewModifier {
     }
 
     func body(content: Content) -> some View {
+        let content = content.environment(\.controllerFocusOutset, rowID == nil ? .zero : SettingsCardBackground.focusOutset)
         if isHalf {
             content
                 .padding(.horizontal, 16)

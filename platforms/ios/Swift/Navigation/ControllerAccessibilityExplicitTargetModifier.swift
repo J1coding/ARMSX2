@@ -211,6 +211,7 @@ private struct ControllerAccessibilityExplicitTargetModifier: ViewModifier {
     @Environment(\.controllerAccessibilityTargetsSuppressed) private var isSuppressed
     @Environment(\.controllerAccessibilityInheritedTargetID) private var inheritedID
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.controllerFocusOutset) private var outset
     @State private var registrationID = UUID()
     @State private var focusState = ControllerAccessibilityTargetFocusState()
 
@@ -280,6 +281,8 @@ private struct ControllerAccessibilityExplicitTargetModifier: ViewModifier {
                     onDecrement: onDecrement
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.horizontal, -outset.width)
+                .padding(.vertical, -outset.height)
             }
         }
 #if !ARMSX2_APP_STORE
@@ -288,6 +291,18 @@ private struct ControllerAccessibilityExplicitTargetModifier: ViewModifier {
             activate: onActivate, increment: onIncrement, decrement: onDecrement
         )
 #endif
+    }
+}
+
+private struct ControllerFocusOutsetKey: EnvironmentKey {
+    static let defaultValue = CGSize.zero
+}
+
+extension EnvironmentValues {
+    /// How far a target's row reaches past its content, so the ring fits the row.
+    var controllerFocusOutset: CGSize {
+        get { self[ControllerFocusOutsetKey.self] }
+        set { self[ControllerFocusOutsetKey.self] = newValue }
     }
 }
 

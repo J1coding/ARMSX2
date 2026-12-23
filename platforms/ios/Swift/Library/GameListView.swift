@@ -474,6 +474,14 @@ struct GameListView: View {
                 Button(settings.localized("Cancel"), role: .cancel) {}
                 Button(settings.localized("OK")) { controller.search(controller.searchDraft) }
             }
+            .alert(settings.localized("Rename"), isPresented: Binding(
+                get: { controller.touchRenameTarget != nil },
+                set: { if !$0 { controller.touchRenameTarget = nil } }
+            ), presenting: controller.touchRenameTarget) { game in
+                TextField(settings.localized("Name"), text: $controller.renameDraft)
+                Button(settings.localized("Cancel"), role: .cancel) {}
+                Button(settings.localized("Save")) { library.renameGame(game, to: controller.renameDraft) }
+            }
                 .sheet(isPresented: $controller.showGameImporter) {
                     ImportDocumentPicker(
                         allowedContentTypes: [.item, .data, .content],

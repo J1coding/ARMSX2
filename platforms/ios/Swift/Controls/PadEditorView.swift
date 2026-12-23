@@ -50,7 +50,7 @@ struct PadEditorView: View {
     @Environment(\.menuControllerInputRouter) private var controllerInput
     @State private var controllerSession = UUID()
     @State private var panelFocused = false
-    // With a controller connected a name is typed in OrbitKeys; the alert's field takes no pad input.
+    // With a controller in use a name is typed in OrbitKeys; the alert's field takes no pad input.
     @State private var keyboardRequest: PadEditorNameRequest?
     @State private var typedName: PadEditorNameRequest.Purpose?
     // The Duo portrait split, held so a drop at a deck edge does not refit the pad under the finger.
@@ -259,7 +259,7 @@ struct PadEditorView: View {
     }
 
     private func askName(_ request: PadEditorNameRequest) {
-        if controllerInput?.hasConnectedController == true { keyboardRequest = request } else { nameRequest = request }
+        if controllerInput?.typesOnPad == true { keyboardRequest = request } else { nameRequest = request }
     }
 
     // MARK: Canvas

@@ -819,7 +819,7 @@ struct RootView: View {
                 menuControllerInput.requestLibraryEntry(preferLast: true)
             } else {
                 _ = menuControllerInput.requestNavigationSessionEntry(
-                    preferLast: true,
+                    preferLast: false,
                     matchingScopePrefix: selectedMenuTab == 1
                         ? "menu.bios"
                         : "settings."

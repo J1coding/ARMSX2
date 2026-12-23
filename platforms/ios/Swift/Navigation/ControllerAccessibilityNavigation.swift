@@ -277,6 +277,8 @@ final class ControllerAccessibilityNavigationSession {
     @ObservationIgnored var focusIsSuspendedForScrolling = false
     @ObservationIgnored weak var rightStickScrollView: UIScrollView?
     @ObservationIgnored var rightStickManualFocusKey: String?
+    @ObservationIgnored weak var touchScrollView: UIScrollView?
+    @ObservationIgnored var touchScrollObservation: NSKeyValueObservation?
     @ObservationIgnored var rightStickFocusCandidates: [ControllerNavigationScrollFocusCandidate]?
     @ObservationIgnored var rightStickViewportSize = CGSize.zero
     @ObservationIgnored private weak var publishedScrollWindow: UIWindow?
@@ -561,6 +563,7 @@ final class ControllerAccessibilityNavigationSession {
             targets[key]?.focusState.isFocused = true
         }
         focusedKey = key
+        followTouchScroll(of: key)
         if !scopeKey.isEmpty {
             controllerInput?.rememberNavigationFocusKey(
                 key,

@@ -263,7 +263,12 @@ extension GameLibraryControllerCoordinator {
         controllerNavigationActive = false
         controllerContextMenuState.section = .root
         controllerContextMenuState.selectedAction = nil
-        renameTarget = game
+        if controllerInput?.typesOnPad == true {
+            renameTarget = game
+        } else {
+            renameDraft = GameDisplayNameStore.shared.givenName(for: game.bootName) ?? game.displayName
+            touchRenameTarget = game
+        }
 
         // Replace the context surface instead of stacking a keyboard above it.
         // Keeping the capture continuous also prevents the selection press

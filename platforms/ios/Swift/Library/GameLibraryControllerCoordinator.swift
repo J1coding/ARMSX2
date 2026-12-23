@@ -37,6 +37,8 @@ final class GameLibraryControllerCoordinator {
     var preparedGameSettingsID: String?
     var preparedGameSettings: [ARMSX2PerGameKey: Any]?
     var renameTarget: ISOEntry?
+    var touchRenameTarget: ISOEntry?
+    var renameDraft = ""
     var showsSearchKeyboard = false
     var showsSearchField = false
     var searchDraft = ""
@@ -374,6 +376,7 @@ final class GameLibraryControllerCoordinator {
             || gameSettingsTarget != nil
             || padLayoutEditorTarget != nil
             || renameTarget != nil
+            || touchRenameTarget != nil
             || showsSearchKeyboard
             || showsSearchField
             || discLinkTarget != nil
