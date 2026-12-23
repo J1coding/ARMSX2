@@ -724,7 +724,9 @@ struct GameScreenView: View {
         updateRuntimeControllerMenuOwnership()
         Task { @MainActor in
             let rows = SaveStateSlot.rows(from: await SaveStateFile.current()) { _ in nil }
-            guard SaveStateSlot.latest(in: rows) == SaveStateSlot.autoSlot,
+            let latest = SaveStateSlot.latest(in: rows)
+            if session.continuesAtOnce, let newest = rows.first(where: { $0.slot == latest }) { return continueFrom(newest) }
+            guard latest == SaveStateSlot.autoSlot,
                   let auto = rows.first(where: { $0.kind == .auto }), let savedAt = auto.modifiedDate else {
                 closeContinueOffer()
                 return session.startFirstDisc()
@@ -745,18 +747,18 @@ struct GameScreenView: View {
         }
     }
 
-    private func continueFrom(_ auto: SaveStateSlot) {
+    private func continueFrom(_ state: SaveStateSlot) {
         overlay.overlayRoute = .hidden
         session.autoProgressiveScanTask?.cancel()
         ARMSX2Bridge.loadState(
-            fromSlot: auto.slot, expectedModified: auto.modifiedDate, keepingUndo: false
+            fromSlot: state.slot, expectedModified: state.modifiedDate, keepingUndo: false
         ) { success, _, problem in
             Task { @MainActor in
                 if success {
                     SaveStateAutoSave.shared.restart()
                 } else {
                     feedback.presentImportantStatusMessage(
-                        String(format: settings.localized("Could not load %@."), auto.title(settings))
+                        String(format: settings.localized("Could not load %@."), state.title(settings))
                             + (problem.map { " " + settings.localized($0) } ?? "")
                     )
                     // The next Auto-save replaces the older one, which may still be fine.

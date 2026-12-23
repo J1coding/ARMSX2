@@ -265,7 +265,7 @@ enum ARMSX2DeepLinkHandler {
         guard let game = shortcut.userInfo?["game"] as? String else { return }
         let session = GameSession.shared
         if session.runningGameName != game {
-            session.bootGame(isoName: game)
+            session.bootGame(isoName: game, continuesAtOnce: true)
         } else if AppState.shared.currentScreen == .menu {
             session.returnToGame()
         }

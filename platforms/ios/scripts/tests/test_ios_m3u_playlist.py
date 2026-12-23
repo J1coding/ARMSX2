@@ -59,7 +59,7 @@ enum PadKey { case serial, crc }
 extension Notification.Name { static let ARMSX2iOSVMDidShutdown = Notification.Name("") }
 
 @MainActor final class GameSession {
-    var runningGameName: String?, vmShutdownPending = false, continueOfferPending = false, discs: [String] = []
+    var runningGameName: String?, vmShutdownPending = false, continueOfferPending = false, continuesAtOnce = false, discs: [String] = []
     var settings: SettingsStore { .shared }
     var currentScreen = Screen.menu, userVirtualPadVisible = true, runtimeShortcutSpeedPercent: Int?, deviceSlowdownNoted = false
     var pendingBootAction: (() -> Void)?, bootAfterScan: Task<Void, Never>?, leaveSave = 0, stopIsStuck = false
@@ -84,6 +84,7 @@ extension Notification.Name { static let ARMSX2iOSVMDidShutdown = Notification.N
         next?()
     }
     func start(_ game: String = "X.m3u", from state: String? = nil) { performBootGame(isoName: game, launchTransition: nil, saveState: state) }
+    func startFromIcon() { performBootGame(isoName: "X.m3u", launchTransition: nil, continuesAtOnce: true) }
     func change(to disc: String) { discs.append(disc) }
     func stop() { stopGame(); didShutDown() }
     func restart(_ game: String) { performShutdownAndBoot(isoName: game, launchTransition: nil); didShutDown() }
@@ -149,6 +150,14 @@ MainActor.assumeIsolated {
     session.start()
     expect(session, "d1", asks: true, "chose the beginning last time")
 
+    session.vmShutdownPending = true
+    session.startFromIcon()
+    session.didShutDown()
+    if !session.continuesAtOnce { print("the icon asks") }
+    session.stop()
+    session.start()
+    if session.continuesAtOnce { print("the start after the icon does not ask") }
+
     SettingsStore.shared.automaticLoadLastSaveState = true
     session.change(to: "d2")
     session.stop()
@@ -179,6 +188,7 @@ class M3uPlaylists(unittest.TestCase):
             subprocess.run(["xcrun", "swiftc", "-D", "ARMSX2_APP_STORE", tmp + "/main.swift", "-o", tmp + "/driver"], check=True)
             out = subprocess.run([tmp + "/driver"], check=True, capture_output=True, text=True)
             self.assertEqual(out.stdout, "")
+        self.assertIn("bootGame(isoName: game, continuesAtOnce: true)", read(swift("ARMSX2DeepLinkHandler.swift")))
 
     def test_the_discs_a_playlist_lists(self):
         types = re.search(r"gameExtensionList = (\[.*\])", read(swift("FileImportHandler.swift")))[1]

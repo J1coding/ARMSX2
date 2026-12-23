@@ -39,6 +39,7 @@ struct PendingJITGameBoot {
     var automaticallyLoadLastState = true
     /// The state file the game starts from, instead of its last one.
     var saveState: String? = nil
+    var continuesAtOnce = false
 }
 
 struct EmulationOnlyPresentation: Equatable {
@@ -99,6 +100,7 @@ final class GameSession {
             SaveStateAutoSave.shared.restart()
             discs = []
             continueOfferPending = false
+            continuesAtOnce = false
             // The library left the last game paused. A restart keeps the pause its menu may hold.
             if currentScreen == .menu { ARMSX2Bridge.setVMPaused(false) }
             deviceSlowdownNoted = false
@@ -106,6 +108,8 @@ final class GameSession {
     }
     /// The game that just booted can offer to go on from its Auto-save, when that is its newest state.
     @ObservationIgnored var continueOfferPending = false
+    /// The player chose Continue before the game started, so it goes on without asking.
+    @ObservationIgnored var continuesAtOnce = false
     /// Boot names: the discs of the game that was started, then each one that was in the drive. Auto-saves carry the last one's serial.
     @ObservationIgnored var discs: [String] = []
     /// The later discs to start a playlist with, as its newest state was saved there.
@@ -284,7 +288,8 @@ final class GameSession {
     func bootGame(
         isoName: String,
         launchTransition: GameplayLaunchTransition? = nil,
-        saveState: String? = nil
+        saveState: String? = nil,
+        continuesAtOnce: Bool = false
     ) -> Bool {
         // Booting under a live VM rewrites its settings and breaks its disc reads.
         if runningGameName != nil {
@@ -299,7 +304,8 @@ final class GameSession {
                 isoName: isoName,
                 launchTransition: launchTransition,
                 requiresShutdown: false,
-                saveState: saveState
+                saveState: saveState,
+                continuesAtOnce: continuesAtOnce
             )
             return false
         }
@@ -307,7 +313,8 @@ final class GameSession {
         return performBootGame(
             isoName: isoName,
             launchTransition: launchTransition,
-            saveState: saveState
+            saveState: saveState,
+            continuesAtOnce: continuesAtOnce
         )
     }
 
@@ -316,7 +323,8 @@ final class GameSession {
         isoName: String,
         launchTransition: GameplayLaunchTransition?,
         automaticallyLoadLastState: Bool = true,
-        saveState: String? = nil
+        saveState: String? = nil,
+        continuesAtOnce: Bool = false
     ) -> Bool {
         // The library may reappear before the CPU finishes closing its disc.
         // Queue the whole preparation (including shader metadata), not merely
@@ -326,7 +334,8 @@ final class GameSession {
                 isoName: isoName,
                 launchTransition: launchTransition,
                 automaticallyLoadLastState: automaticallyLoadLastState,
-                saveState: saveState
+                saveState: saveState,
+                continuesAtOnce: continuesAtOnce
             )
         }
         if vmShutdownPending {
@@ -397,6 +406,7 @@ final class GameSession {
         emulationSessionID = UUID()
         discs = playlist + [disc]
         continueOfferPending = goesOn
+        self.continuesAtOnce = continuesAtOnce
         currentScreen = .playing
         automaticGameStartupPending = false
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
@@ -559,7 +569,8 @@ final class GameSession {
                 isoName: request.isoName,
                 launchTransition: request.launchTransition,
                 automaticallyLoadLastState: request.automaticallyLoadLastState,
-                saveState: request.saveState
+                saveState: request.saveState,
+                continuesAtOnce: request.continuesAtOnce
             )
         }
     }
