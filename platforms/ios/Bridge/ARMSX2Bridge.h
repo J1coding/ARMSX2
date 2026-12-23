@@ -231,8 +231,8 @@ typedef void (^ARMSX2RetroAchievementsLeaderboardCompletion)(NSArray<NSDictionar
 
 // Game render view (for UIViewRepresentable)
 + (nonnull UIView *)gameRenderView;
-/// Keeps the performance overlay clear of what is drawn over the game.
-+ (void)setOverlayTopInset:(CGFloat)top sideInset:(CGFloat)side;
+/// Keeps the performance overlay inside the pause menu's panel.
++ (void)setOverlaySideInset:(CGFloat)inset;
 + (void)prepareGameRenderViewForCurrentRenderer;
 
 // VM control
