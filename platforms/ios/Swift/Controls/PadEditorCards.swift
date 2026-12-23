@@ -289,11 +289,11 @@ struct PadEditorResetCard: View {
                 ) {
                     ask(
                         String(format: settings.localized("Reset the %@ layout?"), slot.title),
-                        String(format: settings.localized("Every button in %@ goes back to its default place and size. Undo brings it back."), slot.title),
+                        String(format: settings.localized("Every button in %@ goes back to its default place and size. Buttons you added come off the pad in every orientation. Undo brings it all back."), slot.title),
                         confirm: "Reset Layout", destructive: true
                     ) { editor.resetSlot() }
                 }
-                .disabled(editor.isDefault(slot))
+                .disabled(!editor.canResetSlot)
                 OverlayActionRow(
                     label: settings.localized("Reset All Orientations"),
                     systemImage: "arrow.counterclockwise",

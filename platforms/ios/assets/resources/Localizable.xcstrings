@@ -162074,71 +162074,6 @@
         }
       }
     },
-    "Every button in %@ goes back to its default place and size. Undo brings it back." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Jede Taste in %@ kehrt an ihren Standardplatz und zur Standardgröße zurück. Mit „Widerrufen“ kommt alles zurück."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Chaque bouton de %@ retrouve sa place et sa taille par défaut. « Annuler » les rétablit."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ogni pulsante in %@ torna alla posizione e dimensione predefinite. Con «Annulla» torna tutto com’era."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Todos los botones de %@ vuelven a su posición y tamaño predeterminados. Deshacer lo recupera."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Todos os botões de %@ voltam à posição e ao tamanho padrão. Desfazer traz tudo de volta."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ 中的所有按键都会恢复到默认位置和大小。可通过撤销找回。"
-          }
-        },
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "يعود كل زر في %@ إلى مكانه وحجمه الافتراضيين. التراجع يعيده."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@のすべてのボタンがデフォルトの位置とサイズに戻ります。元に戻すと復元できます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@의 모든 버튼이 기본 위치와 크기로 돌아갑니다. 실행 취소하면 되돌릴 수 있습니다."
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "هەموو دوگمەیەک لە %@ دەگەڕێتەوە بۆ شوێن و قەبارەی بنەڕەتی خۆی. پاشگەزبوونەوە دەیگەڕێنێتەوە."
-          }
-        }
-      }
-    },
     "Every orientation goes back to the default pad. Undo brings each one back while it's on screen." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -242020,6 +241955,71 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ڕیزبەندییەکەم"
+          }
+        }
+      }
+    },
+    "Every button in %@ goes back to its default place and size. Buttons you added come off the pad in every orientation. Undo brings it all back." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jede Taste in %@ kehrt an ihren Standardplatz und zur Standardgröße zurück. Hinzugefügte Tasten verschwinden in jeder Ausrichtung. Mit „Widerrufen“ kommt alles zurück."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chaque bouton de %@ retrouve sa place et sa taille par défaut. Les boutons ajoutés disparaissent dans toutes les orientations. « Annuler » rétablit tout."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ogni pulsante in %@ torna alla posizione e dimensione predefinite. I pulsanti aggiunti spariscono in ogni orientamento. Con «Annulla» torna tutto com’era."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todos los botones de %@ vuelven a su posición y tamaño predeterminados. Los botones añadidos desaparecen en todas las orientaciones. Deshacer lo recupera todo."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todos os botões de %@ voltam à posição e ao tamanho padrão. Os botões adicionados somem em todas as orientações. Desfazer traz tudo de volta."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 中的所有按键都会恢复到默认位置和大小。你添加的按键会从所有方向中移除。可通过撤销全部找回。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يعود كل زر في %@ إلى مكانه وحجمه الافتراضيين. وتُزال الأزرار التي أضفتها في كل الاتجاهات. التراجع يعيد كل شيء."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@のすべてのボタンがデフォルトの位置とサイズに戻ります。追加したボタンはすべての向きで消えます。元に戻すとすべて復元できます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@의 모든 버튼이 기본 위치와 크기로 돌아갑니다. 추가한 버튼은 모든 방향에서 사라집니다. 실행 취소하면 모두 되돌릴 수 있습니다."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هەموو دوگمەیەک لە %@ دەگەڕێتەوە بۆ شوێن و قەبارەی بنەڕەتی خۆی. ئەو دوگمانەی زیادت کردوون لە هەموو ئاراستەکاندا لادەبرێن. پاشگەزبوونەوە هەموو شتێک دەگەڕێنێتەوە."
           }
         }
       }

@@ -418,7 +418,11 @@ struct GameScreenView: View {
     }
 
     private var runPadShortcut: ((PadShortcut) -> Void)? { overlay.macroSession.isActive ? nil : { shortcuts.run($0) } }
-    private var showsMenuButton: Bool { (!menuButtonHidden || menuButtonRevealed) && !overlay.macroSession.isActive }
+    private var showsMenuButton: Bool {
+        (!menuButtonHidden || menuButtonRevealed) && !overlay.macroSession.isActive
+            // It would stick out from behind the editor's bar.
+            && overlay.overlayRoute != .pausedPresenting(.padLayout)
+    }
 
     /// The performance overlay can sit in the menu button's corner: position 1 is top left, 3 is top right.
     private var overlayTopInset: CGFloat {
