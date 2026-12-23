@@ -113,6 +113,7 @@ struct SettingsPicker<Value: Hashable>: View {
                         Text(chosenTitle)
                             .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                             .minimumScaleFactor(0.75)
+                            .multilineTextAlignment(.leading)
                         Image(systemName: "chevron.up.chevron.down").font(.footnote)
                     }
                     .contentShape(Rectangle().inset(by: SettingsRowText.tapMargin))
