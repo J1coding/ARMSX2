@@ -106,6 +106,7 @@ final class GameSession {
     private var pendingEmulationOnlyPresentation: EmulationOnlyPresentation?
 
     @ObservationIgnored private var pendingBootAction: (() -> Void)?
+    @ObservationIgnored private var bootAfterScan: Task<Void, Never>?
     @ObservationIgnored private var leaveSave = 0
     @ObservationIgnored private var shutdownObserver: NSObjectProtocol?
 
@@ -287,6 +288,21 @@ final class GameSession {
             }
             return true
         }
+        bootAfterScan?.cancel()
+        bootAfterScan = nil
+        if let scan = GameLibraryModel.shared.gameLibraryActivity.cancelLoad() {
+            // Reading this game's disc now would freeze the app until the scan lets go of its image.
+            bootAfterScan = Task { [self] in
+                await scan.value
+                guard !Task.isCancelled else { return }
+                performBootGame(
+                    isoName: isoName,
+                    launchTransition: launchTransition,
+                    automaticallyLoadLastState: automaticallyLoadLastState
+                )
+            }
+            return true
+        }
         let startsWithoutMenu = automaticGameStartupPending
         Task { @MainActor in
             if startsWithoutMenu {
@@ -387,6 +403,9 @@ final class GameSession {
             return true
         }
 
+        bootAfterScan?.cancel()
+        bootAfterScan = nil
+        GameLibraryModel.shared.gameLibraryActivity.cancelLoad()
         isEmulationOnlyMode = false
         gameplayPadSerial = nil
         gameplayPadIdentity = nil
@@ -518,6 +537,13 @@ final class GameSession {
     }
 
     private func requestShutdownIfNeeded() {
+        if let bootAfterScan {
+            // The last game is gone and the next one waits for the scan, so no VM is left to answer a stop.
+            bootAfterScan.cancel()
+            self.bootAfterScan = nil
+            NotificationCenter.default.post(name: .ARMSX2iOSVMDidShutdown, object: nil)
+            return
+        }
         guard !vmShutdownPending else { return }
         vmShutdownPending = true
         Task { @MainActor in

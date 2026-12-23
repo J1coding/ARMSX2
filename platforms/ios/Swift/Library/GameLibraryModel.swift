@@ -11,6 +11,7 @@ final class GameLibraryActivityState {
     var isLoading = false
     private var scheduledReloadTask: Task<Void, Never>?
     private var loadTask: Task<Void, Never>?
+    private var endingLoad: Task<Void, Never>?
     private var nextLoad: (@MainActor () async -> Void)?
     private var cachedRunningName: String?
     private var cachedRunningIdentifiers: Set<String> = []
@@ -44,23 +45,32 @@ final class GameLibraryActivityState {
         nextLoad = operation
         guard loadTask == nil else { return }
         isLoading = true
-        loadTask = Task { @MainActor [weak self] in
-            while let load = self?.nextLoad {
+        loadTask = Task { @MainActor [weak self, endingLoad] in
+            // One scan at a time, so waiting for the last one covers any before it.
+            await endingLoad?.value
+            while !Task.isCancelled, let load = self?.nextLoad {
                 self?.nextLoad = nil
                 await load()
-                guard !Task.isCancelled else { return }
             }
             guard let self else { return }
+            guard !Task.isCancelled else {
+                self.endingLoad = nil
+                return
+            }
             isLoading = false
             loadTask = nil
         }
     }
 
-    func cancelLoad() {
+    /// Returns the cancelled load until it ends, once the image it is reading is done.
+    @discardableResult
+    func cancelLoad() -> Task<Void, Never>? {
+        endingLoad = loadTask ?? endingLoad
         nextLoad = nil
         loadTask?.cancel()
         loadTask = nil
         isLoading = false
+        return endingLoad
     }
 
     func runningIdentifiers(for gameName: String?) -> Set<String> {
@@ -153,14 +163,19 @@ final class GameLibraryModel {
             await GameLibrarySnapshot.shared.loadMetadataCacheIfNeeded()
             guard !Task.isCancelled else { return }
             let cachedMetadata = GameLibrarySnapshot.shared.metadataSnapshot()
-            let scannedRecords = await Task.detached(priority: .userInitiated) {
+            let scan = Task.detached(priority: .userInitiated) {
                 GameLibraryBackgroundScanner.scan(
                     forceMetadataRefresh: forceMetadataRefresh,
                     allowFullMetadata: allowFullMetadata,
                     existingMetadata: existingMetadata,
                     cachedMetadata: cachedMetadata
                 )
-            }.value
+            }
+            let scannedRecords = await withTaskCancellationHandler {
+                await scan.value
+            } onCancel: {
+                scan.cancel()
+            }
             guard !Task.isCancelled else { return }
 
             let coverLookupIndex = coverStore.makeLibraryCoverLookupIndex(
