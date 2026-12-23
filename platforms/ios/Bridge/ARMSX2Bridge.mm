@@ -321,6 +321,10 @@ static NSInteger ARMSX2RemoveMatchingGeneratedFiles(NSString* directory, NSArray
     return entries;
 }
 
++ (BOOL)isGameImageAtPath:(nonnull NSString *)path {
+    return ARMSX2IsSupportedGameImageAtPath(path);
+}
+
 + (nonnull NSDictionary<ARMSX2GameLibraryKey, NSString *> *)gameMetadataForISO:(nonnull NSString *)isoName {
     if (isoName.length == 0)
         return @{};

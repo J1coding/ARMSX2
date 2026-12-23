@@ -196,6 +196,71 @@
         }
       }
     },
+    "A .cue file does not hold the game. Import the .bin file that belongs to it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ملف ‎.cue لا يحتوي على اللعبة. استورد ملف ‎.bin الخاص به."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "فایلی .cue یارییەکەی تێدا نییە. ئەو فایلە .bin هاوردە بکە کە هی ئەوە."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine .cue-Datei enthält das Spiel nicht. Importiere die zugehörige .bin-Datei."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un archivo .cue no contiene el juego. Importa el archivo .bin que le corresponde."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un fichier .cue ne contient pas le jeu. Importez le fichier .bin correspondant."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un file .cue non contiene il gioco. Importa il file .bin corrispondente."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : ".cue ファイルにはゲーム本体が入っていません。対応する .bin ファイルをインポートしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : ".cue 파일에는 게임이 들어 있지 않습니다. 짝이 되는 .bin 파일을 가져오세요."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Um arquivo .cue não contém o jogo. Importe o arquivo .bin correspondente."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : ".cue 文件不包含游戏本身。请导入与它配套的 .bin 文件。"
+          }
+        }
+      }
+    },
     "A crash report from iOS is included." : {
       "extractionState" : "manual",
       "localizations" : {

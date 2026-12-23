@@ -484,9 +484,6 @@ private struct InitialSkinImportResult {
 
 private enum InitialContentFileInstaller {
     private static let biosMaximumSize: UInt64 = 50 * 1024 * 1024
-    private static let supportedGameExtensions = Set([
-        "iso", "chd", "img", "bin", "cue", "mdf", "cso", "zso", "gz", "elf"
-    ])
 
     static func prepare(
         rootDirectory: URL,
@@ -573,7 +570,7 @@ private enum InitialContentFileInstaller {
         var seenGamePaths = Set<String>()
         for inputDirectory in gameInputDirectories {
             for source in regularFiles(in: inputDirectory, fileManager: fileManager)
-            where isSupportedGame(source, fileManager: fileManager) {
+            where ARMSX2Bridge.isGameImage(atPath: source.path) {
                 let sourceKey = source.standardizedFileURL.path
                 if seenGamePaths.insert(sourceKey).inserted {
                     gameFiles.append(source)
@@ -709,15 +706,6 @@ private enum InitialContentFileInstaller {
             }
         }
         return files
-    }
-
-    private static func isSupportedGame(_ url: URL, fileManager: FileManager) -> Bool {
-        let ext = url.pathExtension.lowercased()
-        guard supportedGameExtensions.contains(ext) else { return false }
-        if ext == "bin" {
-            return fileSize(of: url, fileManager: fileManager) > biosMaximumSize
-        }
-        return true
     }
 
     private static func fileSize(of url: URL, fileManager: FileManager) -> UInt64 {

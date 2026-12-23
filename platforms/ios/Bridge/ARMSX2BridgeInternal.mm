@@ -4,6 +4,7 @@
 #import "ARMSX2BridgeInternal.h"
 
 #include "Config.h"
+#include "CDVD/IsoFileFormats.h"
 #include "VMManager.h"
 #include "pcsx2/MTGS.h"
 #include "Achievements.h"
@@ -17,6 +18,7 @@
 
 #include <algorithm>
 #include <mutex>
+#include <sys/stat.h>
 
 bool ARMSX2HasBaseSettings()
 {
@@ -306,12 +308,32 @@ BOOL ARMSX2IsSupportedGameImageAtPath(NSString* path)
     NSString* ext = path.pathExtension.lowercaseString;
     if ([ext isEqualToString:@"iso"] || [ext isEqualToString:@"img"] || [ext isEqualToString:@"chd"] ||
         [ext isEqualToString:@"cso"] || [ext isEqualToString:@"zso"] || [ext isEqualToString:@"gz"] ||
-        [ext isEqualToString:@"elf"])
+        [ext isEqualToString:@"mdf"] || [ext isEqualToString:@"elf"])
         return YES;
 
     if ([ext isEqualToString:@"bin"]) {
-        NSDictionary* attrs = [[NSFileManager defaultManager] attributesOfItemAtPath:path error:nil];
-        return [attrs fileSize] > 50 * 1024 * 1024;
+        struct stat info;
+        if (stat(path.fileSystemRepresentation, &info) != 0)
+            return NO;
+        if (info.st_size > 50 * 1024 * 1024)
+            return YES;
+        // Reading a file that is still in iCloud would wait for its download.
+        if (info.st_flags & SF_DATALESS)
+            return NO;
+
+        // A small CD game. The disc reader takes any other data, a BIOS or music too, for an audio CD.
+        // The answer is kept, because a drive can hold hundreds of music tracks.
+        static NSCache<NSString*, NSNumber*>* const answers = [NSCache new];
+        NSString* key = [NSString stringWithFormat:@"%@|%lld|%ld", path, info.st_size, info.st_mtimespec.tv_sec];
+        NSNumber* answer = [answers objectForKey:key];
+        if (!answer) {
+            InputIsoFile image;
+            if (!image.Open(path.UTF8String, nullptr))
+                return NO;
+            answer = @(image.GetType() != ISOTYPE_AUDIO);
+            [answers setObject:answer forKey:key];
+        }
+        return answer.boolValue;
     }
 
     return NO;
