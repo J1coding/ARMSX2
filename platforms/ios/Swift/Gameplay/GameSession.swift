@@ -109,6 +109,8 @@ final class GameSession {
     @ObservationIgnored private var pendingBootAction: (() -> Void)?
     @ObservationIgnored private var bootAfterScan: Task<Void, Never>?
     @ObservationIgnored private var leaveSave = 0
+    @ObservationIgnored private var stopWatch: Task<Void, Never>?
+    @ObservationIgnored private var stopIsStuck = false
     @ObservationIgnored private var shutdownObserver: NSObjectProtocol?
 
     @ObservationIgnored private var autoBootObserver: NSObjectProtocol?
@@ -148,7 +150,8 @@ final class GameSession {
                     self?.gameplayPadIdentity = nil
                     self?.restoreMenuSystemChrome()
                     self?.currentScreen = .menu
-                    GameLibraryModel.shared.handleGameDidClose()
+                    // Reads the discs that were added while the game had the disc reader.
+                    GameLibraryModel.shared.scheduleLibraryReload(after: .milliseconds(80), autoDownloadExternalCovers: true)
                     if let bootFailure, !stopRequested {
                         self?.presentBootFailure(bootFailure, detail: detail)
                     }
@@ -184,6 +187,11 @@ final class GameSession {
         // Also when the VM stopped by itself: an Undo must not reach the next game.
         SaveStateUndoModel.shared.finish()
         vmShutdownPending = false
+        stopWatch?.cancel()
+        if stopIsStuck {
+            stopIsStuck = false
+            bootDisclaimerMessage = nil
+        }
         cancelGameplayLaunchTransition()
         isEmulationOnlyMode = false
         emulationOnlyPresentation = .minimal
@@ -286,29 +294,29 @@ final class GameSession {
         // The library may reappear before the CPU finishes closing its disc.
         // Queue the whole preparation (including shader metadata), not merely
         // the final native boot request. No timing delay is needed.
+        let again = { [self] in
+            _ = performBootGame(
+                isoName: isoName,
+                launchTransition: launchTransition,
+                automaticallyLoadLastState: automaticallyLoadLastState,
+                saveState: saveState
+            )
+        }
         if vmShutdownPending {
-            pendingBootAction = { [weak self] in
-                self?.performBootGame(
-                    isoName: isoName,
-                    launchTransition: launchTransition,
-                    automaticallyLoadLastState: automaticallyLoadLastState,
-                    saveState: saveState
-                )
+            guard !stopIsStuck else {
+                presentStuckStop()
+                return false
             }
+            pendingBootAction = again
             return true
         }
         bootAfterScan?.cancel()
         bootAfterScan = nil
         if let scan = GameLibraryModel.shared.gameLibraryActivity.cancelLoad() {
             // Reading this game's disc now would freeze the app until the scan lets go of its image.
-            bootAfterScan = Task { [self] in
+            bootAfterScan = Task {
                 await scan.value
-                guard !Task.isCancelled else { return }
-                performBootGame(
-                    isoName: isoName,
-                    launchTransition: launchTransition,
-                    automaticallyLoadLastState: automaticallyLoadLastState
-                )
+                if !Task.isCancelled { again() }
             }
             return true
         }
@@ -409,6 +417,10 @@ final class GameSession {
     func bootBIOSOnly() -> Bool {
         guard requireBootableBIOS() else { return false }
         if vmShutdownPending {
+            guard !stopIsStuck else {
+                presentStuckStop()
+                return false
+            }
             pendingBootAction = { [weak self] in self?.bootBIOSOnly() }
             return true
         }
@@ -557,6 +569,7 @@ final class GameSession {
         }
         guard !vmShutdownPending else { return }
         vmShutdownPending = true
+        watchStop()
         Task { @MainActor in
             // Undo can't reach a closed game, so a deleted state goes for good now.
             SaveStateUndoModel.shared.finish()
@@ -568,6 +581,26 @@ final class GameSession {
             // Stop never waits long on a save stuck behind other work.
             try? await Task.sleep(for: .seconds(2))
             stopAfterLeaveSave(id)
+        }
+    }
+
+    /// A core that hangs never answers the stop, and nothing can end its thread from outside.
+    private func watchStop() {
+        // A game that is still starting finishes that first.
+        let limit = ARMSX2Bridge.isVMRunning() ? 10 : Int(EndingThresholds.stuckBootSeconds)
+        stopWatch = Task { @MainActor in
+            // Second by second, as time the app spends suspended would use up one long sleep.
+            for _ in 0..<limit {
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled else { return }
+            }
+            stopIsStuck = true
+            runningGameName = nil
+            if currentScreen == .playing {
+                restoreMenuSystemChrome()
+                currentScreen = .menu
+            }
+            presentStuckStop()
         }
     }
 
@@ -770,9 +803,14 @@ final class GameSession {
             offersBIOS: true)
     }
 
+    private func presentStuckStop() {
+        presentBootDisclaimer("The last game did not close", [Self.reopenAdvice])
+    }
+
+    private static let reopenAdvice = "Close ARMSX2 in the app switcher, then open it again."
+
     /// `reason` comes from the VM thread, `detail` is the core's own English sentence.
     private func presentBootFailure(_ reason: String, detail: String) {
-        let reopen = "Close ARMSX2 in the app switcher, then open it again."
         switch reason {
         case "biosMissing":
             presentMissingBIOS()
@@ -786,9 +824,9 @@ final class GameSession {
             presentBootDisclaimer("Boot failed",
                 ["The game file is damaged or not a PS1 or PS2 disc. Copy it to your device again."])
         case "memory":
-            presentBootDisclaimer("Boot failed", ["Likely out of memory", reopen])
+            presentBootDisclaimer("Boot failed", ["Likely out of memory", Self.reopenAdvice])
         default:
-            presentBootDisclaimer("Boot failed", [detail, reopen])
+            presentBootDisclaimer("Boot failed", [detail, Self.reopenAdvice])
         }
     }
 

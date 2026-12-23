@@ -129,14 +129,6 @@ final class GameLibraryModel {
         )
     }
 
-    /// Reads the discs that were added while the game had the disc reader.
-    func handleGameDidClose() {
-        scheduleLibraryReload(
-            after: .milliseconds(80),
-            autoDownloadExternalCovers: true
-        )
-    }
-
     func renameGame(_ game: ISOEntry, to proposedName: String) {
         let fallbackName = URL(fileURLWithPath: game.name)
             .deletingPathExtension()
