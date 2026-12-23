@@ -8,6 +8,7 @@
 #include "VMManager.h"
 #include "Patch.h"
 #include "GameList.h"
+#include "Elfheader.h"
 #include "pcsx2/Host.h"
 #include "pcsx2/INISettingsInterface.h"
 #include "common/FileSystem.h"
@@ -387,12 +388,14 @@ static NSInteger ARMSX2RemoveMatchingGeneratedFiles(NSString* directory, NSArray
 }
 
 + (void)setLinkedDiscPath:(nullable NSString *)discPath forELF:(nonnull NSString *)elfName {
-    GameList::Entry entry;
-    if (!ARMSX2PopulateGameListEntryForISO(elfName, &entry, nil) || entry.crc == 0)
+    // From the ELF file itself, as linkedDiscPathForELF does, so an open game's disc is not in the way.
+    NSString* resolvedPath = ARMSX2ResolveISOPath(elfName);
+    ElfObject elf;
+    if (resolvedPath.length == 0 || !elf.OpenFile(resolvedPath.UTF8String, false, nullptr) || elf.GetCRC() == 0)
         return;
 
     FileSystem::CreateDirectoryPath(EmuFolders::GameSettings.c_str(), false);
-    INISettingsInterface si(VMManager::GetGameSettingsPath(std::string_view(), entry.crc));
+    INISettingsInterface si(VMManager::GetGameSettingsPath(std::string_view(), elf.GetCRC()));
     si.Load();
 
     NSString* trimmed = [discPath stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
