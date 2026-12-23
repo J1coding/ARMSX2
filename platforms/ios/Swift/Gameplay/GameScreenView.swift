@@ -245,8 +245,6 @@ struct GameScreenView: View {
                 edge: messageAtTop ? .top : .bottom
             )
         }
-        .onChange(of: overlaySideInset, initial: true) { _, inset in ARMSX2Bridge.setOverlaySideInset(inset) }
-        .onDisappear { ARMSX2Bridge.setOverlaySideInset(0) }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: overlay.overlayRoute)
         .onAppear {
             let nativeEmulationOnlyMode = ARMSX2Bridge.isEmulationOnlyModeActive()
@@ -409,12 +407,6 @@ struct GameScreenView: View {
         (!menuButtonHidden || menuButtonRevealed) && !overlay.macroSession.isActive
             // It would stick out from behind the editor's bar.
             && overlay.overlayRoute != .pausedPresenting(.padLayout)
-    }
-
-    /// Upright, a menu's panel stops 16 points from the edge, so the text behind it does too.
-    private var overlaySideInset: CGFloat {
-        !appState.externalDisplayConnected && !screenIsLandscape && overlay.overlayRoute != .hidden
-            && !overlay.runtimePerGameLivePreviewPresentation.hidesSettingsUI ? 16 : 0
     }
 
     private var gameSurface: some View {
