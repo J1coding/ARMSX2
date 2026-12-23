@@ -333,8 +333,10 @@ void InterpVU1::Step()
 void InterpVU1::Execute(u32 cycles)
 {
 	const bool mtvu = THREAD_VU1;
-	// The VU rounds toward zero. The round modes in the game database are for the recompilers.
-	const FPControlRegister fpcr = FPControlRegister(EmuConfig.Cpu.VU1FPCR).SetRoundMode(FPRoundMode::ChopZero);
+	// The VU rounds toward zero. The round modes in the game database are for host math: the recompilers and vu1FastMath.
+	FPControlRegister fpcr = EmuConfig.Cpu.VU1FPCR;
+	if (!EmuConfig.Speedhacks.vu1FastMath)
+		fpcr.SetRoundMode(FPRoundMode::ChopZero);
 	// The MTVU thread runs only VU1 work, so it keeps VU1's rounding mode between programs: each FPCR change stalls the core.
 	std::optional<FPControlRegisterBackup> fpcr_backup;
 	if (!mtvu)

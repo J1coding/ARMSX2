@@ -444,7 +444,7 @@ static __fi void CommitFast(VuExecCtx* ctx, const VuTapeOp* op, VURegs* vu, VuVe
 		vst1q_u32(vu->VF[op->fd].UL, vbslq_u32(lanes, res, vld1q_u32(vu->VF[op->fd].UL)));
 }
 
-// vu1FastMath: host fmul and fadd, chopped and flushed by the FPCR, with operands and results clamped to the largest
+// vu1FastMath: host fmul and fadd, rounded and flushed by the FPCR, with operands and results clamped to the largest
 // finite value as the JIT's clamping does.
 template <FmacKind Kind, FtSource Ft>
 static __fi uint32x4_t HostFmacLanes(uint32x4_t a, uint32x4_t b, const FtParts& parts, uint32x4_t acc, uint32x4_t& product)
@@ -2145,6 +2145,9 @@ static void EmitLower(std::vector<VuTapeOp>& tape, u32 vuIndex, const vuaot::Mvu
 		case LOp::SQRT:
 		case LOp::RSQRT:
 			op.fn = (l.op == LOp::DIV) ? Op_Div : (l.op == LOp::SQRT) ? Op_Sqrt : Op_Rsqrt;
+			// Op_Div needs a chopped quotient, and vu1FastMath rounds as the game database says.
+			if (l.op == LOp::DIV && s_emitHostMath && EmuConfig.Cpu.VU1FPCR.GetRoundMode() != FPRoundMode::ChopZero)
+				op.fn = Op_DivSlow;
 			op.fs = l.fs;
 			op.ft = l.ft;
 			op.mask = static_cast<u8>((l.fsf & 3u) | ((l.ftf & 3u) << 2));
@@ -3436,7 +3439,8 @@ static void Run(u32 maxCycles, u64 startCycles, bool* mtvuRunning)
 	}
 	if (vuIndex == 0 && (vu->flags & VUFLAG_MFLAGSET))
 		return;
-	if (!VuNeonInterp::IsHostChopZero())
+	// vu1FastMath takes the game database's rounding.
+	if (!VuNeonInterp::IsHostChopZero() && !(vuIndex != 0 && EmuConfig.Speedhacks.vu1FastMath))
 		return;
 
 	const s64 initialBudget = static_cast<s64>(maxCycles) - static_cast<s64>(vu->cycle - startCycles);
