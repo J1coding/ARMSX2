@@ -405,8 +405,13 @@ struct ExportDocumentPicker: UIViewControllerRepresentable {
 
     func updateUIViewController(_ uiViewController: UIDocumentPickerViewController, context: Context) {}
 
+    /// Swiped away tells the delegate nothing, and SwiftUI can hold on to the file for long after.
+    static func dismantleUIViewController(_ uiViewController: UIDocumentPickerViewController, coordinator: Coordinator) {
+        if coordinator.file.isTemporary { try? FileManager.default.removeItem(at: coordinator.file.url) }
+    }
+
     final class Coordinator: NSObject, UIDocumentPickerDelegate {
-        private let file: ExportFile
+        fileprivate let file: ExportFile
 
         init(file: ExportFile) { self.file = file }
 
