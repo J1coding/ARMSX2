@@ -37,6 +37,7 @@
 #include "pcsx2/PerformanceMetrics.h"
 #include "pcsx2/R5900.h"              // cpuRegs
 #include "pcsx2/VMManager.h"
+#include "pcsx2/VuWeb.h"
 #include "pcsx2/vtlb.h"               // vtlb_FastmemAreaUnavailable
 #include "pcsx2/SIO/Memcard/MemoryCardFile.h"
 #include "pcsx2/ImGui/ImGuiManager.h"
@@ -583,7 +584,8 @@ static void ARMSX2MoveSecretsOutOfDocuments(const std::string& oldPath, const st
     if (VMManager::HasValidVM()) {
         dispatch_group_t settled = dispatch_group_create();
         dispatch_group_async(settled, ARMSX2SaveStateQueue(), ^{ Host::RunOnCPUThread([]() {}, true); });
-        dispatch_group_wait(settled, dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC));
+        for (int i = 0; i < 15 && dispatch_group_wait(settled, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 5)) != 0; i++)
+            VuWeb::LetGo();
     }
     // Last, because a sleeping drive can hold this up.
     [DeepLinkBridge updateLastGameShortcut];
