@@ -27139,331 +27139,6 @@
         }
       }
     },
-    "Delete Game Data?" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "داتای یاری بسڕدرێتەوە؟"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Spieldaten löschen?"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "¿Eliminar datos del juego?"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Eliminare i dati del gioco?"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Excluir dados do jogo?"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "删除游戏数据？"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Supprimer les données du jeu ?"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ゲームデータを削除しますか？"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "게임 데이터를 삭제할까요?"
-          }
-        },
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "هل تريد حذف بيانات اللعبة؟"
-          }
-        }
-      }
-    },
-    "Delete Game?" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "یارییەکە بسڕدرێتەوە؟"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Spiel löschen?"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "¿Eliminar juego?"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Eliminare il gioco?"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Excluir jogo?"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "删除游戏？"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Supprimer le jeu ?"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ゲームを削除しますか？"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "게임을 삭제할까요?"
-          }
-        },
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "هل تريد حذف اللعبة؟"
-          }
-        }
-      }
-    },
-    "Delete ROM" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "سڕینەوەی ROM"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ROM löschen"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Eliminar ROM"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Elimina ROM"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Excluir ROM"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "删除游戏文件"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Supprimer la ROM"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ROMを削除"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ROM 삭제"
-          }
-        },
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "حذف ROM"
-          }
-        }
-      }
-    },
-    "Delete ROM + Game Data" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "سڕینەوەی ROM + داتای یاری"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ROM + Spieldaten löschen"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Eliminar ROM + datos"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Elimina ROM + dati gioco"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Excluir ROM + dados"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "删除游戏文件和数据"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Supprimer la ROM + les données"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ROMとゲームデータを削除"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ROM + 게임 데이터 삭제"
-          }
-        },
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "حذف ROM + بيانات اللعبة"
-          }
-        }
-      }
-    },
-    "Delete the selected game file? You can also remove its generated game data at the same time." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "فایلی یاریی هەڵبژێردراو بسڕدرێتەوە؟ دەتوانیت لە هەمان کاتدا داتای دروستکراوی یارییەکەش لابەریت."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ausgewählte Spieldatei löschen? Du kannst gleichzeitig auch die generierten Spieldaten entfernen."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "¿Eliminar el archivo del juego seleccionado? También puedes borrar sus datos generados."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Eliminare il file del gioco selezionato? Puoi anche rimuovere contemporaneamente i dati generati del gioco."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Excluir o arquivo do jogo selecionado? Você também pode remover os dados gerados."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "删除所选游戏文件？也可以同时删除生成的游戏数据。"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Supprimer le fichier de jeu sélectionné ? Vous pouvez aussi supprimer ses données générées en même temps."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "選択したゲームファイルを削除しますか？ 生成されたゲームデータも同時に削除できます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "선택한 게임 파일을 삭제할까요? 생성된 게임 데이터도 함께 삭제할 수 있습니다."
-          }
-        },
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "هل تريد حذف ملف اللعبة المحدد؟ يمكنك أيضًا إزالة بيانات اللعبة المُنشأة في الوقت نفسه."
-          }
-        }
-      }
-    },
     "Deleted" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -52997,71 +52672,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此操作无法撤销。"
-          }
-        }
-      }
-    },
-    "This clears save states, PNACH files, per-game settings, compatibility overrides, and generated cache for this game. Memory card contents are not deleted." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ئەمە دۆخە پاشەکەوتکراوەکان، فایلەکانی PNACH، ڕێکخستنەکانی تایبەت بە یاری، گۆڕانکارییەکانی گونجان و کاشی دروستکراوی ئەم یارییە پاک دەکاتەوە. ناوەڕۆکی کارتی بیرگە ناسڕدرێتەوە."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dies löscht Save States, PNACH-Dateien, spielebezogene Einstellungen, Kompatibilitäts-Overrides und den generierten Cache für dieses Spiel. Inhalte der Speicherkarten werden nicht gelöscht."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Esto borra estados, PNACH, ajustes por juego, compatibilidad y caché generada. No borra las tarjetas de memoria."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Questo cancella stati salvati, file PNACH, impostazioni per-gioco, override di compatibilità e cache generata per questo gioco. I contenuti delle memory card non vengono eliminati."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Isso limpa save states, PNACH, ajustes por jogo, compatibilidade e cache gerado. Cartões de memória não são apagados."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "这会清除此游戏的即时存档、PNACH 文件、单独设置、兼容性覆盖和缓存。记忆卡内容不会删除。"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Efface les sauvegardes d’état, les fichiers PNACH, les réglages par jeu, les correctifs de compatibilité et le cache généré de ce jeu. Le contenu des cartes mémoire n’est pas supprimé."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このゲームのステートセーブ、PNACHファイル、ゲームごとの設定、互換性の上書き、生成されたキャッシュを消去します。メモリーカードの内容は削除されません。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "이 게임의 세이브 스테이트, PNACH 파일, 게임별 설정, 호환성 재정의, 생성된 캐시를 지웁니다. 메모리 카드 내용은 삭제되지 않습니다."
-          }
-        },
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "يمسح هذا حالات الحفظ وملفات PNACH وإعدادات اللعبة وتجاوزات التوافق والذاكرة المؤقتة المُنشأة لهذه اللعبة. لا يُحذف محتوى بطاقات الذاكرة."
           }
         }
       }
@@ -168574,71 +168184,6 @@
         }
       }
     },
-    "This restores the stock background, theme, colours, focus effects, and interface presentation. Saved themes are kept." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dies stellt Standardhintergrund, -thema, -farben, Fokuseffekte und Oberflächendarstellung wieder her. Gespeicherte Themen bleiben erhalten."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cela rétablit le fond, le thème, les couleurs, les effets de focus et la présentation d’origine de l’interface. Les thèmes enregistrés sont conservés."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Questo ripristina sfondo, tema, colori, effetti di focus e presentazione dell’interfaccia originali. I temi salvati vengono mantenuti."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Esto restaura el fondo, el tema, los colores, los efectos de enfoque y la presentación de la interfaz originales. Los temas guardados se conservan."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Isso restaura o fundo, o tema, as cores, os efeitos de foco e a apresentação da interface originais. Os temas salvos são mantidos."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "这会恢复原始的背景、主题、颜色、焦点效果和界面外观。已保存的主题会保留。"
-          }
-        },
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "يعيد الخلفية والسمة والألوان وتأثيرات التركيز وعرض الواجهة إلى الأصل. تبقى السمات المحفوظة."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "標準の背景、テーマ、カラー、フォーカス効果、インターフェース表示に戻します。保存したテーマは残ります。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "기본 배경, 테마, 색상, 포커스 효과, 인터페이스 표시를 복원합니다. 저장된 테마는 유지됩니다."
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ئەمە باکگراوند، ڕووکار، ڕەنگەکان، کاریگەرییەکانی فۆکەس و شێوەی پیشاندانی ڕووکاری ئەپ دەگەڕێنێتەوە بۆ ڕەسەن. ڕووکارە پاشەکەوتکراوەکان دەمێننەوە."
-          }
-        }
-      }
-    },
     "Tighter audio and the smallest safe queue. Controls feel snappier; may stutter on heavy games." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -242280,6 +241825,396 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ئەم پەڕەیە بە کراوەیی بهێڵەرەوە تا تەواو دەبێت."
+          }
+        }
+      }
+    },
+    "The background, theme, colours and menu look go back to how they came. Saved themes stay." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hintergrund, Thema, Farben und das Aussehen der Menüs sind wieder wie am Anfang. Gespeicherte Themen bleiben."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’arrière-plan, le thème, les couleurs et l’aspect des menus redeviennent comme au départ. Les thèmes enregistrés restent."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lo sfondo, il tema, i colori e l’aspetto dei menu tornano come all’inizio. I temi salvati restano."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El fondo, el tema, los colores y el aspecto de los menús vuelven a estar como al principio. Los temas guardados se quedan."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O fundo, o tema, as cores e o visual dos menus voltam a ser como no início. Os temas salvos ficam."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "背景、主题、颜色和菜单外观会恢复到最初的样子。已保存的主题会保留。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تعود الخلفية والسمة والألوان وشكل القوائم إلى ما كانت عليه في البداية. وتبقى السمات المحفوظة."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "背景、テーマ、色、メニューの見た目が最初の状態に戻ります。保存したテーマは残ります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "배경, 테마, 색상, 메뉴 모양이 처음 상태로 돌아갑니다. 저장한 테마는 남습니다."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "باکگراوند و ڕووکار و ڕەنگەکان و شێوەی لیستەکان دەگەڕێنەوە بۆ وەک سەرەتا. ڕووکارە پاشەکەوتکراوەکان دەمێننەوە."
+          }
+        }
+      }
+    },
+    "Replace Cover" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cover ersetzen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remplacer la jaquette"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sostituisci copertina"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reemplazar carátula"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Substituir capa"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "替换封面"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "استبدال الغلاف"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "カバーを置き換え"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "커버 교체"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "گۆڕینی بەرگ"
+          }
+        }
+      }
+    },
+    "Delete the data of %@?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Daten von %@ löschen?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer les données de %@ ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eliminare i dati di %@?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Eliminar los datos de %@?"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Excluir os dados de %@?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除“%@”的数据？"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هل تريد حذف بيانات %@؟"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」のデータを削除しますか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@의 데이터를 삭제할까요?"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "داتای %@ بسڕدرێتەوە؟"
+          }
+        }
+      }
+    },
+    "Its save states, cheats, settings and cache go. Saves on memory cards stay." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save States, Cheats, Einstellungen und Cache des Spiels werden gelöscht. Spielstände auf Speicherkarten bleiben."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ses états sauvegardés, codes, réglages et son cache sont supprimés. Les sauvegardes sur cartes mémoire restent."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vengono eliminati stati salvati, trucchi, impostazioni e cache. I salvataggi sulle memory card restano."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se borran sus estados guardados, trucos, ajustes y caché. Las partidas de las tarjetas de memoria se quedan."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Os estados salvos, cheats, ajustes e cache dele são apagados. Os saves nos cartões de memória ficam."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "它的即时存档、作弊码、设置和缓存会被删除。记忆卡上的存档会保留。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تُحذف حالات الحفظ والغش والإعدادات والذاكرة المؤقتة الخاصة بها. وتبقى الحفظات على بطاقات الذاكرة."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このゲームのステートセーブ、チート、設定、キャッシュが削除されます。メモリーカードのセーブは残ります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 게임의 세이브 스테이트, 치트, 설정, 캐시가 삭제됩니다. 메모리 카드의 세이브는 남습니다."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "دۆخە پاشەکەوتکراوەکان و فێڵەکان و ڕێکخستنەکان و کاشەکەی دەسڕێنەوە. پاشەکەوتەکانی سەر کارتی بیرگە دەمێننەوە."
+          }
+        }
+      }
+    },
+    "You can also delete its data: save states, cheats, settings and cache. Saves on memory cards stay." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du kannst auch die Daten des Spiels löschen: Save States, Cheats, Einstellungen und Cache. Spielstände auf Speicherkarten bleiben."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous pouvez aussi supprimer ses données : états sauvegardés, codes, réglages et cache. Les sauvegardes sur cartes mémoire restent."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Puoi eliminare anche i suoi dati: stati salvati, trucchi, impostazioni e cache. I salvataggi sulle memory card restano."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "También puedes eliminar sus datos: estados guardados, trucos, ajustes y caché. Las partidas de las tarjetas de memoria se quedan."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Você também pode excluir os dados dele: estados salvos, cheats, ajustes e cache. Os saves nos cartões de memória ficam."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "也可以同时删除它的数据：即时存档、作弊码、设置和缓存。记忆卡上的存档会保留。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يمكنك أيضًا حذف بياناتها: حالات الحفظ والغش والإعدادات والذاكرة المؤقتة. وتبقى الحفظات على بطاقات الذاكرة."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ステートセーブ、チート、設定、キャッシュなどのデータも一緒に削除できます。メモリーカードのセーブは残ります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "세이브 스테이트, 치트, 설정, 캐시 같은 데이터도 함께 삭제할 수 있습니다. 메모리 카드의 세이브는 남습니다."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "دەتوانیت داتاکەشی بسڕیتەوە: دۆخە پاشەکەوتکراوەکان، فێڵەکان، ڕێکخستنەکان و کاش. پاشەکەوتەکانی سەر کارتی بیرگە دەمێننەوە."
+          }
+        }
+      }
+    },
+    "Delete Game and Data" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spiel und Daten löschen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer le jeu et ses données"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elimina gioco e dati"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eliminar juego y datos"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Excluir jogo e dados"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除游戏和数据"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "حذف اللعبة وبياناتها"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ゲームとデータを削除"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "게임과 데이터 삭제"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "سڕینەوەی یاری و داتاکەی"
           }
         }
       }

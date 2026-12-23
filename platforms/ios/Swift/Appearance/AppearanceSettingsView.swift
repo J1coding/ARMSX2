@@ -72,7 +72,7 @@ struct AppearanceSettingsView: View {
                 ConfirmedSettingsResetButton(
                     settings.localized("Reset Appearance to Defaults"),
                     confirmationTitle: settings.localized("Reset Appearance?"),
-                    confirmationMessage: settings.localized("This restores the stock background, theme, colours, focus effects, and interface presentation. Saved themes are kept."),
+                    confirmationMessage: settings.localized("The background, theme, colours and menu look go back to how they came. Saved themes stay."),
                     completionMessage: settings.localized("Defaults Restored")
                 ) {
                     resetAppearance()

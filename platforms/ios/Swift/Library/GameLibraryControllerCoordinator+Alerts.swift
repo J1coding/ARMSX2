@@ -13,9 +13,9 @@ extension GameLibraryControllerCoordinator {
         case .stop:
             return settings.localized("Stop Emulation?")
         case .deleteGameData:
-            return settings.localized("Delete Game Data?")
+            return settings.localized(format: "Delete the data of %@?", pendingDeleteDataGame?.displayName ?? "")
         case .deleteGame:
-            return settings.localized("Delete Game?")
+            return settings.localized(format: "Delete %@?", pendingDeleteGame?.displayName ?? "")
         case .gameAction:
             return settings.localized(gameActionTitle.isEmpty ? "Game Action" : gameActionTitle)
         case .coverResult:
@@ -36,9 +36,9 @@ extension GameLibraryControllerCoordinator {
         case .stop:
             return settings.localized("This will shut down the running game. All unsaved progress will be lost.")
         case .deleteGameData:
-            return settings.localized("This clears save states, PNACH files, per-game settings, compatibility overrides, and generated cache for this game. Memory card contents are not deleted.")
+            return settings.localized("Its save states, cheats, settings and cache go. Saves on memory cards stay.")
         case .deleteGame:
-            let question = settings.localized("Delete the selected game file? You can also remove its generated game data at the same time.")
+            let question = settings.localized("You can also delete its data: save states, cheats, settings and cache. Saves on memory cards stay.")
             // A playlist takes its discs with it.
             guard let discs = pendingDeleteGame?.discs, discs.count > 1 else { return question }
             return ([question, ""] + discs).joined(separator: "\n")
@@ -77,8 +77,8 @@ extension GameLibraryControllerCoordinator {
         case .deleteGame:
             return [
                 .init(id: "cancel", title: settings.localized("Cancel")),
-                .init(id: "deleteROM", title: settings.localized("Delete ROM"), isDestructive: true),
-                .init(id: "deleteAll", title: settings.localized("Delete ROM + Game Data"), isDestructive: true),
+                .init(id: "deleteROM", title: settings.localized("Delete Game"), isDestructive: true),
+                .init(id: "deleteAll", title: settings.localized("Delete Game and Data"), isDestructive: true),
             ]
         case .replaceFiles:
             return [
