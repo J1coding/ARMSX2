@@ -137,6 +137,9 @@ struct SettingsRootView: View {
                         }
                     }
                 }
+                SettingsGroup {
+                    SettingsNote("A dot beside a setting means you changed it.")
+                }
             }
 
             // A real row, not a margin UIKit could absorb, so the last row settles above the tab bar.

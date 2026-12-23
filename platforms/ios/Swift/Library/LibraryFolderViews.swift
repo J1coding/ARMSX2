@@ -329,7 +329,7 @@ struct LibraryFolderStylePanel: View {
                     SwatchGrid(values: Self.symbols, isSelected: { $0 == folder.symbol }) { symbol in
                         folder.symbol = symbol
                     } label: { symbol in
-                        Image(systemName: symbol).font(.title3)
+                        SwatchIcon(symbol: symbol)
                     }
                 }
                 Section(settings.localized("Colour")) {

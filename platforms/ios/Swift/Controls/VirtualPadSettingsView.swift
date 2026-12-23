@@ -73,7 +73,7 @@ struct VirtualPadSettingsView: View {
                                    set: { selectVirtualPadSkin(id: $0) }
                                ),
                                options: skinLibrary.allDescriptors.map { ($0.id, $0.displayName) },
-                               line: selectedSkinDetail,
+                               line: selectedSkinLine,
                                info: "The look of the on-screen buttons. One game can use its own skin in its game settings.",
                                default: VPadSkinLibraryStore.defaultDescriptor.id)
                 NumberRow(.padOpacity, value: Bindable(settings.controller).padOpacity, settings: settings)
@@ -123,14 +123,10 @@ struct VirtualPadSettingsView: View {
         }
     }
 
-    private var selectedSkinDetail: String {
-        let descriptor = skinLibrary.selectedDescriptor
-        if descriptor.source == .imported {
-            if descriptor.linkedLayoutPresetID != nil {
-                return "Uses imported controller art. A recommended layout is saved separately and only applies when selected."
-            }
-            return "Uses imported controller art without changing the active layout."
-        }
-        return descriptor.virtualPadSkin.detail
+    /// Choosing a skin here leaves the layout alone.
+    private var selectedSkinLine: String? {
+        guard let layout = skinLibrary.selectedDescriptor.linkedLayoutPresetID,
+              layout != layoutPresets.globalPresetID else { return nil }
+        return "This skin has its own layout. Choose it above."
     }
 }
