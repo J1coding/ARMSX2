@@ -244,4 +244,28 @@ enum ARMSX2DeepLinkHandler {
             if !files.isEmpty { FileImportHandler.shared.openFiles(files) }
         }
     }
+
+    /// Holding the app icon offers the game played last, as long as it is there.
+    @MainActor @objc static func updateLastGameShortcut() {
+        let game = SettingsStore._lastGameConfig.load()
+        UIApplication.shared.shortcutItems = game.isEmpty || !ARMSX2Bridge.canResolveISO(game) ? [] : [
+            UIApplicationShortcutItem(
+                type: "last-game",
+                localizedTitle: SettingsStore.shared.localized("Continue"),
+                localizedSubtitle: GameDisplayNameStore.shared.displayName(for: game, fallback: GameListView.cleanGameFileName(game)),
+                icon: UIApplicationShortcutIcon(type: .play),
+                userInfo: ["game": game as NSString]
+            )
+        ]
+    }
+
+    @MainActor @objc static func open(_ shortcut: UIApplicationShortcutItem) {
+        guard let game = shortcut.userInfo?["game"] as? String else { return }
+        let session = GameSession.shared
+        if session.runningGameName != game {
+            session.bootGame(isoName: game)
+        } else if AppState.shared.currentScreen == .menu {
+            session.returnToGame()
+        }
+    }
 }

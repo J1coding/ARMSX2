@@ -500,6 +500,8 @@ final class GameSession {
             // Make the hosting surface transparent before revealing Metal output.
             NotificationCenter.default.post(name: .ARMSX2iOSEnterGameScreen, object: nil)
             currentScreen = .playing
+            // The icon's shortcut comes before the app is active, while a game that finishes its card is still to be paused again.
+            SaveStateAutoSave.shared.appReturns()
             ARMSX2Bridge.setVMPaused(false)
         }
     }
