@@ -390,17 +390,26 @@ final class GameLibraryModel {
         return updatedValue
     }
 
+    /// A game's files are found by the serial and CRC on its disc.
+    private var discReadBlockedMessage: String? {
+        session.holdsDiscReader ? settings.localized("Stop the running game first, then try again.") : nil
+    }
+
     func clearGameCache(_ game: ISOEntry) -> (title: String, message: String?) {
-        ("Clear Game Cache", ARMSX2Bridge.clearCache(forISO: game.bootName))
+        ("Clear Game Cache", discReadBlockedMessage ?? ARMSX2Bridge.clearCache(forISO: game.bootName))
     }
 
     func deleteGameData(_ game: ISOEntry) -> (title: String, message: String?) {
-        ("Delete Game Data", ARMSX2Bridge.deleteGameData(forISO: game.bootName))
+        ("Delete Game Data", discReadBlockedMessage ?? ARMSX2Bridge.deleteGameData(forISO: game.bootName))
     }
 
     func deleteGame(_ game: ISOEntry, deleteData: Bool) -> (title: String, message: String?) {
-        if isRunning(game) {
+        // Change Disc can put another game's disc in the drive.
+        if isRunning(game) || game.fileURL?.lastPathComponent == (ARMSX2Bridge.discInDriveName() ?? "") {
             return ("Delete Game", settings.localized("Stop this game before deleting it."))
+        }
+        if deleteData, let discReadBlockedMessage {
+            return ("Delete Game", discReadBlockedMessage)
         }
 
         let success = ARMSX2Bridge.deleteISO(game.bootName, deleteGameData: deleteData)

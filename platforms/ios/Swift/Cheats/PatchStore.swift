@@ -238,7 +238,8 @@ final class PatchStore {
         hasGameIdentity = !currentCRC.isEmpty
         identityState = hasGameIdentity
             ? .known(crc: currentCRC)
-            : (self.launchContext == .library ? .libraryAwaitingFirstLaunch : .inGameUnavailable)
+            : self.launchContext == .inGame ? .inGameUnavailable
+            : GameSession.shared.holdsDiscReader ? .libraryDuringGame : .libraryAwaitingFirstLaunch
         canManageInstalledFiles = hasManagedPath(forISO: iso)
         installed = canManageInstalledFiles ? readInstalledEntries(forISO: iso) : []
     }
