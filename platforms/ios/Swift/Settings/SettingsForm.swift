@@ -216,8 +216,8 @@ private struct SettingsRowBackground: ViewModifier {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background { SettingsCardBackground(rowID: rowID, isDestructive: isDestructive).clipShape(.rect(cornerRadius: Self.halfRadius)) }
         } else {
-            content.listRowBackground(usesPanelRows && !isCapturing ? nil : ZStack {
-                if !usesPanelRows { SettingsCardBackground(rowID: rowID, isPlain: isPlain, isDestructive: isDestructive) }
+            content.listRowBackground(usesPanelRows && !isCapturing && !isDestructive ? nil : ZStack {
+                if !usesPanelRows || isDestructive { SettingsCardBackground(rowID: rowID, isPlain: isPlain, isDestructive: isDestructive) }
                 Color.orange.opacity(isCapturing ? 0.25 : 0)
             })
         }
