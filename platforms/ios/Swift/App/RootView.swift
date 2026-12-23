@@ -412,6 +412,7 @@ struct RootView: View {
         return AnyView(
             ControllerNavigationAlert(
                 title: controllerAlertTitle(for: kind),
+                stacksActions: ControllerPrompt.shared.request?.stacked == true,
                 message: controllerAlertMessage(for: kind),
                 actions: controllerAlertActions(for: kind),
                 selectedIndex: rootControllerAlertSelection,

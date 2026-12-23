@@ -181,6 +181,8 @@ typedef void (^ARMSX2RetroAchievementsLeaderboardCompletion)(NSArray<NSDictionar
 
 // Game render view (for UIViewRepresentable)
 + (nonnull UIView *)gameRenderView;
+/// Keeps the performance overlay under the pause button.
++ (void)setOverlayTopInset:(CGFloat)inset;
 + (void)prepareGameRenderViewForCurrentRenderer;
 
 // VM control
