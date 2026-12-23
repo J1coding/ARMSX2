@@ -358,7 +358,12 @@ struct PadEditorView: View {
                 .allowsHitTesting(editor.trying)
                 .accessibilityHidden(!editor.trying)
                 PadEditorMarks(editor: editor, showGrid: preferences.grid && !editor.trying, showTouchAreas: touchAreas || editor.trying)
-                if !editor.trying { PadEditorPieces(editor: editor).accessibilityHidden(drop != nil) }
+                if !editor.trying {
+                    PadEditorPieces(editor: editor)
+                        // Without it, a button added while a menu hides the pieces gets the whole pad as its VoiceOver area.
+                        .accessibilityElement(children: .contain)
+                        .accessibilityHidden(drop != nil)
+                }
             }
             // Pieces and marks share the pad's left-to-right points.
             .environment(\.layoutDirection, .leftToRight)
