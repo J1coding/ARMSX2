@@ -166,6 +166,7 @@ namespace GSTextureReplacements
 
 	static size_t ReplacementTextureBytes(const ReplacementTexture& tex);
 	static size_t GetReplacementCacheBudget();
+	static const TextureName& GetFileOwner(const TextureName& name);
 	static void TouchReplacementCacheLocked(const TextureName& name);
 	static const ReplacementTexture* InsertReplacementCacheLocked(const TextureName& name, ReplacementTexture& tex);
 	static void ResetReplacementCacheLocked();
@@ -195,6 +196,9 @@ namespace GSTextureReplacements
 
 	/// Lookup map of texture names to replacements, if they exist.
 	static std::unordered_map<TextureName, std::string> s_replacement_texture_filenames;
+
+	/// Names that use the file of another name, see ShareReplacementTexture(). Written under the cache lock.
+	static std::unordered_map<TextureName, TextureName> s_replacement_texture_owners;
 
 	/// Lookup map of texture names without CLUT hash, to know when we need to disable paltex.
 	static std::unordered_set<TextureName> s_replacement_textures_without_clut_hash;
@@ -657,6 +661,7 @@ void GSTextureReplacements::ReloadReplacementMap()
 		s_replacement_textures_without_clut_hash.clear();
 
 		std::unique_lock<std::mutex> lock(s_replacement_texture_cache_mutex);
+		s_replacement_texture_owners.clear();
 		ResetReplacementCacheLocked();
 		ResetUpscaleJobsLocked();
 		s_pending_async_load_textures.clear();
@@ -843,25 +848,49 @@ bool GSTextureReplacements::HasReplacementTextureWithOtherPalette(const GSTextur
 	return s_replacement_textures_without_clut_hash.find(name) != s_replacement_textures_without_clut_hash.end();
 }
 
+const TextureName& GSTextureReplacements::GetFileOwner(const TextureName& name)
+{
+	const auto it = s_replacement_texture_owners.find(name);
+	return (it != s_replacement_texture_owners.end()) ? it->second : name;
+}
+
+bool GSTextureReplacements::ShareReplacementTexture(const GSTextureCache::HashCacheKey& hash, const GSTextureCache::HashCacheKey& other)
+{
+	const TextureName name(CreateTextureName(hash, 0));
+	const TextureName owner(GetFileOwner(CreateTextureName(other, 0)));
+	if (s_replacement_texture_filenames.contains(name))
+		return false;
+	if (!s_replacement_texture_filenames.contains(owner))
+		return s_replacement_texture_owners.contains(name);
+
+	// Levels that change every frame give a new name each time.
+	std::unique_lock<std::mutex> lock(s_replacement_texture_cache_mutex);
+	if (s_replacement_texture_owners.size() >= 65536 && s_pending_async_load_textures.empty())
+		s_replacement_texture_owners.clear();
+	s_replacement_texture_owners.insert_or_assign(name, owner);
+	return true;
+}
+
 GSTexture* GSTextureReplacements::LookupReplacementTexture(const GSTextureCache::HashCacheKey& hash, bool mipmap,
 	bool* pending, std::pair<u8, u8>* alpha_minmax)
 {
 	const TextureName name(CreateTextureName(hash, 0));
+	const TextureName& owner = GetFileOwner(name);
 	*pending = false;
 
 	// replacement for this name exists?
-	auto fnit = s_replacement_texture_filenames.find(name);
+	auto fnit = s_replacement_texture_filenames.find(owner);
 	if (fnit == s_replacement_texture_filenames.end())
 		return nullptr;
 
 	// try the full cache first, to avoid reloading from disk
 	{
 		std::unique_lock<std::mutex> lock(s_replacement_texture_cache_mutex);
-		auto it = s_replacement_texture_cache.find(name);
+		auto it = s_replacement_texture_cache.find(owner);
 		if (it != s_replacement_texture_cache.end())
 		{
 			// replacement is cached, can immediately upload to host GPU
-			TouchReplacementCacheLocked(name);
+			TouchReplacementCacheLocked(owner);
 			*alpha_minmax = it->second.alpha_minmax;
 			return CreateReplacementTexture(it->second, mipmap);
 		}
@@ -888,7 +917,7 @@ GSTexture* GSTextureReplacements::LookupReplacementTexture(const GSTextureCache:
 		// budget, in which case [local] is left intact and we upload it just this once.
 		std::unique_lock<std::mutex> lock(s_replacement_texture_cache_mutex);
 		ReplacementTexture& local = replacement.value();
-		const ReplacementTexture* rtex = InsertReplacementCacheLocked(name, local);
+		const ReplacementTexture* rtex = InsertReplacementCacheLocked(owner, local);
 		if (!rtex)
 			rtex = &local;
 
@@ -1023,25 +1052,26 @@ void GSTextureReplacements::QueueAsyncReplacementTextureLoad(const TextureName& 
 	}
 
 	s_pending_async_load_textures.emplace(name, cache_only);
-	QueueWorkerThreadItem([name, filename, mipmap]() {
+	QueueWorkerThreadItem([name, owner = GetFileOwner(name), filename, mipmap]() {
+		// another name may have loaded the file already
+		std::unique_lock<std::mutex> lock(s_replacement_texture_cache_mutex);
+		const bool cached = s_replacement_texture_cache.contains(owner);
+		lock.unlock();
+
 		// actually load the file, this is what will take the time
-		std::optional<ReplacementTexture> replacement(LoadReplacementTexture(name, filename, !mipmap));
+		std::optional<ReplacementTexture> replacement;
+		if (!cached)
+			replacement = LoadReplacementTexture(name, filename, !mipmap);
 
 		// check the pending set, there's a race here if we disable replacements while loading otherwise
-		// also check the full replacement list, if async loading is off, it might already be in there
-		std::unique_lock<std::mutex> lock(s_replacement_texture_cache_mutex);
-		auto it = s_pending_async_load_textures.find(name);
-		if (it == s_pending_async_load_textures.end() ||
-			s_replacement_texture_cache.find(name) != s_replacement_texture_cache.end())
-		{
-			if (it != s_pending_async_load_textures.end())
-				s_pending_async_load_textures.erase(it);
-
+		lock.lock();
+		if (s_pending_async_load_textures.find(name) == s_pending_async_load_textures.end())
 			return;
-		}
 
 		// insert into the cache and queue for later injection
-		if (replacement.has_value() && InsertReplacementCacheLocked(name, replacement.value()))
+		// if async loading is off, it might already be in there
+		if (cached || s_replacement_texture_cache.contains(owner) ||
+			(replacement.has_value() && InsertReplacementCacheLocked(owner, replacement.value())))
 		{
 			s_async_loaded_textures.emplace_back(name, mipmap);
 		}
@@ -1079,6 +1109,7 @@ void GSTextureReplacements::ClearReplacementTextures()
 	s_replacement_textures_without_clut_hash.clear();
 
 	std::unique_lock<std::mutex> lock(s_replacement_texture_cache_mutex);
+	s_replacement_texture_owners.clear();
 	ResetReplacementCacheLocked();
 	ResetUpscaleJobsLocked();
 	s_pending_async_load_textures.clear();
@@ -1207,7 +1238,7 @@ void GSTextureReplacements::ProcessAsyncLoadedTextures()
 		}
 
 		// we should be in the cache now, lock and loaded
-		auto it = s_replacement_texture_cache.find(name);
+		auto it = s_replacement_texture_cache.find(GetFileOwner(name));
 		if (it == s_replacement_texture_cache.end())
 			continue;
 
@@ -1306,8 +1337,8 @@ void GSTextureReplacements::TrimReplacementCache()
 	// Loaded but not on the GPU yet: ProcessAsyncLoadedTextures still reads these.
 	for (const auto& [name, mipmap] : s_async_loaded_textures)
 	{
-		if (auto node = dropped.extract(name))
-			InsertReplacementCacheLocked(name, node.mapped());
+		if (auto node = dropped.extract(GetFileOwner(name)))
+			InsertReplacementCacheLocked(node.key(), node.mapped());
 	}
 	const size_t freed = bytes - s_replacement_texture_cache_bytes;
 

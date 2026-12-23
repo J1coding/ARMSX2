@@ -44,6 +44,10 @@ namespace GSTextureReplacements
 
 	bool HasAnyReplacementTextures();
 	bool HasReplacementTextureWithOtherPalette(const GSTextureCache::HashCacheKey& hash);
+
+	/// Lets `hash` use the pack's file for `other`, the same texture over other levels, unless it has its own.
+	bool ShareReplacementTexture(const GSTextureCache::HashCacheKey& hash, const GSTextureCache::HashCacheKey& other);
+
 	GSTexture* LookupReplacementTexture(const GSTextureCache::HashCacheKey& hash, bool mipmap, bool* pending, std::pair<u8, u8>* alpha_minmax);
 	GSTexture* CreateReplacementTexture(const ReplacementTexture& rtex, bool mipmap);
 	void ProcessAsyncLoadedTextures();

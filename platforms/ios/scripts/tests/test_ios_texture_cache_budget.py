@@ -37,6 +37,8 @@ namespace GSTextureReplacements
 	std::vector<std::pair<TextureName, bool>> s_async_loaded_textures;
 	size_t ReplacementTextureBytes(const ReplacementTexture& tex) { return tex.data.size(); }
 	size_t GetReplacementCacheBudget() { return s_replacement_texture_cache_budget; }
+	const TextureName shared_name = 13, its_owner = 3;
+	const TextureName& GetFileOwner(const TextureName& name) { return name == shared_name ? its_owner : name; }
 	const ReplacementTexture* InsertReplacementCacheLocked(const TextureName& name, ReplacementTexture& tex);
 	void ResetReplacementCacheLocked();
 	void TrimReplacementCache();
@@ -51,7 +53,7 @@ int main()
 		ReplacementTexture tex{std::vector<uint8_t>(20, uint8_t(name))};
 		InsertReplacementCacheLocked(name, tex);
 	}
-	s_async_loaded_textures = {{3, true}, {9, false}};
+	s_async_loaded_textures = {{shared_name, true}, {shared_name, true}, {9, false}};
 	TrimReplacementCache();
 	assert(s_replacement_texture_cache.size() == 1 && s_replacement_texture_cache.at(3).data == std::vector<uint8_t>(20, 3));
 	assert(s_replacement_texture_cache_bytes == 20 && s_replacement_texture_cache_budget == 0);
