@@ -1,6 +1,7 @@
 // GameplayOverlayModel.swift — The game screen's pause card route and child panel state
 // SPDX-License-Identifier: GPL-3.0+
 
+import GameController
 import SwiftUI
 
 /// `.hidden` is gameplay, `.paused` the pause card, `.pausedPresenting` a child screen over it.
@@ -95,9 +96,16 @@ final class GameplayOverlayModel {
         guard runtimeOverlayPauseActive != shouldPause else { return }
 
         runtimeOverlayPauseActive = shouldPause
+        updateIdleTimer()
         if ARMSX2Bridge.isVMRunning() {
             ARMSX2Bridge.setVMPaused(shouldPause)
         }
+    }
+
+    /// A paused game lets the screen sleep, but not under a controller: iOS only counts touches as use.
+    func updateIdleTimer() {
+        UIApplication.shared.isIdleTimerDisabled = appState.currentScreen == .playing
+            && (!runtimeOverlayPauseActive || !GCController.controllers().isEmpty)
     }
 
     /// Drops a closed destination's data once its removal animation ends, so none of it stays while the VM runs.

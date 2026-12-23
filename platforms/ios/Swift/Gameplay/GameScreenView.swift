@@ -736,6 +736,7 @@ struct GameScreenView: View {
         if externalControllerConnected != connected {
             externalControllerConnected = connected
         }
+        overlay.updateIdleTimer()
     }
 
     /// The editor's only dismissal path. An onDisappear could land after Resume and leave a touch-eating overlay.
