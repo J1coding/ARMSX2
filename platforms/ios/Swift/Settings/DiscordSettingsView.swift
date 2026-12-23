@@ -38,12 +38,12 @@ struct DiscordSettingsView: View {
                     }
                     .accessibilityElement(children: .combine)
                     .settingsRowBackground()
-                    SettingsButton("Cancel", id: "settings.discord.cancel") { discord.cancelSignIn() }
+                    SettingsButton("Cancel", id: "settings.discord.cancel", icon: "xmark") { discord.cancelSignIn() }
                 }
             } else if !signedIn {
                 SettingsGroup(note: noticeMessage) {
                     SettingsButton("Sign In with Discord",
-                                   id: "settings.discord.sign-in",
+                                   id: "settings.discord.sign-in", icon: "person.crop.circle",
                                    line: "Show your Discord friends what you're playing.",
                                    info: "Opens the Discord app, or the browser if it isn't installed. ARMSX2 keeps the sign-in on this device only.") {
                         discord.signIn()

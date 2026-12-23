@@ -267,7 +267,7 @@ struct SettingsButton: View {
                     if let icon {
                         Image(systemName: icon).foregroundStyle(colour).frame(width: 26)
                     }
-                    SettingsRowText(title: title, line: line, titleColour: colour)
+                    SettingsRowText(title: title, line: line, titleColour: isDestructive ? colour : nil)
                     Spacer(minLength: 0)
                 }
                 .contentShape(Rectangle().inset(by: SettingsRowText.tapMargin))

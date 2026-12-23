@@ -47,7 +47,7 @@ struct NetworkSettingsView: View {
                          settings.network.dev9HddFile.isEmpty ? "DEV9hdd.raw" : settings.network.dev9HddFile)
 #endif
 
-                SettingsButton("Use Default HDD Image", id: "settings.network.default-hdd") {
+                SettingsButton("Use Default HDD Image", id: "settings.network.default-hdd", icon: "internaldrive") {
                     settings.network.dev9HddFile = "DEV9hdd.raw"
                 }
             }
