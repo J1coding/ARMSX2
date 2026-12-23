@@ -278,6 +278,8 @@ final class GameSession {
         // Booting under a live VM rewrites its settings and breaks its disc reads.
         if runningGameName != nil {
             pendingRestartGame = isoName
+            // The question about it is asked over the library only.
+            if currentScreen == .playing { returnToMenu() }
             return false
         }
         guard requireBootableBIOS() else { return false }
