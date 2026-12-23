@@ -284,7 +284,7 @@ private struct SettingsCardRows: ViewModifier {
                 content
             } else if reduceTransparency || SettingsStore.shared.appearance.darkSettingsRows {
                 content
-                    .contextMenuPanelTextAppearance()
+                    .contextMenuPanelTextAppearance(text: .white)
                     .environment(\.colorScheme, .dark)
             } else {
                 content
