@@ -104,14 +104,14 @@ final class GameSession {
             deviceSlowdownNoted = false
         }
     }
-    /// The game that just booted was cut off last time: iOS closed the app, it crashed or the battery died.
+    /// The game that just booted can offer to go on from its Auto-save, when that is its newest state.
     @ObservationIgnored var continueOfferPending = false
     /// Boot names: the discs of the game that was started, then each one that was in the drive. Auto-saves carry the last one's serial.
     @ObservationIgnored var discs: [String] = []
-    /// The discs to go on with: of games with an Auto-save since their last Stop and, with automatic loading, of those stopped on a later disc.
-    private var unfinishedGames: [String] {
-        get { UserDefaults.standard.stringArray(forKey: "ARMSX2iOSUnfinishedGames") ?? [] }
-        set { UserDefaults.standard.set(newValue, forKey: "ARMSX2iOSUnfinishedGames") }
+    /// The later discs to start a playlist with, as its newest state was saved there.
+    private var laterDiscs: [String] {
+        get { UserDefaults.standard.stringArray(forKey: "ARMSX2iOSLaterDiscs") ?? [] }
+        set { UserDefaults.standard.set(newValue, forKey: "ARMSX2iOSLaterDiscs") }
     }
     /// The pad toggle and the speed shortcut outlive GameScreenView, which the menu unmounts.
     var userVirtualPadVisible = true
@@ -382,9 +382,12 @@ final class GameSession {
 #endif
         // Before bootISO, which reads the per-game file and its absolute preset path.
         PerGameShaderSelection.repair(forISO: isoName)
+        // Restart Game is a wish to begin again, unless states load by themselves.
+        let restarts = runningGameName.map { $0 == isoName || discs.contains(isoName) } ?? false
+        let goesOn = automaticallyLoadLastState && saveState == nil && (!restarts || settings.automaticLoadLastSaveState)
         // A later disc of a playlist only starts to load its state.
         let playlist = ARMSX2Bridge.discNames(forGame: isoName)
-        let disc = (automaticallyLoadLastState && saveState == nil ? playlist.first(where: unfinishedGames.contains) : nil) ?? playlist.first ?? isoName
+        let disc = (goesOn ? playlist.first(where: laterDiscs.contains) : nil) ?? playlist.first ?? isoName
         ARMSX2Bridge.bootISO(disc, ofGame: isoName)
         ARMSX2Bridge.prepareGameRenderViewForCurrentRenderer()
 #if !ARMSX2_APP_STORE
@@ -393,7 +396,7 @@ final class GameSession {
         runningGameName = isoName
         emulationSessionID = UUID()
         discs = playlist + [disc]
-        continueOfferPending = saveState == nil && unfinishedGames.contains(disc)
+        continueOfferPending = goesOn
         currentScreen = .playing
         automaticGameStartupPending = false
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
@@ -597,13 +600,14 @@ final class GameSession {
     }
 
     private func goOn(with disc: String?) {
-        unfinishedGames = unfinishedGames.filter { !discs.contains($0) } + [disc].compactMap(\.self)
+        laterDiscs = laterDiscs.filter { !discs.contains($0) } + [disc == discs.first ? nil : disc].compactMap(\.self)
     }
 
     /// When the state of a playlist's later disc is not loaded after all.
     func startFirstDisc() {
         guard let runningGameName, !vmShutdownPending, discs.last != discs.first else { return }
         performShutdownAndBoot(isoName: runningGameName, launchTransition: nil, automaticallyLoadLastState: false)
+        goOn(with: nil)
     }
 
     private func requestShutdownIfNeeded() {
@@ -616,7 +620,7 @@ final class GameSession {
         }
         guard !vmShutdownPending else { return }
         vmShutdownPending = true
-        goOn(with: settings.automaticLoadLastSaveState && discs.last != discs.first ? discs.last : nil)
+        goOn(with: settings.automaticLoadLastSaveState || settings.autoSaveEnabled && settings.autoSaveOnLeave ? discs.last : nil)
         watchStop()
         Task { @MainActor in
             // Undo can't reach a closed game, so a deleted state goes for good now.

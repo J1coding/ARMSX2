@@ -86,6 +86,7 @@ extension Notification.Name { static let ARMSX2iOSVMDidShutdown = Notification.N
     func start(_ game: String = "X.m3u", from state: String? = nil) { performBootGame(isoName: game, launchTransition: nil, saveState: state) }
     func change(to disc: String) { discs.append(disc) }
     func stop() { stopGame(); didShutDown() }
+    func restart(_ game: String) { performShutdownAndBoot(isoName: game, launchTransition: nil); didShutDown() }
 
 PARTS
 }
@@ -101,7 +102,7 @@ MainActor.assumeIsolated {
     @MainActor func reopen(_ game: String = "X.m3u") { session = GameSession(); session.start(game) }
 
     session.start()
-    expect(session, "d1", asks: false, "first start")
+    expect(session, "d1", asks: true, "first start")
     session.didAutoSave()
     session.change(to: "d2")
     session.didAutoSave()
@@ -112,9 +113,6 @@ MainActor.assumeIsolated {
     }
     reopen("d2")
     expect(session, "d2", asks: true, "disc 2 without its playlist")
-    session.stop()
-    session.start("d2", from: "a.p2s")
-    expect(session, "d2", asks: false, "a state the player picked")
 
     reopen()
     session.startFirstDisc()
@@ -130,7 +128,26 @@ MainActor.assumeIsolated {
     session.didAutoSave()
     session.stop()
     session.start()
-    expect(session, "d1", asks: false, "stopped on disc 2")
+    expect(session, "d1", asks: true, "stopped on disc 2 without a save")
+
+    SettingsStore.shared.autoSaveOnLeave = true
+    session.change(to: "d2")
+    session.stop()
+    session.start()
+    expect(session, "d2", asks: true, "stopped on disc 2, which saves")
+    session.restart("X.m3u")
+    expect(session, "d1", asks: false, "restarted")
+    session.change(to: "d2")
+    session.restart("Y.iso")
+    expect(session, "Y.iso", asks: true, "another game in its place")
+    session.stop()
+    session.start()
+    expect(session, "d2", asks: true, "back to the playlist")
+    session.startFirstDisc()
+    session.didShutDown()
+    session.stop()
+    session.start()
+    expect(session, "d1", asks: true, "chose the beginning last time")
 
     SettingsStore.shared.automaticLoadLastSaveState = true
     session.change(to: "d2")
@@ -142,7 +159,10 @@ MainActor.assumeIsolated {
     expect(session, "d1", asks: false, "disc 2 without a state")
     session.stop()
     session.start()
-    expect(session, "d1", asks: false, "stopped on disc 1 with automatic loading")
+    expect(session, "d1", asks: true, "stopped on disc 1 with automatic loading")
+    session.stop()
+    session.start("d2", from: "a.p2s")
+    expect(session, "d2", asks: false, "a state the player picked")
 }
 """
 
@@ -151,7 +171,7 @@ class M3uPlaylists(unittest.TestCase):
     def test_the_disc_a_playlist_starts_with(self):
         text = read(swift("GameSession.swift"))
         parts = [block(text, needle) for needle in (
-            "private(set) var emulationSessionID: UUID? {", "private var unfinishedGames: [String] {", "private func performBootGame(",
+            "private(set) var emulationSessionID: UUID? {", "private var laterDiscs: [String] {", "private func performBootGame(",
             "private func performShutdownAndBoot(", "private func requestShutdownIfNeeded()", "func stopGame()",
             "func didAutoSave()", "private func goOn(", "func startFirstDisc()")]
         with tempfile.TemporaryDirectory() as tmp:
