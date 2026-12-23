@@ -567,7 +567,22 @@ static void ARMSX2PostVMDidShutdown(NSString* bootFailure = nil, NSString* detai
                 bootErrorText.c_str());
             std::fflush(stderr);
             NSString* bootFailure = nil;
-            if (bootResult == VMBootResult::StartupSuccess) {
+            // This is the type the PS2 itself reads. A reader without a disc gives the same one, but has no sectors.
+            cdvdTD disc = {};
+            const bool illegalDisc = bootResult == VMBootResult::StartupSuccess && !boot_params.filename.empty() &&
+                boot_params.elf_override.empty() && DoCDVDdetectDiskType() == CDVD_TYPE_ILLEGAL &&
+                CDVD->getTD(0, &disc) == 0 && disc.lsn > 0;
+            // Without fast boot the PS2 menu opens, where a launcher on a memory card can still use the disc.
+            if (illegalDisc && boot_params.fast_boot == true) {
+                std::fprintf(stderr, "@@BOOT_FAIL@@ reason=illegal_disc\n");
+                std::fflush(stderr);
+                VMManager::Shutdown(false);
+                bootFailure = @"disc";
+            } else if (bootResult == VMBootResult::StartupSuccess) {
+                if (illegalDisc)
+                    Host::AddIconOSDMessage("IllegalDisc", ICON_FA_TRIANGLE_EXCLAMATION,
+                        "The game file is damaged or not a PS1 or PS2 disc, so the PS2 menu opens. Try copying it to your device again.",
+                        Host::OSD_ERROR_DURATION);
                 // Identity and per-game settings are now valid, but the CPU has
                 // not executed any game or BIOS frames. No UI polling is needed.
                 if (!getenv("ARMSX2_BOOT_ELF")) {
