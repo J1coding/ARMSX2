@@ -48,6 +48,7 @@ struct CheatsPatchesManagerView: View {
     @State private var pendingRemoval: InstalledFileRemoval?
     @State private var pendingEntryRemoval: PatchEntry?
     @State private var showAdvanced = false
+    @State private var sourcesSaved = false
     @State private var downloadTask: Task<Void, Never>?
     @State private var controllerTarget: ControllerTarget = .done
     @State private var controllerConfirmationIndex = 0
@@ -168,6 +169,7 @@ struct CheatsPatchesManagerView: View {
                     switch result {
                     case .success(let urls):
                         _ = PatchStore.shared.importURLs(urls, forISO: isoName, asCheat: importAsCheat)
+                        controllerTarget = .dismissFeedback
                     case .failure(let error):
                         if !FileImportHandler.isUserCancelledPickerError(error) {
                             store.applyFeedback(
@@ -361,6 +363,9 @@ struct CheatsPatchesManagerView: View {
             showAdvanced: $showAdvanced,
             patchSourcesDraft: $patchSourcesDraft,
             cheatSourcesDraft: $cheatSourcesDraft,
+            isSaved: sourcesSaved
+                && patchSourcesDraft == store.patchDatabaseURLTemplates
+                && cheatSourcesDraft == store.cheatDatabaseURLTemplates,
             onSave: saveSourcesAndSay
         )
     }
@@ -752,7 +757,7 @@ struct CheatsPatchesManagerView: View {
 
     private func saveSourcesAndSay() {
         saveSources()
-        store.applyFeedback(settings.localized("Source URLs saved."), kind: .success)
+        sourcesSaved = true
     }
 
     private func dismissWithReturnSound() {

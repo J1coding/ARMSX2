@@ -9,6 +9,7 @@ struct CheatsSourceURLsSection: View {
     @Binding var showAdvanced: Bool
     @Binding var patchSourcesDraft: [String]
     @Binding var cheatSourcesDraft: [String]
+    let isSaved: Bool
     let onSave: () -> Void
 
     @State private var settings = SettingsStore.shared
@@ -65,7 +66,7 @@ struct CheatsSourceURLsSection: View {
                 .buttonStyle(.borderless)
                 .id(ControllerTarget.addCheatSource)
 
-                Button(settings.localized("Save Source URLs"), action: onSave)
+                Button(settings.localized(isSaved ? "Source URLs saved." : "Save Source URLs"), action: onSave)
                 .buttonStyle(.borderless)
                 .padding(.top, 8)
                 .modifier(controllerFocus(.saveSources))
