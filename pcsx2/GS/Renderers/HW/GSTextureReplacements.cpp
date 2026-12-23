@@ -1294,6 +1294,32 @@ u32 GSTextureReplacements::GetLoadedTextureCount()
 	return static_cast<u32>(s_replacement_texture_cache.size());
 }
 
+void GSTextureReplacements::TrimReplacementCache()
+{
+	std::unique_lock<std::mutex> lock(s_replacement_texture_cache_mutex);
+	const size_t bytes = s_replacement_texture_cache_bytes;
+	std::unordered_map<TextureName, ReplacementTexture> dropped = std::move(s_replacement_texture_cache);
+	ResetReplacementCacheLocked();
+	// The smaller budget is about free memory now, not about a pack that is too large.
+	s_replacement_cache_budget_hit = true;
+
+	// Loaded but not on the GPU yet: ProcessAsyncLoadedTextures still reads these.
+	for (const auto& [name, mipmap] : s_async_loaded_textures)
+	{
+		if (auto node = dropped.extract(name))
+			InsertReplacementCacheLocked(name, node.mapped());
+	}
+	const size_t freed = bytes - s_replacement_texture_cache_bytes;
+
+	// Freed outside the lock, which texture lookups wait for. The next insert then takes a new budget.
+	lock.unlock();
+	dropped.clear();
+	lock.lock();
+	s_replacement_texture_cache_budget = 0;
+	if (freed != 0)
+		Console.WarningFmt("Texture replacements: memory is low, freed {} MB of cached textures.", freed / 1048576);
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // Worker Thread
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
