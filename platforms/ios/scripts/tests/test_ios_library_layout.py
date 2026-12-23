@@ -49,6 +49,17 @@ expect(layout.keys(in: nil, games: games), [made.id, "b", "c"], "emptied")
 layout.dissolve(made.id)
 expect(layout.keys(in: nil, games: games), ["d", "a", "b", "c"], "dissolved")
 
+// A CHD takes the place of its ISO, loose or in a folder, and is not listed twice.
+layout.move("e", beside: "b", after: true, in: nil, games: games + ["e"])
+layout.rename("a", to: "e")
+expect(layout.keys(in: nil, games: ["b", "c", "d", "e"]), ["d", "e", "b", "c"], "renamed")
+let filed = LibraryLayout.Folder(name: "H", coverGame: "b", members: ["b", "c"])
+layout.insert(filed)
+layout.rename("b", to: "e")
+expect(layout.keys(in: filed.id, games: ["c", "d", "e"]), ["e", "c"], "renamed in the folder")
+expect(layout.keys(in: nil, games: ["c", "d", "e"]), ["d", filed.id], "renamed out of the list")
+expect([layout.folders[0].coverGame ?? ""], ["e"], "folder cover")
+
 let copy = try! JSONDecoder().decode(LibraryLayout.self, from: JSONEncoder().encode(layout))
 if copy != layout { print("saved and read back differ") }
 """

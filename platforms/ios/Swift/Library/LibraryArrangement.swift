@@ -188,6 +188,12 @@ final class LibraryArrangement {
         styledFolder = created
     }
 
+    func rename(_ key: String, to newKey: String) {
+        var next = layout
+        next.rename(key, to: newKey)
+        change(next)
+    }
+
     func move(_ key: String, beside target: String, after: Bool) {
         var next = layout
         next.move(key, beside: target, after: after, in: openFolderID, games: gameKeys)
