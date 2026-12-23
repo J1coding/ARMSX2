@@ -132,7 +132,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .gameController:
             return "Game Controller"
         case .controllerMacros:
-            return "Controller Macros"
+            return "Controller Shortcuts"
         case .localMultiplayer:
             return "Local Multiplayer"
         case .virtualPad:
