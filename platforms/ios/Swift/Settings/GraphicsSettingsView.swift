@@ -106,7 +106,7 @@ struct GraphicsSettingsView: View {
     }
 
     private var showsCustomResolution: Bool {
-        customResolutionPicked || !UpscaleOptions.all.contains { $0.id == settings.upscaleMultiplier }
+        customResolutionPicked || !UpscaleOptions.isListed(settings.upscaleMultiplier)
     }
 
     private var resolutionChoice: Binding<Float> {
