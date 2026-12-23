@@ -7,6 +7,7 @@ A signed app is checked for its own entitlements. An unsigned one has none yet, 
 pass the generated project to check which entitlements file it would be signed with.
 """
 
+import glob
 import os
 import plistlib
 import re
@@ -63,6 +64,10 @@ def check_bundle(app, info):
         yield "version %r is not only numbers and dots" % version
     if not os.path.exists(os.path.join(app, "Assets.car")):
         yield "no Assets.car"
+    for table in sorted(glob.glob(os.path.join(app, "*.lproj", "Localizable.strings"))):
+        with open(table, "rb") as fh:
+            if b"PS2 Mode" in fh.read():
+                yield "%s names PS2 Mode" % os.path.relpath(table, app)
     try:
         with open(os.path.join(app, "PrivacyInfo.xcprivacy"), "rb") as fh:
             declared = {t["NSPrivacyAccessedAPIType"] for t in plistlib.load(fh)["NSPrivacyAccessedAPITypes"]}

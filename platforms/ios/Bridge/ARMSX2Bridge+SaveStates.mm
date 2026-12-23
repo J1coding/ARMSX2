@@ -19,8 +19,12 @@
 #include "IOSRuntime.h"
 #include "IconsFontAwesome.h"
 
+#include "fmt/format.h"
+
 #include <atomic>
+#include <mutex>
 #include <optional>
+#include <utility>
 
 // A queued task can outlive the game that asked for it and must not touch another game's slots.
 static bool ARMSX2SaveStateIdentityMatches(const std::string& serial, u32 crc)
@@ -246,9 +250,26 @@ static std::optional<s32> ARMSX2LatestSaveStateSlot(const std::string& serial, u
 
 static std::atomic<bool> s_saveStateLoadedSinceBoot{false};
 
+// The state picked for the next boot, if any; every boot request sets it, so none outlives its boot.
+static std::mutex s_bootSaveStateMutex;
+static std::string s_bootSaveState;
+
+void ARMSX2SetBootSaveState(std::string path)
+{
+    const std::lock_guard<std::mutex> lock(s_bootSaveStateMutex);
+    s_bootSaveState = std::move(path);
+}
+
+static std::string ARMSX2TakeBootSaveState()
+{
+    const std::lock_guard<std::mutex> lock(s_bootSaveStateMutex);
+    return std::exchange(s_bootSaveState, std::string());
+}
+
 void ARMSX2IOSCompleteGameBoot(const std::string& game, bool loadLastSaveState)
 {
     s_saveStateLoadedSinceBoot = false;
+    const std::string picked = ARMSX2TakeBootSaveState();
     if (game.empty() || !ARMSX2HasBaseSettings())
         return; // BIOS-only boot must not replace the remembered game.
 
@@ -272,32 +293,47 @@ void ARMSX2IOSCompleteGameBoot(const std::string& game, bool loadLastSaveState)
         ARMSX2RestoreSaveStateBackup(path);
     }
 
-    if (!loadLastSaveState || !Host::GetBaseBoolSettingValue(
-            "ARMSX2iOS/Boot", "AutomaticLoadLastSaveState", false))
+    if (picked.empty() && (!loadLastSaveState || !Host::GetBaseBoolSettingValue(
+            "ARMSX2iOS/Boot", "AutomaticLoadLastSaveState", false)))
         return;
 
-    const auto slot = ARMSX2LatestSaveStateSlot(serial, crc);
-    if (!slot)
+    std::string path = picked;
+    s32 slot = 0;
+    if (picked.empty())
+    {
+        const auto latest = ARMSX2LatestSaveStateSlot(serial, crc);
+        if (!latest)
+            return;
+        slot = *latest;
+        path = VMManager::GetSaveStateFileName(serial.c_str(), crc, slot);
+    }
+    else if (!Path::GetFileName(picked).starts_with(fmt::format("{} ({:08X}).", serial, crc)))
+    {
+        Host::AddIconOSDMessage("AutomaticLoadState", ICON_FA_FOLDER_OPEN,
+            "This save state is from another version of the game. Starting normally.", Host::OSD_QUICK_DURATION);
         return;
+    }
 
     if (ARMSX2RetroAchievementsHardcoreActive())
     {
         Host::AddIconOSDMessage("AutomaticLoadState", ICON_FA_FOLDER_OPEN,
-            "Automatic state load skipped: RetroAchievements Hardcore Mode is active.", Host::OSD_QUICK_DURATION);
+            picked.empty() ? "Automatic state load skipped: RetroAchievements Hardcore Mode is active." :
+                             "Save state not loaded: RetroAchievements Hardcore Mode is active.",
+            Host::OSD_QUICK_DURATION);
         return;
     }
 
     if (!ARMSX2FlushNVRAMAndMemoryCards("automatic-state-load"))
         return;
-    ARMSX2BackupAssignedMemoryCards("automatic-state-load", *slot, serial, crc);
-    const std::string path = VMManager::GetSaveStateFileName(serial.c_str(), crc, *slot);
+    ARMSX2BackupAssignedMemoryCards(picked.empty() ? "automatic-state-load" : "boot-state-load", slot, serial, crc);
     Error error;
     // A refused state leaves the VM as it booted and a broken one resets it, so the game starts normally.
     // Run here on the CPU thread, before the first VMManager::Execute().
     const bool loaded = VMManager::LoadState(path.c_str(), &error);
     s_saveStateLoadedSinceBoot = loaded;
     Host::AddIconOSDMessage("AutomaticLoadState", ICON_FA_FOLDER_OPEN,
-        loaded ? "Loaded last saved state." : "Could not load the last saved state. Starting normally.",
+        picked.empty() ? (loaded ? "Loaded last saved state." : "Could not load the last saved state. Starting normally.") :
+                         (loaded ? "Loaded the save state." : "Could not load the save state. Starting normally."),
         Host::OSD_QUICK_DURATION);
 }
 
@@ -310,6 +346,14 @@ void ARMSX2IOSCompleteGameBoot(const std::string& game, bool loadLastSaveState)
 
 + (BOOL)hasValidSaveStateGame {
     return ARMSX2GetCurrentSaveStateIdentity(nullptr, nullptr);
+}
+
++ (nonnull NSString *)saveStateDirectory {
+    return ARMSX2NSStringFromStdString(EmuFolders::Savestates);
+}
+
++ (nullable NSData *)saveStatePreviewPNGAtPath:(nonnull NSString *)path {
+    return ARMSX2ReadSaveStatePreviewPNG(path.fileSystemRepresentation);
 }
 
 + (nonnull NSArray<ARMSX2SaveStateSlotInfo *> *)saveStateSlots {

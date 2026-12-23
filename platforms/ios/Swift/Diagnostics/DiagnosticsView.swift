@@ -26,6 +26,12 @@ struct DiagnosticsView: View {
                     } label: {
                         sessionLabel(row)
                     }
+#if !ARMSX2_APP_STORE
+                    .ps2Row(nil, row.isNow || row.title.isEmpty ? settings.localized(row.isNow ? "Now" : "Menu") : row.title,
+                            value: row.started?.formatted(date: .abbreviated, time: .shortened)) { _ in
+                        .action { reportRequest = ReportSheetRequest(sessionID: row.id) }
+                    }
+#endif
                     .settingsRow("settings.diagnostics.session.\(row.id)")
                 }
             }

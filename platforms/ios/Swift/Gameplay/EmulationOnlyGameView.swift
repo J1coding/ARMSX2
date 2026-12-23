@@ -6,7 +6,10 @@ import UIKit
 
 extension View {
     func gameplayLaunchChrome(visible: Bool) -> some View {
-        opacity(visible ? 1 : 0)
+#if !ARMSX2_APP_STORE
+        let visible = visible && !PS2Mode.shared.isOverGame
+#endif
+        return opacity(visible ? 1 : 0)
             .allowsHitTesting(visible)
             .accessibilityHidden(!visible)
             .animation(.easeOut(duration: 0.30), value: visible)
@@ -289,7 +292,7 @@ struct EmulationOnlyGameView: View {
 
     private func releasePresentation() {
         if case .menu = appState.currentScreen {
-            appState.hideStatusBar = settings.appearance.hideMenuStatusBar
+            appState.applyMenuStatusBar()
             appState.hideHomeIndicator = false
         }
         UIApplication.shared.isIdleTimerDisabled = false

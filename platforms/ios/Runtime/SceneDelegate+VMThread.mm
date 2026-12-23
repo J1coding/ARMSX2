@@ -384,6 +384,7 @@ static void ARMSX2StartJITKeepalive()
             VMBootParameters boot_params;
             const bool loadLastSaveState = s_loadLastSaveStateOnBoot.exchange(false);
             std::string bootGameName;
+            std::string gameBIOS;
             boot_params.fast_boot = false;
             {
                 std::string isoDir = EmuFolders::DataRoot + "/iso";
@@ -400,10 +401,12 @@ static void ARMSX2StartJITKeepalive()
                 }
                 // Resolve fast boot from the per-game override if present, otherwise the
                 // configured global value. Global settings are not mutated here.
-                const bool fastBoot = ARMSX2ResolveFastBootForISO(isoPath);
+                const ARMSX2BootSettings ownSettings = ARMSX2ResolveBootSettingsForISO(isoPath);
+                const bool fastBoot = ownSettings.fast_boot;
                 const bool isoExists = !isoFilename.empty() && FileSystem::FileExists(isoPath.c_str());
                 if (isoExists) {
                     bootGameName = isoFilename;
+                    gameBIOS = ownSettings.bios;
                     std::string suffix = isoFilename.size() >= 4 ? isoFilename.substr(isoFilename.size() - 4) : "";
                     std::transform(suffix.begin(), suffix.end(), suffix.begin(), ::tolower);
                     bool isElf = (suffix == ".elf");
@@ -515,6 +518,10 @@ static void ARMSX2StartJITKeepalive()
             ARMSX2ApplyJITScriptProtocol("pre-vm-initialize");
 #endif
 
+            if (!gameBIOS.empty()) {
+                EmuConfig.BaseFilenames.Bios = gameBIOS;
+                std::fprintf(stderr, "@@BOOT_GAME_BIOS@@ bios=\"%s\"\n", gameBIOS.c_str());
+            }
             Error bootError;
             const VMBootResult bootResult = VMManager::Initialize(boot_params, &bootError);
             const std::string bootErrorText = bootError.GetDescription();

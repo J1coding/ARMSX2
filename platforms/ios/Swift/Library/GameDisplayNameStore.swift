@@ -10,6 +10,14 @@ final class GameDisplayNameStore {
     private static let defaultsKey = "ARMSX2iOSGameDisplayNames"
     private var namesByIdentifier: [String: String]
 
+#if !ARMSX2_APP_STORE
+    /// Off, every game goes by its own name; the given names are kept.
+    static var showsCustomNames: Bool {
+        get { UserDefaults.standard.object(forKey: "ps2.customNames") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "ps2.customNames") }
+    }
+#endif
+
     private init(defaults: UserDefaults = .standard) {
         namesByIdentifier = defaults.dictionary(forKey: Self.defaultsKey)?
             .compactMapValues { $0 as? String } ?? [:]
@@ -19,7 +27,15 @@ final class GameDisplayNameStore {
         for identifier: String,
         fallback: String
     ) -> String {
-        namesByIdentifier[identifier] ?? fallback
+#if !ARMSX2_APP_STORE
+        guard Self.showsCustomNames else { return fallback }
+#endif
+        return namesByIdentifier[identifier] ?? fallback
+    }
+
+    /// The given name, also while given names are not shown: Rename starts from it, or it would be lost unseen.
+    func givenName(for identifier: String) -> String? {
+        namesByIdentifier[identifier]
     }
 
     func setDisplayName(

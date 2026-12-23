@@ -36,6 +36,8 @@ struct PendingJITGameBoot {
     let launchTransition: GameplayLaunchTransition?
     let requiresShutdown: Bool
     var automaticallyLoadLastState = true
+    /// The state file the game starts from, instead of its last one.
+    var saveState: String? = nil
 }
 
 struct EmulationOnlyPresentation: Equatable {
@@ -237,7 +239,8 @@ final class GameSession {
     @discardableResult
     func bootGame(
         isoName: String,
-        launchTransition: GameplayLaunchTransition? = nil
+        launchTransition: GameplayLaunchTransition? = nil,
+        saveState: String? = nil
     ) -> Bool {
         // Booting under a live VM rewrites its settings and breaks its disc reads.
         if runningGameName != nil {
@@ -249,14 +252,16 @@ final class GameSession {
             pendingJITGameBoot = PendingJITGameBoot(
                 isoName: isoName,
                 launchTransition: launchTransition,
-                requiresShutdown: false
+                requiresShutdown: false,
+                saveState: saveState
             )
             return false
         }
 
         return performBootGame(
             isoName: isoName,
-            launchTransition: launchTransition
+            launchTransition: launchTransition,
+            saveState: saveState
         )
     }
 
@@ -264,7 +269,8 @@ final class GameSession {
     private func performBootGame(
         isoName: String,
         launchTransition: GameplayLaunchTransition?,
-        automaticallyLoadLastState: Bool = true
+        automaticallyLoadLastState: Bool = true,
+        saveState: String? = nil
     ) -> Bool {
         // The library may reappear before the CPU finishes closing its disc.
         // Queue the whole preparation (including shader metadata), not merely
@@ -274,7 +280,8 @@ final class GameSession {
                 self?.performBootGame(
                     isoName: isoName,
                     launchTransition: launchTransition,
-                    automaticallyLoadLastState: automaticallyLoadLastState
+                    automaticallyLoadLastState: automaticallyLoadLastState,
+                    saveState: saveState
                 )
             }
             return true
@@ -315,12 +322,15 @@ final class GameSession {
         PerGameShaderSelection.repair(forISO: isoName)
         ARMSX2Bridge.bootISO(isoName)
         ARMSX2Bridge.prepareGameRenderViewForCurrentRenderer()
+#if !ARMSX2_APP_STORE
+        if let gameplayPadSerial { PS2History.record(serial: gameplayPadSerial) }
+#endif
         runningGameName = isoName
         emulationSessionID = UUID()
         currentScreen = .playing
         automaticGameStartupPending = false
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-            ARMSX2Bridge.requestVMBoot(loadLastSaveState: automaticallyLoadLastState)
+            ARMSX2Bridge.requestVMBoot(loadLastSaveState: automaticallyLoadLastState, saveStatePath: saveState)
         }
         if SettingsStore.shared.autoProgressiveScan {
             holdProgressiveScanButtons()
@@ -429,7 +439,8 @@ final class GameSession {
     func shutdownAndBoot(
         isoName: String,
         launchTransition: GameplayLaunchTransition? = nil,
-        automaticallyLoadLastState: Bool = true
+        automaticallyLoadLastState: Bool = true,
+        saveState: String? = nil
     ) {
         guard requireBootableBIOS() else { return }
         guard !needsJITWarning else {
@@ -437,14 +448,16 @@ final class GameSession {
                 isoName: isoName,
                 launchTransition: launchTransition,
                 requiresShutdown: true,
-                automaticallyLoadLastState: automaticallyLoadLastState
+                automaticallyLoadLastState: automaticallyLoadLastState,
+                saveState: saveState
             )
             return
         }
         performShutdownAndBoot(
             isoName: isoName,
             launchTransition: launchTransition,
-            automaticallyLoadLastState: automaticallyLoadLastState
+            automaticallyLoadLastState: automaticallyLoadLastState,
+            saveState: saveState
         )
     }
 
@@ -460,13 +473,15 @@ final class GameSession {
             performShutdownAndBoot(
                 isoName: request.isoName,
                 launchTransition: request.launchTransition,
-                automaticallyLoadLastState: request.automaticallyLoadLastState
+                automaticallyLoadLastState: request.automaticallyLoadLastState,
+                saveState: request.saveState
             )
         } else {
             performBootGame(
                 isoName: request.isoName,
                 launchTransition: request.launchTransition,
-                automaticallyLoadLastState: request.automaticallyLoadLastState
+                automaticallyLoadLastState: request.automaticallyLoadLastState,
+                saveState: request.saveState
             )
         }
     }
@@ -479,13 +494,15 @@ final class GameSession {
     private func performShutdownAndBoot(
         isoName: String,
         launchTransition: GameplayLaunchTransition?,
-        automaticallyLoadLastState: Bool = true
+        automaticallyLoadLastState: Bool = true,
+        saveState: String? = nil
     ) {
         pendingBootAction = { [weak self] in
             self?.performBootGame(
                 isoName: isoName,
                 launchTransition: launchTransition,
-                automaticallyLoadLastState: automaticallyLoadLastState
+                automaticallyLoadLastState: automaticallyLoadLastState,
+                saveState: saveState
             )
         }
         requestShutdownIfNeeded()

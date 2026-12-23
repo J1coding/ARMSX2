@@ -282,6 +282,12 @@ private struct ControllerAccessibilityExplicitTargetModifier: ViewModifier {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+#if !ARMSX2_APP_STORE
+        .ps2Target(
+            trimmedID, trimmedLabel, value: value,
+            activate: onActivate, increment: onIncrement, decrement: onDecrement
+        )
+#endif
     }
 }
 
@@ -389,6 +395,9 @@ extension View {
                 onDecrement: { isOn.wrappedValue = false }
             )
         )
+#if !ARMSX2_APP_STORE
+        .ps2Toggle(id, label, isOn: isOn)
+#endif
     }
 
     func controllerAccessibilityAdjustableTarget(

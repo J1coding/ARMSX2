@@ -101,6 +101,9 @@ struct MenuSoundsSettingsView: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
+#if !ARMSX2_APP_STORE
+                .ps2Line(settings.localized("Installed"), installedPackName)
+#endif
 
                 if !audioPack.usesBundledDefault {
                     Button(settings.localized("Remove Audio Pack"), role: .destructive) {

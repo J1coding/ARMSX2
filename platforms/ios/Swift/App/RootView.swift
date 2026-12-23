@@ -107,7 +107,13 @@ struct RootView: View {
     @State private var settings = SettingsStore.shared
     @State private var frameRates = UIFrameRateSettings.shared
     @State private var fileImporter = FileImportHandler.shared
+#if ARMSX2_APP_STORE
     @State private var showBootSplash = !GameSession.shared.automaticGameStartupPending
+#else
+    @State private var ps2Mode = PS2Mode.shared
+    @State private var showBootSplash = !GameSession.shared.automaticGameStartupPending
+        && !PS2Mode.shared.isActive
+#endif
 #if !ARMSX2_APP_STORE
     @State private var showNoJITFinalConfirmation = false
 #endif
@@ -134,6 +140,15 @@ struct RootView: View {
         return false
     }
 
+    /// PS2 Mode stands in place of the library.
+    private var libraryIsReplaced: Bool {
+#if ARMSX2_APP_STORE
+        false
+#else
+        ps2Mode.isActive
+#endif
+    }
+
     private var mainAudioInterfaceActive: Bool {
         menuPresentationActive || session.gameplayLaunchTransition != nil
     }
@@ -142,6 +157,7 @@ struct RootView: View {
         // Keep library layout, covers and dynamic background
         // rendering out of the intro's first-frame presentation transaction.
         menuScreenActive && !showBootSplash && !session.automaticGameStartupPending
+            && !libraryIsReplaced
     }
 
     var body: some View {
@@ -252,6 +268,23 @@ struct RootView: View {
                 .zIndex(100)
             }
 
+#if !ARMSX2_APP_STORE
+            if menuScreenActive, !session.automaticGameStartupPending,
+               let ps2Session = ps2Mode.session {
+                PS2ModeView(
+                    session: ps2Session,
+                    controllerInput: menuControllerInput,
+                    onExit: { ps2Mode.leave(showIntro: showBootSplashAgain) }
+                )
+                .zIndex(100)
+            }
+            Color.black
+                .ignoresSafeArea()
+                .opacity(ps2Mode.curtain)
+                .allowsHitTesting(ps2Mode.curtain > 0)
+                .zIndex(110)
+#endif
+
             if session.automaticGameStartupPending {
                 ZStack {
                     Color.black.ignoresSafeArea()
@@ -274,13 +307,16 @@ struct RootView: View {
         .background {
             NativeMenuTouchInputObserver(
                 observesTouchActions:
-                    !menuControllerInput.isControllerNavigationEnabled,
+                    !menuControllerInput.isControllerNavigationEnabled
+                        && !libraryIsReplaced,
                 blocksUnderlyingTouches:
                     menuControllerInput.isMenuActive
                         && menuControllerInput.isControllerNavigationEnabled
                         && menuControllerInput.pendingNavigationModeSwitchRequest == nil
-                        && frameRates.asksBeforeTouchNavigation,
+                        && frameRates.asksBeforeTouchNavigation
+                        && !libraryIsReplaced,
                 onTouch: {
+                    guard !libraryIsReplaced else { return }
                     menuControllerInput.noteTouchInput()
                 },
                 onTap: {
@@ -313,7 +349,8 @@ struct RootView: View {
         .statusBarHidden(
             showBootSplash
                 ? settings.appearance.hideIntroStatusBar
-                : ((menuScreenActive || session.gameplayLaunchTransition != nil) && settings.appearance.hideMenuStatusBar)
+                : ((menuScreenActive || session.gameplayLaunchTransition != nil)
+                    && (settings.appearance.hideMenuStatusBar || libraryIsReplaced))
         )
     }
 
@@ -322,6 +359,7 @@ struct RootView: View {
         .modifier(RootLifecycleModifier(
             showBootSplash: showBootSplash,
             menuScreenActive: menuScreenActive,
+            libraryIsReplaced: libraryIsReplaced,
             mainAudioInterfaceActive: mainAudioInterfaceActive,
             menuControllerInput: menuControllerInput,
             backgroundHost: backgroundHost,
@@ -329,6 +367,9 @@ struct RootView: View {
             scheduleGameplayControllerHelpIfReady: scheduleGameplayControllerHelpIfReady,
             handleMenuScreenActiveChange: handleMenuScreenActiveChange
         ))
+        .onChange(of: libraryIsReplaced && menuScreenActive, initial: true) { _, active in
+            if active { appState.hideStatusBar = true }
+        }
         .onChange(of: activeControllerAlertKind, initial: true) { previous, kind in
             rootControllerAlertSelection = 0
             updateRootAlertNavigationCapture(isPresented: kind != nil)
@@ -406,6 +447,16 @@ struct RootView: View {
         }
     }
 
+#if !ARMSX2_APP_STORE
+    /// Leaving PS2 Mode plays the app's intro, as opening the app does.
+    @MainActor
+    private func showBootSplashAgain() {
+        showBootSplash = true
+        appState.hideStatusBar = settings.appearance.hideIntroStatusBar
+        menuControllerInput.setLaunchInputInterceptor { finishBootSplash() }
+    }
+#endif
+
     private var rootControllerAlert: AnyView? {
         guard let kind = activeControllerAlertKind,
               menuScreenActive || kind.showsOverGameplay else { return nil }
@@ -459,7 +510,7 @@ struct RootView: View {
             scheduleGameplayControllerHelpIfReady()
             return
         }
-        if !showBootSplash {
+        if !showBootSplash, !libraryIsReplaced {
             appState.hideStatusBar = settings.appearance.hideMenuStatusBar
         }
         gameplayHelpBanner.clear()

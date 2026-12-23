@@ -3,12 +3,12 @@
 
 import SwiftUI
 
-private struct PS2Button: Identifiable {
+struct PS2Button: Identifiable {
     let id: Int
     let name: String
 }
 
-private let ps2Buttons: [PS2Button] = [
+let ps2Buttons: [PS2Button] = [
     PS2Button(id: 0,  name: "D-Pad Up"),
     PS2Button(id: 1,  name: "D-Pad Down"),
     PS2Button(id: 2,  name: "D-Pad Left"),
@@ -26,7 +26,7 @@ private let ps2Buttons: [PS2Button] = [
     PS2Button(id: 16, name: "Pressure Modifier"),
 ]
 
-private let multitapModes: [(id: Int, title: String)] = [
+let multitapModes: [(id: Int, title: String)] = [
     (0, "Auto (3+ Controllers)"),
     (1, "Disabled"),
     (2, "Port 1 Multitap"),
@@ -34,12 +34,12 @@ private let multitapModes: [(id: Int, title: String)] = [
     (4, "Port 1 + Port 2 Multitap"),
 ]
 
-private func multitapModeTitle(_ id: Int) -> String {
+func multitapModeTitle(_ id: Int) -> String {
     multitapModes.first(where: { $0.id == id })?.title ?? "Auto"
 }
 
 // SDL_GamepadButton → display name (matches SDL3 enum order)
-private func sdlButtonName(_ idx: Int) -> String {
+func sdlButtonName(_ idx: Int) -> String {
     switch idx {
     case -1: return "None"
     case 0:  return "A / Cross"
@@ -304,6 +304,10 @@ struct GamepadSettingsView: View {
         ) {
             toggleCapture(for: btn.id)
         }
+#if !ARMSX2_APP_STORE
+        .ps2Details("Tap a row, then press a button.",
+                    value: isCapturing ? "Press a button..." : sdlButtonName(currentSDL))
+#endif
         .settingsRowBackground(
             rowID: "settings.game-controller.mapping.\(btn.id)", isCapturing: isCapturing
         )

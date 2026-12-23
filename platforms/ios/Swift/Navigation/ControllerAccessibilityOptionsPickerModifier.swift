@@ -50,6 +50,9 @@ private struct ControllerAccessibilityOptionsPickerModifier<Selection: Hashable>
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
             }
+#if !ARMSX2_APP_STORE
+            .ps2Choice(navigationID, label, selection: $selection, options: options)
+#endif
     }
 
     private func moveSelection(by offset: Int) {

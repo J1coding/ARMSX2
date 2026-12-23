@@ -4,7 +4,9 @@
 #import "ARMSX2BridgeInternal.h"
 
 #include "Config.h"
+#include "SIO/Memcard/MemcardBackup.h"
 #include "SIO/Memcard/MemoryCardFile.h"
+#include "SIO/Memcard/MemoryCardFolder.h"
 #include "VMManager.h"
 #include "pcsx2/INISettingsInterface.h"
 #include "common/FileSystem.h"
@@ -12,6 +14,8 @@
 #include "common/ZipHelpers.h"
 
 #include "IOSRuntime.h"
+
+#include <memory>
 
 static NSString* ARMSX2SanitizedMemoryCardName(NSString* name)
 {
@@ -51,6 +55,81 @@ static MemoryCardFileType ARMSX2MemoryCardFileTypeForSizeMB(NSInteger sizeMB)
     }
 }
 
+// Where the superblock of a folder card is: "" at the top of the archive, or "NAME/" in its one folder with one.
+static std::optional<std::string> ARMSX2FolderCardRoot(zip_t* archive, zip_int64_t count)
+{
+    static constexpr std::string_view superblock = "_pcsx2_superblock";
+    std::optional<std::string> root;
+    for (zip_int64_t i = 0; i < count; i++) {
+        const char* const raw = zip_get_name(archive, static_cast<zip_uint64_t>(i), ZIP_FL_ENC_GUESS);
+        const std::string_view name = raw ? raw : "";
+        if (!name.ends_with(superblock) || name.starts_with("__MACOSX/"))
+            continue;
+        const std::string_view folder = name.substr(0, name.size() - superblock.size());
+        if (folder.empty())
+            return std::string();
+        if (folder.find('/') != folder.size() - 1)
+            continue;
+        if (root.has_value())
+            return std::nullopt;
+        root = folder;
+    }
+    return root;
+}
+
+static NSString* ARMSX2ExtractFolderCard(zip_t* archive, zip_int64_t count, const std::string& root, NSURL* archiveURL, NSString* directory)
+{
+    // More than a full 8 MB card can hold, in files and in bytes.
+    static constexpr zip_int64_t kMaxEntries = 20000;
+    static const zip_uint64_t kMaxFolderCardBytes = 128 * 1024 * 1024;
+
+    NSString* name = root.empty() ? archiveURL.lastPathComponent.stringByDeletingPathExtension :
+                                    ARMSX2NSStringFromStdString(root.substr(0, root.size() - 1));
+    // The core only lists cards by their file type.
+    if (![name.pathExtension.lowercaseString isEqualToString:@"ps2"])
+        name = [name stringByAppendingPathExtension:@"ps2"];
+    NSFileManager* files = NSFileManager.defaultManager;
+    NSString* destination = [directory stringByAppendingPathComponent:name];
+    if (count > kMaxEntries || name.length == 0 || [name hasPrefix:@"."] || [files fileExistsAtPath:destination])
+        return nil;
+
+    zip_uint64_t bytes = 0;
+    bool ok = [files createDirectoryAtPath:destination withIntermediateDirectories:YES attributes:nil error:nil];
+    for (zip_int64_t i = 0; ok && i < count; i++) {
+        zip_stat_t stat = {};
+        if (zip_stat_index(archive, static_cast<zip_uint64_t>(i), ZIP_FL_ENC_GUESS, &stat) != 0 || !stat.name) {
+            ok = false;
+            break;
+        }
+        const std::string_view entry = stat.name;
+        if (!entry.starts_with(root) || entry.ends_with('/') || entry.starts_with("__MACOSX/"))
+            continue;
+        const std::string relative(entry.substr(root.size()));
+        if (relative.starts_with('/') || relative.find("..") != std::string::npos || relative.find('\\') != std::string::npos)
+            continue;
+        auto file = zip_fopen_index_managed(archive, static_cast<zip_uint64_t>(i), ZIP_FL_ENC_GUESS);
+        const std::optional<std::vector<u8>> data =
+            file && (stat.valid & ZIP_STAT_SIZE) && stat.size <= kMaxFolderCardBytes ? ReadBinaryFileInZip(file.get()) : std::nullopt;
+        if (!data.has_value() || data->size() > kMaxFolderCardBytes - bytes) {
+            ok = false;
+            break;
+        }
+        bytes += data->size();
+        NSString* path = [destination stringByAppendingPathComponent:ARMSX2NSStringFromStdString(relative)];
+        ok = [files createDirectoryAtPath:path.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:nil] &&
+             [[NSData dataWithBytes:data->data() length:data->size()] writeToFile:path atomically:NO];
+    }
+    if (!ok) {
+        [files removeItemAtPath:destination error:nil];
+        return nil;
+    }
+    NSLog(@"[ARMSX2 iOS Memcards] Extracted folder card %@ from %@", name, archiveURL.lastPathComponent);
+    return name;
+}
+
+@implementation ARMSX2MemoryCardBackup
+@end
+
 @implementation ARMSX2Bridge (MemoryCards)
 
 + (nullable NSData *)saveFileInArchive:(nonnull NSURL *)archiveURL {
@@ -75,6 +154,11 @@ static MemoryCardFileType ARMSX2MemoryCardFileTypeForSizeMB(NSInteger sizeMB)
 }
 
 + (nullable NSString *)extractMemoryCardArchiveAtURL:(nonnull NSURL *)archiveURL {
+    return [self extractMemoryCardArchiveAtURL:archiveURL toDirectory:[self memoryCardDirectory]];
+}
+
++ (nullable NSString *)extractMemoryCardArchiveAtURL:(nonnull NSURL *)archiveURL
+                                         toDirectory:(nonnull NSString *)memcardDir {
     static const zip_uint64_t kMaxMemcardEntryBytes = 128 * 1024 * 1024;
     static const zip_int64_t kMaxMemcardTotalEntries = 64;
 
@@ -91,13 +175,14 @@ static MemoryCardFileType ARMSX2MemoryCardFileTypeForSizeMB(NSInteger sizeMB)
     }
 
     const zip_int64_t count = zip_get_num_entries(zf.get(), 0);
+    if (const std::optional<std::string> root = ARMSX2FolderCardRoot(zf.get(), count))
+        return ARMSX2ExtractFolderCard(zf.get(), count, *root, archiveURL, memcardDir);
     if (count > kMaxMemcardTotalEntries) {
         NSLog(@"[ARMSX2 iOS Memcards] Archive has too many entries (%lld); skipping %@.",
               static_cast<long long>(count), archiveURL.lastPathComponent);
         return nil;
     }
 
-    NSString *memcardDir = [self memoryCardDirectory];
     for (zip_uint64_t i = 0; i < static_cast<zip_uint64_t>(std::max<zip_int64_t>(count, 0)); i++) {
         zip_stat_t stat = {};
         if (zip_stat_index(zf.get(), i, ZIP_FL_ENC_GUESS, &stat) != 0 || !stat.name)
@@ -269,6 +354,91 @@ static MemoryCardFileType ARMSX2MemoryCardFileTypeForSizeMB(NSInteger sizeMB)
 
     NSLog(@"[ARMSX2Bridge] MemoryCard delete name=%@ result=%d", name, ok ? 1 : 0);
     return ok ? YES : NO;
+}
+
+#pragma mark - Changing a card's saves
+
++ (BOOL)areMemoryCardsClosed {
+    return VMManager::GetState() == VMState::Shutdown;
+}
+
++ (BOOL)convertMemoryCardAtPath:(nonnull NSString *)source toPath:(nonnull NSString *)destination {
+    const std::string from(source.UTF8String ?: ""), to(destination.UTF8String ?: "");
+    if (from.empty() || to.empty() || FileSystem::FileExists(to.c_str()) || FileSystem::DirectoryExists(to.c_str()))
+        return NO;
+
+    Pcsx2Config::McdOptions config;
+    config.Enabled = true;
+    config.Type = MemoryCardType::Folder;
+    // On the heap: it holds the card's whole FAT, half of what a worker thread's stack has.
+    const auto card = std::make_unique<FolderMemoryCard>();
+
+    if (FileSystem::DirectoryExists(from.c_str())) {
+        card->Open(from, config, (8 * 1024 * 1024) / FolderMemoryCard::ClusterSize, false, "");
+        if (!card->IsFormatted() || card->GetSizeInClusters() * FolderMemoryCard::ClusterSizeRaw != FolderMemoryCard::TotalSizeRaw) {
+            card->Close(false);
+            return NO;
+        }
+        std::vector<u8> data(FolderMemoryCard::TotalSizeRaw);
+        for (u32 address = 0; address < data.size(); address += FolderMemoryCard::PageSizeRaw)
+            card->Read(data.data() + address, address, FolderMemoryCard::PageSizeRaw);
+        card->Close(false);
+        return FileSystem::WriteBinaryFile(to.c_str(), data.data(), data.size()) ? YES : NO;
+    }
+
+    std::optional<std::vector<u8>> data = FileSystem::ReadBinaryFile(from.c_str());
+    if (!data.has_value() || data->size() != static_cast<size_t>(FolderMemoryCard::TotalSizeRaw))
+        return NO;
+    // Played through once with nothing written, so a damaged card fails before it leaves files behind.
+    for (const bool simulated : {true, false}) {
+        card->Open(to, config, 0, false, "", simulated);
+        for (u32 address = 0; address < data->size(); address += FolderMemoryCard::PageSizeRaw)
+            card->Save(data->data() + address, address, FolderMemoryCard::PageSizeRaw);
+        card->Close();
+    }
+    return YES;
+}
+
++ (BOOL)backUpMemoryCardAtPath:(nonnull NSString *)path {
+    if (![self areMemoryCardsClosed])
+        return NO;
+    MemcardBackup::Store store(path.stringByDeletingLastPathComponent.UTF8String ?: "",
+                               MemcardBackup::Store::ForDataRoot().BackupsDir());
+    std::string error;
+    const std::optional<MemcardBackup::Snapshot> kept =
+        store.BackUpNow(path.lastPathComponent.UTF8String ?: "", std::string(), &error);
+    if (kept.has_value() && kept->healthy && !kept->hash.empty())
+        return YES;
+    NSLog(@"[ARMSX2Bridge] MemoryCard backup failed name=%@: %s", path.lastPathComponent, error.c_str());
+    return NO;
+}
+
++ (nonnull NSArray<ARMSX2MemoryCardBackup *> *)memoryCardBackupsForCardNamed:(nonnull NSString *)name {
+    NSMutableArray<ARMSX2MemoryCardBackup *>* found = [NSMutableArray array];
+    for (const MemcardBackup::Snapshot& snapshot : MemcardBackup::Store::ForDataRoot().List(name.UTF8String ?: "")) {
+        ARMSX2MemoryCardBackup* backup = [ARMSX2MemoryCardBackup new];
+        backup.path = ARMSX2NSStringFromStdString(snapshot.path);
+        backup.takenAt = [NSDate dateWithTimeIntervalSince1970:static_cast<double>(snapshot.taken_at_ms) / 1000.0];
+        backup.sizeBytes = snapshot.size_bytes;
+        backup.healthy = snapshot.healthy;
+        backup.game = ARMSX2NSStringFromStdString(snapshot.game);
+        [found addObject:backup];
+    }
+    return found;
+}
+
++ (BOOL)restoreMemoryCardBackupAtPath:(nonnull NSString *)path cardNamed:(nonnull NSString *)name {
+    if (![self areMemoryCardsClosed])
+        return NO;
+    MemcardBackup::Store store = MemcardBackup::Store::ForDataRoot();
+    for (const MemcardBackup::Snapshot& snapshot : store.List(name.UTF8String ?: "")) {
+        if (snapshot.path != path.UTF8String)
+            continue;
+        const MemcardBackup::Outcome outcome = store.Restore(snapshot);
+        NSLog(@"[ARMSX2Bridge] MemoryCard restore name=%@ result=%d: %s", name, outcome.ok ? 1 : 0, outcome.detail.c_str());
+        return outcome.ok ? YES : NO;
+    }
+    return NO;
 }
 
 @end

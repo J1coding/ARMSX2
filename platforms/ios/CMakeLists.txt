@@ -262,6 +262,8 @@ if(ARMSX2_HAVE_LIBRASHADER)
 		IMPORTED_LOCATION "${ARMSX2_LIBRASHADER_LIB}"
 		INTERFACE_INCLUDE_DIRECTORIES "${ARMSX2_LIBRASHADER_INCLUDE}")
 endif()
+# PS2 Mode's players only: the core links none of it.
+add_subdirectory(3rdparty/ffmpeg)
 # One Release core serves every app configuration.
 foreach(armsx2_config DEBUG RELWITHDEBINFO MINSIZEREL)
 	set(CMAKE_MAP_IMPORTED_CONFIG_${armsx2_config} Release)
@@ -536,6 +538,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
 		# The core's define stops at its archives; the bridge's capability query needs its own.
 		target_compile_definitions(ARMSX2iOS PRIVATE ARMSX2_HAS_LIBRASHADER=1)
 	endif()
+	if(ARMSX2_HAVE_FFMPEG)
+		target_link_libraries(ARMSX2iOS PRIVATE ps2_ffmpeg)
+		target_compile_definitions(ARMSX2iOS PRIVATE ARMSX2_HAS_FFMPEG=1)
+		target_sources(ARMSX2iOS PRIVATE "${ARMSX2_FFMPEG_LICENSE}")
+		set_source_files_properties("${ARMSX2_FFMPEG_LICENSE}" PROPERTIES GENERATED TRUE MACOSX_PACKAGE_LOCATION Resources)
+	endif()
 
 	# Discord's SDK is proprietary and never in the tree. The app dlopens the MIT ARMSX2Discord.framework and links
 	# neither it nor the SDK; a build without the SDK simply has no Discord.
@@ -702,16 +710,31 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
 	# The texture upscaler's filter set, read from <Resources>/upscale/raisr/ps2 at run time.
 	file(GLOB_RECURSE IOS_UPSCALE_RESOURCES "${ARMSX2_SHARED_RESOURCES}/upscale/*")
 	armsx2_require_files(IOS_UPSCALE_RESOURCES)
+	set(IOS_STRING_CATALOG "${CMAKE_SOURCE_DIR}/assets/resources/Localizable.xcstrings")
+	if(ARMSX2_APP_STORE)
+		# The App Store build has no PS2 Mode, so it leaves out the texts that name it.
+		set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${IOS_STRING_CATALOG}")
+		execute_process(
+			COMMAND ${ARMSX2_PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/app_store_strings.py
+				"${IOS_STRING_CATALOG}" "${CMAKE_BINARY_DIR}/Localizable.xcstrings"
+			COMMAND_ERROR_IS_FATAL ANY
+		)
+		set(IOS_STRING_CATALOG "${CMAKE_BINARY_DIR}/Localizable.xcstrings")
+	endif()
 	set(IOS_TOP_LEVEL_RESOURCES
 		"${ARMSX2_SHARED_RESOURCES}/GameIndex.yaml"
 		"${ARMSX2_SHARED_RESOURCES}/RedumpDatabase.yaml"
 		"${ARMSX2_SHARED_RESOURCES}/game_controller_db.txt"
 		"${ARMSX2_ROOT}/bin/resources-overlay/armsx2_overrides.yaml"
 		"${CMAKE_SOURCE_DIR}/assets/resources/patches.zip"
-		"${CMAKE_SOURCE_DIR}/assets/resources/Localizable.xcstrings"
+		"${IOS_STRING_CATALOG}"
 		"${CMAKE_SOURCE_DIR}/assets/resources/Purple-Milk.armsx2-theme.json"
 		"${CMAKE_SOURCE_DIR}/assets/resources/Ender-Pearl-Pul.armsx2-theme.json"
 	)
+	if(NOT ARMSX2_APP_STORE)
+		# PS2 Mode: which game a save icon's shape belongs to.
+		list(APPEND IOS_TOP_LEVEL_RESOURCES "${ARMSX2_ROOT}/platforms/android/app/src/main/assets/memcard/icon_shapes.txt")
+	endif()
 
 	target_sources(ARMSX2iOS PRIVATE ${METAL_SHADERS} ${FONTS} ${IOS_SHADER_RESOURCES})
 	set_source_files_properties(${METAL_SHADERS} PROPERTIES

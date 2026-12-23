@@ -46,6 +46,9 @@ struct SettingsToggle: View {
         .controllerAccessibilityToggleTarget(
             id: id, label: SettingsStore.shared.localized(title), isOn: $isOn
         )
+#if !ARMSX2_APP_STORE
+        .ps2Details(line, info, value: value)
+#endif
         .settingsRowBackground(rowID: id)
     }
 }
@@ -108,6 +111,9 @@ struct SettingsPicker<Value: Hashable>: View {
             selection: $selection,
             options: localizedOptions
         )
+#if !ARMSX2_APP_STORE
+        .ps2Details(line, info)
+#endif
         .settingsRowBackground(rowID: id)
     }
 }
@@ -165,6 +171,12 @@ struct SettingsLink: View {
         .controllerAccessibilityActionTarget(
             id: id, label: SettingsStore.shared.localized(title), action: open
         )
+#if !ARMSX2_APP_STORE
+        .ps2Row(id, SettingsStore.shared.localized(title), value: value.map(SettingsStore.shared.localized)) {
+            PS2SettingsHost.kind(pane, at: row, $0)
+        }
+        .ps2Details(line)
+#endif
         .settingsRowBackground(rowID: id)
     }
 
@@ -219,6 +231,9 @@ struct SettingsButton: View {
         .controllerAccessibilityActionTarget(
             id: id, label: SettingsStore.shared.localized(title), action: action
         )
+#if !ARMSX2_APP_STORE
+        .ps2Details(line, info)
+#endif
         .settingsRowBackground(rowID: id)
     }
 }
@@ -243,6 +258,9 @@ struct SettingsLabel: View {
             Spacer(minLength: 0)
             SettingsInfoButton(title: title, text: info)
         }
+#if !ARMSX2_APP_STORE
+        .ps2Line(SettingsStore.shared.localized(title), line.map(SettingsStore.shared.localized))
+#endif
     }
 }
 

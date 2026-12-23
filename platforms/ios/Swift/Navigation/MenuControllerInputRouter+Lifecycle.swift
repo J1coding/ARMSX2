@@ -228,6 +228,10 @@ extension MenuControllerInputRouter {
 
     func prepareControllerNavigationForInput() -> Bool {
         if isControllerNavigationEnabled { return true }
+#if !ARMSX2_APP_STORE
+        // PS2 Mode takes touch and the controller side by side, so it never asks to switch.
+        if frontmostManualNavigationCapture?.key == MenuControllerNavigationCaptureOwner.ps2Mode { return true }
+#endif
         guard pendingNavigationModeSwitchRequest == nil else { return false }
         if UIFrameRateSettings.shared.asksBeforeControllerNavigation {
             publishNavigationModeSwitchRequest(.controller)

@@ -43,6 +43,30 @@ typedef NS_ENUM(NSInteger, ARMSX2PadButton) {
 @property (nonatomic, strong, nullable) NSData *previewPNGData;
 @end
 
+@interface ARMSX2MemoryCardBackup : NSObject
+@property (nonatomic, copy, nonnull) NSString *path;
+@property (nonatomic, strong, nonnull) NSDate *takenAt;
+/// Of the card's contents, not of the kept file.
+@property (nonatomic, assign) unsigned long long sizeBytes;
+@property (nonatomic, assign, getter=isHealthy) BOOL healthy;
+/// The serial of the game that was starting, or empty.
+@property (nonatomic, copy, nonnull) NSString *game;
+@end
+
+/// Reads a game's disc image in any form the core can (ISO, CHD, CSO, ZSO, GZ), apart from the running game's.
+@interface ARMSX2DiscReader : NSObject
+- (nullable instancetype)initWithPath:(nonnull NSString *)path;
+- (nonnull instancetype)init NS_UNAVAILABLE;
+/// The 2048 data bytes of each of `count` sectors from `sector`; shorter where the disc ends or can't be read.
+- (nonnull NSData *)readSectors:(NSInteger)count from:(NSInteger)sector NS_SWIFT_NAME(read(sectors:from:));
+@end
+
+/// Unpacks a small zstd file held whole in memory.
+@interface ARMSX2Zstd : NSObject
+/// Nil when it is damaged, does not say its size, or unpacks to more than `limit` bytes.
++ (nullable NSData *)decompress:(nonnull NSData *)data limit:(NSInteger)limit NS_SWIFT_NAME(decompress(_:limit:));
+@end
+
 @interface ARMSX2BIOSInfo : NSObject
 @property (nonatomic, copy, nonnull) NSString *fileName;
 @property (nonatomic, copy, nonnull) NSString *filePath;
@@ -234,6 +258,9 @@ typedef void (^ARMSX2RetroAchievementsLeaderboardCompletion)(NSArray<NSDictionar
 + (BOOL)hasBIOS;
 + (void)requestVMBoot;
 + (void)requestVMBootLoadingLastSaveState:(BOOL)loadLastSaveState NS_SWIFT_NAME(requestVMBoot(loadLastSaveState:));
+/// With `saveStatePath`, the game starts from that state instead, if it is one of its own.
++ (void)requestVMBootLoadingLastSaveState:(BOOL)loadLastSaveState saveStatePath:(nullable NSString *)saveStatePath
+    NS_SWIFT_NAME(requestVMBoot(loadLastSaveState:saveStatePath:));
 
 // DEV9 / Network
 + (nonnull NSArray<NSString *> *)dev9NetworkAdapters;
@@ -264,6 +291,7 @@ typedef void (^ARMSX2RetroAchievementsLeaderboardCompletion)(NSArray<NSDictionar
 
 // BIOS management
 + (nonnull NSString *)biosDirectory;
++ (BOOL)isBIOSAtPath:(nonnull NSString *)path NS_SWIFT_NAME(isBIOS(atPath:));
 + (nonnull NSArray<ARMSX2BIOSInfo *> *)availableBIOSInfos;
 + (nonnull NSString *)defaultBIOSName;
 + (void)setDefaultBIOS:(nonnull NSString *)biosName;
@@ -350,6 +378,8 @@ typedef void (^ARMSX2RetroAchievementsLeaderboardCompletion)(NSArray<NSDictionar
 
 // PNACH cheats/patches (pass nil for isoName to target the running game)
 + (nullable NSString *)pnachPathForISO:(nullable NSString *)isoName asCheat:(BOOL)asCheat NS_SWIFT_NAME(pnachPath(forISO:asCheat:));
+// The patches ARMSX2 ships for a game; nil without any.
++ (nullable NSString *)bundledPatchesForISO:(nullable NSString *)isoName NS_SWIFT_NAME(bundledPatches(forISO:));
 + (void)reloadPatches;
 
 // Per-game patch/cheat enable lists (stored in the per-game INI under [Cheats]/Enable
@@ -427,6 +457,9 @@ extern NSString *_Nonnull const ARMSX2ChdErrorDomain;
 // Save states
 + (BOOL)hasValidSaveStateGame;
 + (nonnull NSArray<ARMSX2SaveStateSlotInfo *> *)saveStateSlots;
+/// Every game's state files are in it, named "SERIAL (CRC).NN.p2s".
++ (nonnull NSString *)saveStateDirectory;
++ (nullable NSData *)saveStatePreviewPNGAtPath:(nonnull NSString *)path NS_SWIFT_NAME(saveStatePreviewPNG(atPath:));
 /// `backupToken` names the older state the save moved to .backup, or is nil when the slot was empty.
 + (void)saveStateToSlot:(NSInteger)slot
              completion:(nullable void (^)(BOOL saved, NSString *_Nullable backupToken))completion
@@ -468,6 +501,8 @@ extern NSString *_Nonnull const ARMSX2ChdErrorDomain;
 // Extracts the first .ps2 file from a ZIP into the memory-card directory.
 + (nullable NSString *)extractMemoryCardArchiveAtURL:(nonnull NSURL *)archiveURL
     NS_SWIFT_NAME(extractMemoryCardArchive(at:));
++ (nullable NSString *)extractMemoryCardArchiveAtURL:(nonnull NSURL *)archiveURL toDirectory:(nonnull NSString *)memcardDir
+    NS_SWIFT_NAME(extractMemoryCardArchive(at:toDirectory:));
 
 // Memory card management
 + (nonnull NSString *)memoryCardDirectory;
@@ -476,6 +511,19 @@ extern NSString *_Nonnull const ARMSX2ChdErrorDomain;
 + (void)setMemoryCardName:(nonnull NSString *)name forSlot:(NSInteger)slot enabled:(BOOL)enabled NS_SWIFT_NAME(setMemoryCard(name:forSlot:enabled:));
 + (BOOL)createMemoryCardNamed:(nonnull NSString *)name sizeMB:(NSInteger)sizeMB folder:(BOOL)folder NS_SWIFT_NAME(createMemoryCard(named:sizeMB:folder:));
 + (BOOL)deleteMemoryCardNamed:(nonnull NSString *)name NS_SWIFT_NAME(deleteMemoryCard(named:));
+
+/// No game is running, starting or stopping, so nothing holds a card open. Any thread.
++ (BOOL)areMemoryCardsClosed;
+/// The 8 MB file card at `source` as a folder card at `destination`, or a formatted folder card as an 8 MB file
+/// card. `destination` must not exist. A save with no place on the new card is left out: compare the two after.
+/// Blocks for a moment, so never from the main thread.
++ (BOOL)convertMemoryCardAtPath:(nonnull NSString *)source toPath:(nonnull NSString *)destination NS_SWIFT_NAME(convertMemoryCard(atPath:toPath:));
+/// Keeps a formatted card as it is now in memcard-backups. NO when nothing was kept. Blocks, as above.
++ (BOOL)backUpMemoryCardAtPath:(nonnull NSString *)path NS_SWIFT_NAME(backUpMemoryCard(atPath:));
+/// Newest first.
++ (nonnull NSArray<ARMSX2MemoryCardBackup *> *)memoryCardBackupsForCardNamed:(nonnull NSString *)name NS_SWIFT_NAME(memoryCardBackups(forCard:));
+/// Puts a kept copy back over the card, which is kept as it was first. Refused while a game is open.
++ (BOOL)restoreMemoryCardBackupAtPath:(nonnull NSString *)path cardNamed:(nonnull NSString *)name NS_SWIFT_NAME(restoreMemoryCardBackup(atPath:card:));
 
 @end
 
@@ -499,6 +547,10 @@ extern NSString *_Nonnull const ARMSX2ChdErrorDomain;
 + (void)setRetroAchievementsOverlays:(BOOL)enabled;
 // key is the [Achievements] ini key: LBOverlays, SoundEffects, BonusSets, EncoreMode, SpectatorMode or UnofficialTestMode.
 + (void)setRetroAchievementsSetting:(nonnull NSString *)key enabled:(BOOL)enabled NS_SWIFT_NAME(setRetroAchievementsSetting(_:enabled:));
+// 0 top left to 8 bottom right, row by row.
++ (void)setRetroAchievementsOverlayPosition:(int)position NS_SWIFT_NAME(setRetroAchievementsOverlayPosition(_:));
+// The sets RetroAchievements loads with a disc, as {"sets":[{"id","gameId","type","title"}]}; empty without an answer.
++ (void)fetchRetroAchievementsSetsForImage:(nonnull NSString *)path completion:(void (^ _Nonnull)(NSString * _Nonnull json))completion NS_SWIFT_NAME(fetchRetroAchievementsSets(forImage:completion:));
 // NotificationsDuration or LeaderboardsDuration, in seconds; the core clamps it to 3...30.
 + (void)setRetroAchievementsDuration:(nonnull NSString *)key seconds:(int)seconds NS_SWIFT_NAME(setRetroAchievementsDuration(_:seconds:));
 + (void)loginRetroAchievementsWithUsername:(nonnull NSString *)username password:(nonnull NSString *)password completion:(nullable ARMSX2RetroAchievementsCompletion)completion NS_SWIFT_NAME(loginRetroAchievements(username:password:completion:));

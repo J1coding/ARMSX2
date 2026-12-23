@@ -290,6 +290,9 @@ struct StorageSettingsView: View {
     @State private var showExternalFolderPicker = false
     @State private var externalActionMessage: String?
     @Environment(\.menuControllerInputRouter) private var controllerInput
+#if !ARMSX2_APP_STORE
+    @Environment(\.ps2Collector) private var ps2Collector
+#endif
 
     private var controllerTargetOrder: [String] {
         let cleanupActions = [
@@ -315,13 +318,13 @@ struct StorageSettingsView: View {
                 }
 
                 SettingsGroup("Usage") {
-                    LabeledContent(settings.localized("App Cache"), value: formatBytes(report.appCacheBytes))
-                    LabeledContent(settings.localized("Texture Dumps"), value: formatBytes(report.textureDumpBytes))
-                    LabeledContent(settings.localized("Diagnostic Logs"), value: formatBytes(report.diagnosticLogBytes))
-                    LabeledContent(settings.localized("State Safety Backups"), value: formatBytes(report.stateSafetyBackupBytes))
-                    LabeledContent(settings.localized("Generated Total"), value: formatBytes(report.totalGeneratedBytes))
+                    usage("App Cache", report.appCacheBytes)
+                    usage("Texture Dumps", report.textureDumpBytes)
+                    usage("Diagnostic Logs", report.diagnosticLogBytes)
+                    usage("State Safety Backups", report.stateSafetyBackupBytes)
+                    usage("Generated Total", report.totalGeneratedBytes)
                     if report.graphicsCaptureBytes > 0 {
-                        LabeledContent(settings.localized("Graphics Captures"), value: formatBytes(report.graphicsCaptureBytes))
+                        usage("Graphics Captures", report.graphicsCaptureBytes)
                     }
 
                     SettingsButton("Refresh Storage Usage", id: "settings.storage.refresh", icon: "arrow.clockwise") {
@@ -471,6 +474,14 @@ struct StorageSettingsView: View {
             await refreshReport()
         }
         .onChange(of: externalActionMessage) { _, _ in
+#if !ARMSX2_APP_STORE
+            if let ps2Collector, let message = externalActionMessage {
+                // Out of sight here, so PS2 Mode says it.
+                externalActionMessage = nil
+                ps2Collector.tell(settings.localized(message), isError: false)
+                return
+            }
+#endif
             updateExternalGamesAlertCapture()
         }
         .onChange(of: controllerInput?.hasConnectedController) { _, _ in
@@ -552,7 +563,10 @@ struct StorageSettingsView: View {
             settings.localized("External Games"),
             isPresented: Binding(
                 get: {
-                    externalActionMessage != nil
+#if !ARMSX2_APP_STORE
+                    guard ps2Collector == nil else { return false }
+#endif
+                    return externalActionMessage != nil
                         && !showsExternalGamesControllerAlert
                 },
                 set: { if !$0 { externalActionMessage = nil } }
@@ -567,8 +581,18 @@ struct StorageSettingsView: View {
     }
 
     private var showsExternalGamesControllerAlert: Bool {
-        externalActionMessage != nil
+#if !ARMSX2_APP_STORE
+        guard ps2Collector == nil else { return false }
+#endif
+        return externalActionMessage != nil
             && controllerInput?.hasConnectedController == true
+    }
+
+    private func usage(_ title: String, _ bytes: Int64) -> some View {
+        LabeledContent(settings.localized(title), value: formatBytes(bytes))
+#if !ARMSX2_APP_STORE
+            .ps2Line(settings.localized(title), formatBytes(bytes))
+#endif
     }
 
     @MainActor

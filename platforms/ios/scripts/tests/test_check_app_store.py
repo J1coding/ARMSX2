@@ -206,6 +206,8 @@ class CheckAppStoreTests(unittest.TestCase):
             info = _clean_info()
             info["LSApplicationQueriesSchemes"] = ["AltStore"]
             app = _make_clean_bundle(tmp, info=info, binary_bytes=b"LiveContainer")
+            (app / "de.lproj").mkdir()
+            (app / "de.lproj" / "Localizable.strings").write_bytes(plistlib.dumps({"PS2 Mode": "PS2-Modus"}))
             out = io.StringIO()
             with (
                 mock.patch.object(
@@ -220,6 +222,7 @@ class CheckAppStoreTests(unittest.TestCase):
             self.assertEqual(rc, 1)
             text = out.getvalue()
             self.assertIn("error: App Store check: links _ptrace", text)
+            self.assertIn("error: App Store check: de.lproj/Localizable.strings names PS2 Mode", text)
             self.assertIn("error: App Store check: holds the text 'livecontainer'", text)
             self.assertIn("error: App Store check: Info.plist asks for the scheme AltStore", text)
             self.assertIn(

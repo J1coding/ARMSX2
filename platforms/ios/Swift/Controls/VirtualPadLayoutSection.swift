@@ -63,6 +63,16 @@ struct VirtualPadLayoutSection: View {
                             settings.localized("Layout Options") + " \(preset.title)"
                         )
                         .controllerAccessibilityMenuTarget(id: "vpad.layout.\(preset.id)", label: preset.title)
+#if !ARMSX2_APP_STORE
+                        .ps2Menu("vpad.layout.\(preset.id)", preset.title, [
+                            PS2Option(title: ps2Text("Rename Layout")) {
+                                layoutPendingRename = preset
+                                layoutRenameDraft = preset.title
+                            },
+                            PS2Option(title: ps2Text("Share Layout")) { exportLayout(preset) },
+                            PS2Option(title: ps2Text("Delete Layout")) { layoutPendingDelete = preset },
+                        ])
+#endif
                     }
                 }
             }

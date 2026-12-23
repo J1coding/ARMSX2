@@ -61,6 +61,16 @@ struct VirtualPadCustomSkinSection: View {
                             Image(systemName: "ellipsis.circle")
                         }
                         .controllerAccessibilityMenuTarget(id: "vpad.skin.\(skin.id)", label: skin.displayName)
+#if !ARMSX2_APP_STORE
+                        .ps2Menu("vpad.skin.\(skin.id)", skin.displayName, [
+                            PS2Option(title: ps2Text("Set as Global Default")) { selectVirtualPadSkin(id: skin.id) },
+                            PS2Option(title: ps2Text("Rename Skin")) {
+                                skinPendingRename = skin
+                                skinRenameDraft = skin.displayName
+                            },
+                            PS2Option(title: ps2Text("Delete Skin")) { skinPendingDelete = skin },
+                        ])
+#endif
                     }
                 }
         }
