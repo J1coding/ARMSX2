@@ -97,6 +97,7 @@ final class GameSession {
             userVirtualPadVisible = true
             runtimeShortcutSpeedPercent = nil
             SaveStateAutoSave.shared.restart()
+            discs = [runningGameName].compactMap { $0 }
             continueOfferPending = !settings.automaticLoadLastSaveState && unfinishedGames.contains(runningGameName ?? "")
             // The library left the last game paused. A restart keeps the pause its menu may hold.
             if currentScreen == .menu { ARMSX2Bridge.setVMPaused(false) }
@@ -105,6 +106,8 @@ final class GameSession {
     }
     /// The game that just booted was cut off last time: iOS closed the app, it crashed or the battery died.
     @ObservationIgnored var continueOfferPending = false
+    /// The boot names of the discs this session had in its drive, the current one last. Auto-saves carry its serial.
+    @ObservationIgnored var discs: [String] = []
     /// Games with an Auto-save since their last Stop.
     private var unfinishedGames: [String] {
         get { UserDefaults.standard.stringArray(forKey: "ARMSX2iOSUnfinishedGames") ?? [] }
@@ -582,8 +585,8 @@ final class GameSession {
     }
 
     func didAutoSave() {
-        guard !vmShutdownPending, let runningGameName, !unfinishedGames.contains(runningGameName) else { return }
-        unfinishedGames.append(runningGameName)
+        guard !vmShutdownPending, runningGameName != nil, let disc = discs.last else { return }
+        unfinishedGames = unfinishedGames.filter { !discs.contains($0) } + [disc]
     }
 
     private func requestShutdownIfNeeded() {
@@ -596,7 +599,7 @@ final class GameSession {
         }
         guard !vmShutdownPending else { return }
         vmShutdownPending = true
-        unfinishedGames.removeAll { $0 == runningGameName }
+        unfinishedGames.removeAll { discs.contains($0) }
         watchStop()
         Task { @MainActor in
             // Undo can't reach a closed game, so a deleted state goes for good now.

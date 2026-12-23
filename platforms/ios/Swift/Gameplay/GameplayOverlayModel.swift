@@ -392,6 +392,7 @@ final class GameplayOverlayModel {
         ARMSX2Bridge.changeDisc(toISO: discName) { [self] success in
             Task { @MainActor in
                 if success {
+                    session.discs.append(discName)
                     feedback.presentStatusMessage(String(format: settings.localized("%@ inserted. Use the game's disc-swap prompt if needed."),
                                                          (discName as NSString).lastPathComponent))
                 } else {
