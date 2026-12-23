@@ -91,9 +91,8 @@ PadMacroInput ARMSX2PollPadMacros(PadBase* pad)
             pad->Set(s_padButtonMap[i], g_touchPadState[s_padButtonMap[i]] ? 1.0f : 0.0f);
     }
     s_padMacroButtons = input.buttons;
-    // Only where a finger has not moved the stick since.
-    if (s_padMacroSticks != PadMacroInput::CENTRED && ARMSX2PadSticks(pad) == s_padMacroSticks)
-        ARMSX2SetPadSticks(pad, s_playerSticks);
+    if (s_padMacroSticks != PadMacroInput::CENTRED)
+        ARMSX2SetPadSticks(pad, PadMacroInput::GiveBack(ARMSX2PadSticks(pad), s_padMacroSticks, s_playerSticks));
     s_padMacroSticks = PadMacroInput::CENTRED;
     return input;
 }
