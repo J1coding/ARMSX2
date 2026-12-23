@@ -56,6 +56,7 @@ extern ARMSX2GameView* g_gameRenderView;
 extern std::atomic<bool> s_vmThreadActive;          // true while VM is executing
 extern std::atomic<bool> s_requestVMBoot;           // signal VM thread to boot
 extern std::atomic<bool> s_requestVMStop;           // signal VM to stop from UI
+extern std::atomic<bool> s_vmPauseWanted;           // what the UI last asked for, also before the VM can pause
 extern std::mutex s_vmMutex;
 extern std::condition_variable s_vmCV;
 extern bool s_vmThreadCreated;                       // guarded by s_vmMutex

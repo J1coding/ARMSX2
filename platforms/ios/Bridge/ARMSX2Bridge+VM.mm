@@ -44,6 +44,7 @@
 }
 
 + (void)setVMPaused:(BOOL)paused {
+    s_vmPauseWanted.store(paused);
     if (!VMManager::HasValidVM())
         return;
 

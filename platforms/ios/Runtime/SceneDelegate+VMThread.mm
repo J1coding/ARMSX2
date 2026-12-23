@@ -599,6 +599,9 @@ static void ARMSX2PostVMDidShutdown(NSString* bootFailure = nil, NSString* detai
                     MTGS::ApplySettings();
                 VMManager::SetState(VMState::Running);
                 ARMSX2UpdateVU1Web();
+                if (s_vmPauseWanted.load())
+                    VMManager::SetPaused(true);
+                ARMSX2_PostRuntimeMenuStateChanged();
 
                 while (true) {
                     Host::PumpMessagesOnCPUThread();

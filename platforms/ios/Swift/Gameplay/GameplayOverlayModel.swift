@@ -97,9 +97,7 @@ final class GameplayOverlayModel {
 
         runtimeOverlayPauseActive = shouldPause
         updateIdleTimer()
-        if ARMSX2Bridge.isVMRunning() {
-            ARMSX2Bridge.setVMPaused(shouldPause)
-        }
+        ARMSX2Bridge.setVMPaused(shouldPause)
     }
 
     /// A paused game lets the screen sleep, but not under a controller: iOS only counts touches as use.

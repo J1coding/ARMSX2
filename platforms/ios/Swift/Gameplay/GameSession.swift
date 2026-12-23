@@ -94,6 +94,8 @@ final class GameSession {
             userVirtualPadVisible = true
             runtimeShortcutSpeedPercent = nil
             SaveStateAutoSave.shared.restart()
+            // The library left the last game paused. A restart keeps the pause its menu may hold.
+            if currentScreen == .menu { ARMSX2Bridge.setVMPaused(false) }
         }
     }
     /// The pad toggle and the speed shortcut outlive GameScreenView, which the menu unmounts.
@@ -459,9 +461,7 @@ final class GameSession {
     }
 
     func returnToMenu() {
-        if ARMSX2Bridge.isVMRunning() {
-            ARMSX2Bridge.setVMPaused(true)
-        }
+        ARMSX2Bridge.setVMPaused(true)
         cancelGameplayLaunchTransition()
         restoreMenuSystemChrome()
         currentScreen = .menu
