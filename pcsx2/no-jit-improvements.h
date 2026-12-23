@@ -40,7 +40,6 @@ namespace NoJITImprovements
 	static constexpr u32 POOL_CAPACITY = 524288;
 	static constexpr u32 kTrackedRamBytes = Ps2MemSize::TotalRam + Ps2MemSize::Scratch;
 	static constexpr u32 kTrackedPageCount = kTrackedRamBytes >> 12;
-	static constexpr u32 kCodePageBitmapWords = (kTrackedPageCount + 63) / 64;
 	static constexpr u32 kRomPageSentinel = 0xFFFFFFFFu;
 	static constexpr u32 kNoActiveBlock = 0xFFFFFFFEu;
 
@@ -52,11 +51,11 @@ namespace NoJITImprovements
 
 #if EE_TAPE_DIRECT_THREADED
 #define EE_ARGS \
-	const EeTapeOp *op, GPR_reg *gpr, const vtlb_private::VTLBVirtual *vmap, EeExecCtx *ctx, EEBlockHeader *blk, u64 br, u32 rem, u64 cycle
+	const EeTapeOp *op, GPR_reg *gpr, uptr ram, EeExecCtx *ctx, EEBlockHeader *blk, u64 br, s64 rem, u64 cycle, u64 v, u64 arg
 	using EeTapeFn = void EE_TAPE_CC (*)(EE_ARGS);
 #else
 #define EE_ARGS \
-	const EeTapeOp *op, GPR_reg *gpr, const vtlb_private::VTLBVirtual *vmap, EeExecCtx *ctx, EEBlockHeader *&blk, u64 &br, u32 &rem, u64 &cycle
+	const EeTapeOp *op, GPR_reg *gpr, uptr ram, EeExecCtx *ctx, EEBlockHeader *&blk, u64 &br, s64 &rem, u64 &cycle, u64 &v, u64 arg
 	using EeTapeFn = const EeTapeOp* (*)(EE_ARGS);
 #endif
 
@@ -84,39 +83,71 @@ namespace NoJITImprovements
 		BLOCK_FLAG_COUNTDOWN = 1u << 7, // addiu r, r, -1 and NOPs, closed by bne r, $zero back to the block's start
 	};
 
+	enum BlockState : u8
+	{
+		BLOCK_NONE,
+		BLOCK_STALE, // its page was written: usable again once its words turn out the same
+		BLOCK_CURRENT,
+	};
+
 	struct alignas(64) EEBlockHeader
 	{
 		u32 start_pc = 0;
 		u32 phys_page = 0;
-		u32 page_gen = 0;
+		const EeTapeOp* tape = nullptr; // where the tape enters the block: at its own ops, or at one that stops
+		u32 page_next = 0; // the next block of the page's list, or 0 when this one is in none
 		u32 pool_offset = 0;
-		u32 cache_gen = 0;
-		u16 taken_total = 0;
-		u16 not_taken_total = 0; // in a block without a branch: the fall-through's total
+		u16 taken_cost = 0; // the whole block in cycles, and kCostScaled
+		u16 not_taken_cost = 0; // in a block without a branch: the fall-through's
 		u32 hash_next = 0;
 		u8 instruction_count = 0;
 		u8 flags = 0;
 		u8 spin_misses : 7 = 0;
 		u8 goes_on : 1 = 0; // stops at the capacity with its issue path open, which fallthrough_link carries on
-		u8 skip_mpeg = 0;
+		u8 skip_mpeg : 1 = 0;
+		u8 state : 2 = 0; // BLOCK_NONE, or whether its page was written since it was built
 		EEBlockHeader* taken_link = nullptr;
 		EEBlockHeader* fallthrough_link = nullptr;
 		u32 taken_pc = 0;
 		u32 fallthrough_pc = 0;
-		u32 chain_pc = 0; // start_pc, or ~0 if no block may chain into this one
+
+		static constexpr u16 kCostScaled = 0x8000; // another EE cycle rate: the interpreter scales the cost
+		static u32 Eighths(u16 cost) { return (cost & ~kCostScaled) * 8u; }
 	};
 	static_assert(sizeof(EEBlockHeader) == 64);
+
+	// Takes the whole cycles out of raw, in eighths, scaled by the EE cycle rate. At least 1.
+	static __fi u32 ScaleBlockCycles(u32& raw, s8 cyclerate)
+	{
+		u32 scale_cycles = 0;
+
+		if (cyclerate == 0 || raw <= 40 || cyclerate < -99 || cyclerate > 3)
+			scale_cycles = raw >> 3;
+
+		else if (cyclerate > 1)
+			scale_cycles = raw >> (2 + cyclerate);
+
+		else if (cyclerate == 1)
+			scale_cycles = (raw >> 3) / 1.3f; // Adds a mild 30% increase in clockspeed for value 1.
+
+		else if (cyclerate == -1) // the mildest value.
+			// These values were manually tuned to yield mild speedup with high compatibility
+			scale_cycles = (raw <= 80 || raw > 168 ? 5 : 7) * raw / 32;
+
+		else
+			scale_cycles = ((5 + (-2 * (cyclerate + 1))) * raw) >> 5;
+
+		raw &= (cyclerate > 1) ? (0x1 << (cyclerate + 2)) - 1 : 0x7;
+		return (scale_cycles < 1) ? 1 : scale_cycles;
+	}
 
 	struct EeExecCtx
 	{
 		uptr eeMemBase = 0;
-		const u64* codePageBits = nullptr;
+		const u8* codePages = nullptr;
 		u32* cpuBlockCycles = nullptr;
-		const u32* pageGen = nullptr;
 		u32* lastBranchToPtr = nullptr;
-		u32 cacheGen = 0;
 		u32 eighths = 0;
-		u32 exitEighths = 0; // eighths, or 0 to send every taken exit through Slow_ScaledExit
 		u32 lastBranchTo = 0;
 		u8 waitLoopEnabled = 0;
 #ifdef PCSX2_RECOMPILER_TESTS
@@ -134,7 +165,7 @@ namespace NoJITImprovements
 		u32 eighths = 0;
 	};
 
-	alignas(64) extern u64 g_ee_code_page_bits[kCodePageBitmapWords];
+	alignas(64) extern u8 g_ee_code_pages[kTrackedPageCount];
 	extern u32 g_ee_pool_code[POOL_CAPACITY];
 	// The issue model's running total after each word of a block, its cached delay word included.
 	extern u16 g_ee_pool_prefix[POOL_CAPACITY];
@@ -147,7 +178,7 @@ namespace NoJITImprovements
 
 	EEBlockHeader* LookupOrBuildEEBlock(u32 pc);
 	u32 ExecuteEEBlockTape(
-		EEBlockHeader& block, u32* cpu_block_cycles, u32 eighths, u32* last_branch_to, bool chain
+		EEBlockHeader& block, u32* cpu_block_cycles, u32 eighths, u32* last_branch_to
 #ifdef PCSX2_RECOMPILER_TESTS
 		, u32 park_pc = 0xFFFFFFFFu, u32 chain_budget = 0xFFFFFFFFu
 #endif
@@ -155,14 +186,17 @@ namespace NoJITImprovements
 	void ResetEEBlockCache();
 	// Blocks starting at these PCs are entered only from the dispatcher, where the boot hooks run.
 	void SetChainBarrierPcs(const std::array<u32, 4>& pcs);
+	void OnMapChanged(u32 vaddr, u32 size); // after any change to the page table
 	void InvalidateEEBlockCache(u32 address, u32 size_in_words);
 	void OnCodePageWritten(u32 phys_page);
+	void OnCodeWritten(uptr offset, u32 bytes); // up to the page's end
 	void InvalidateHostRange(const void* host_ptr, u32 byte_size);
 
 	bool PathEntryState(const EEBlockHeader& block, R5900::Issue::State& state);
 	void SettlePathGoesOn();
 
 	void IntMaterializeIssue();
+	bool IntIsPathStart(); // no instruction of an issue path has run
 	void IntSetIssueState(const R5900::Issue::State& state);
 	void IntIssueEndPathForTarget(u32 target);
 	void IntFinishTakenBranch(u32 target);
@@ -173,22 +207,22 @@ namespace NoJITImprovements
 			   w2 == (0x8c020000u | ((w0 & 0x1f0000u) << 5));
 	}
 
-	static __fi void NotifyHostWrite(uptr host_ptr)
+	static __fi void NotifyHostWrite(uptr host_ptr, u32 bytes)
 	{
 		const uptr offset = host_ptr - reinterpret_cast<uptr>(eeMem);
 		if (offset < kTrackedRamBytes) [[likely]]
 		{
 			const u32 page = static_cast<u32>(offset >> 12);
-			if ((g_ee_code_page_bits[page >> 6] & (1ULL << (page & 63))) != 0) [[unlikely]]
-				OnCodePageWritten(page);
+			if (g_ee_code_pages[page] != 0) [[unlikely]]
+				OnCodeWritten(offset, bytes);
 		}
 	}
 
 	static __fi void NotifyHostWrite128(uptr host_ptr, u32 addr)
 	{
-		NotifyHostWrite(host_ptr);
+		NotifyHostWrite(host_ptr, 16);
 		if ((addr & 0xFFFu) > 0xFF0u) [[unlikely]]
-			NotifyHostWrite(host_ptr + 15);
+			NotifyHostWrite(host_ptr + 15, 1);
 	}
 
 	static __fi void BeginActiveBlock(u32 phys_page)

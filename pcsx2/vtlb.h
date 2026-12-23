@@ -292,7 +292,7 @@ static __fi void vtlb_memWriteFast(u32 addr, DataType data)
 			const uptr host_ptr = vmv.assumePtr(addr);
 			*reinterpret_cast<DataType*>(host_ptr) = data;
 			if (!ee_rec)
-				NoJITImprovements::NotifyHostWrite(host_ptr);
+				NoJITImprovements::NotifyHostWrite(host_ptr, sizeof(DataType));
 			return;
 		}
 	}

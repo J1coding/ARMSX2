@@ -444,7 +444,7 @@ void vtlb_memWrite(u32 addr, DataType data)
 
 		*reinterpret_cast<DataType*>(dst) = data;
 		if (!CHECK_EEREC)
-			NoJITImprovements::NotifyHostWrite(dst);
+			NoJITImprovements::NotifyHostWrite(dst, sizeof(DataType));
 	}
 	else
 	{
@@ -607,7 +607,7 @@ bool vtlb_memSafeWriteBytes(u32 mem, const void* src, u32 size)
 		const uptr dst = vmv.assumePtr(mem);
 		std::memcpy(reinterpret_cast<void*>(dst), sptr, remaining_in_page);
 		if (!CHECK_EEREC)
-			NoJITImprovements::NotifyHostWrite(dst);
+			NoJITImprovements::NotifyHostWrite(dst, static_cast<u32>(remaining_in_page));
 		sptr += remaining_in_page;
 		mem += remaining_in_page;
 	}
@@ -1408,7 +1408,7 @@ void vtlb_VMap(u32 vaddr, u32 paddr, u32 size)
 	}
 
 	if (!CHECK_EEREC)
-		NoJITImprovements::InvalidateEEBlockCache(vaddr_orig, size_orig >> 2);
+		NoJITImprovements::OnMapChanged(vaddr_orig, size_orig);
 }
 
 void vtlb_VMapBuffer(u32 vaddr, void* buffer, u32 size)
@@ -1452,7 +1452,7 @@ void vtlb_VMapBuffer(u32 vaddr, void* buffer, u32 size)
 	}
 
 	if (!CHECK_EEREC)
-		NoJITImprovements::InvalidateEEBlockCache(vaddr_orig, size_orig >> 2);
+		NoJITImprovements::OnMapChanged(vaddr_orig, size_orig);
 }
 
 void vtlb_VMapUnmap(u32 vaddr, u32 size)
@@ -1472,7 +1472,7 @@ void vtlb_VMapUnmap(u32 vaddr, u32 size)
 	}
 
 	if (!CHECK_EEREC)
-		NoJITImprovements::InvalidateEEBlockCache(vaddr_orig, size_orig >> 2);
+		NoJITImprovements::OnMapChanged(vaddr_orig, size_orig);
 }
 
 // vtlb_Init -- Clears vtlb handlers and memory mappings.

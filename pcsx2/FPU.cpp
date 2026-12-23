@@ -78,7 +78,7 @@ bool g_eeFprSlotsRelocated = false;
 
 void eeFprSyncSlotFormat()
 {
-	const bool want = CHECK_FPU_FULL;
+	const bool want = CHECK_FPU_FULL && CHECK_EEREC;
 	if (want == g_eeFprSlotsRelocated)
 		return;
 

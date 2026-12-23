@@ -1571,7 +1571,7 @@ TEST(EeInterpBlockCache, TapeLoadStoreWidthsAlignmentR0AndFpuExact)
 			SCOPED_TRACE(full_mode ? "fpuFullMode=true" : "fpuFullMode=false");
 			EmuConfig.Cpu.Recompiler.fpuFullMode = full_mode;
 			eeFprSyncSlotFormat();
-			ASSERT_EQ(g_eeFprSlotsRelocated, full_mode);
+			ASSERT_FALSE(g_eeFprSlotsRelocated);
 
 			const RunResult res = RunAndCompare(
 				kProgPc, prog,
@@ -2245,7 +2245,7 @@ TEST(EeInterpBlockCache, TapePairLoadStoreFusionHazardPageEdgeAndSmcExact)
 			SCOPED_TRACE(full_mode ? "fpuFullMode=true" : "fpuFullMode=false");
 			EmuConfig.Cpu.Recompiler.fpuFullMode = full_mode;
 			eeFprSyncSlotFormat();
-			ASSERT_EQ(g_eeFprSlotsRelocated, full_mode);
+			ASSERT_FALSE(g_eeFprSlotsRelocated);
 
 			const RunResult res = RunAndCompare(
 				kProgPc, prog,
@@ -2692,7 +2692,7 @@ TEST(EeInterpBlockCache, TapeLi32NopElisionAndMtc1Mfc0Exact)
 			SCOPED_TRACE(full_mode ? "fpuFullMode=true" : "fpuFullMode=false");
 			EmuConfig.Cpu.Recompiler.fpuFullMode = full_mode;
 			eeFprSyncSlotFormat();
-			ASSERT_EQ(g_eeFprSlotsRelocated, full_mode);
+			ASSERT_FALSE(g_eeFprSlotsRelocated);
 
 			const RunResult res = RunAndCompare(
 				kProgPc, prog,
@@ -3644,7 +3644,7 @@ TEST(EeInterpBlockCache, TapeCop1FpuFastpathAndBoundaryExact)
 			SCOPED_TRACE(full_mode ? "fpuFullMode=true" : "fpuFullMode=false");
 			EmuConfig.Cpu.Recompiler.fpuFullMode = full_mode;
 			eeFprSyncSlotFormat();
-			ASSERT_EQ(g_eeFprSlotsRelocated, full_mode);
+			ASSERT_FALSE(g_eeFprSlotsRelocated);
 
 			RunAndCompare(
 				kProgPc, prog,
@@ -5650,4 +5650,62 @@ TEST(EeInterpBlockCache, TapeLdlLdrAndSdlSdrFusionExact)
 		EXPECT_EQ(res.cached_cold.regs.GPR.n.s0.UL[0], 99u);
 		EXPECT_EQ(res.cached_warm.regs.GPR.n.s0.UL[0], 99u);
 	}
+}
+
+// SQC2 to a page with code, but not to the code's own lines, while VU0 runs and the sync has used up the block's cycles.
+TEST(EeInterpBlockCache, TapeSqc2BesideCodeWhileVu0RunsExact)
+{
+	const ScopedInterpCacheEnv env;
+	const auto saved = std::make_unique<VURegs>(vuRegs[0]);
+	BaseVUmicroCPU* const saved_cpu = CpuVU0;
+	const bool saved_uses_handler = g_vu0MemUsesHandler;
+	CpuVU0 = &CpuIntVU0;
+	g_vu0MemUsesHandler = true;
+
+	std::vector<vu::VuOp> micro(500, vu::NopPair());
+	micro.push_back(vu::EBitNopPair());
+	micro.push_back(vu::NopPair());
+	for (size_t i = 0; i < micro.size(); ++i)
+	{
+		std::memcpy(vuRegs[0].Micro + i * 8, &micro[i].lower, 4);
+		std::memcpy(vuRegs[0].Micro + i * 8 + 4, &micro[i].upper, 4);
+	}
+	CpuIntVU0.Clear(0, static_cast<u32>(micro.size() * 8));
+	vuRegs[0].VI[REG_VPU_STAT].UL = 0;
+	const auto start = std::make_unique<VURegs>(vuRegs[0]);
+
+	const u32 beside = kProgPc + 0xE00;
+	std::vector<u32> prog = {
+		LUI(reg::a2, beside >> 16),
+		ORI(reg::a2, reg::a2, beside & 0xFFFF),
+		ADDIU(reg::s0, reg::zero, 1500),
+	};
+	const u32 top = static_cast<u32>(prog.size());
+	PushAluRun(prog, 24);
+	const std::vector<u32> tail = {
+		SQC2(1, reg::a2, 0),
+		BNE(reg::s0, reg::zero, 3),
+		NOP,
+		NOP,
+		NOP,
+		QMTC2(reg::zero, 5),
+		ANDI(reg::t0, reg::s0, 7),
+		BNE(reg::t0, reg::zero, 3),
+		NOP,
+		VCALLMS(0),
+		NOP,
+		ADDIU(reg::s0, reg::s0, -1),
+	};
+	prog.insert(prog.end(), tail.begin(), tail.end());
+	const u32 back = static_cast<u32>(prog.size());
+	prog.insert(prog.end(), {BNE(reg::s0, reg::zero, Off(back, top)), NOP, JR(reg::ra), NOP});
+
+	RunSpin("sqc2 beside code", prog, 1u << 30, 400, true, [&] {
+		vuRegs[0] = *start;
+		CpuIntVU0.Reset();
+	});
+
+	g_vu0MemUsesHandler = saved_uses_handler;
+	CpuVU0 = saved_cpu;
+	vuRegs[0] = *saved;
 }

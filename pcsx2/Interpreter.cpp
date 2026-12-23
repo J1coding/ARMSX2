@@ -94,7 +94,7 @@ void intIssuePathBreak()
 			(blk->flags & NoJITImprovements::BLOCK_FLAG_ENDS_WITH_BRANCH) == 0 &&
 			NoJITImprovements::g_deferred.count == blk->instruction_count) [[likely]]
 		{
-			cpuBlockCycles += static_cast<u32>(blk->not_taken_total) * NoJITImprovements::g_deferred.eighths;
+			cpuBlockCycles += NoJITImprovements::EEBlockHeader::Eighths(blk->not_taken_cost);
 			NoJITImprovements::g_deferred.block = nullptr;
 			return;
 		}
@@ -144,41 +144,10 @@ void intUpdateCPUCycles()
 		cpuBlockCycles += prefix_debt;
 	}
 
-	const bool lowcycles = (cpuBlockCycles <= 40);
-	const s8 cyclerate = EECycleRate::GetEffective();
-	u32 scale_cycles = 0;
-
-	if (cyclerate == 0 || lowcycles || cyclerate < -99 || cyclerate > 3)
-		scale_cycles = cpuBlockCycles >> 3;
-
-	else if (cyclerate > 1)
-		scale_cycles = cpuBlockCycles >> (2 + cyclerate);
-
-	else if (cyclerate == 1)
-		scale_cycles = (cpuBlockCycles >> 3) / 1.3f; // Adds a mild 30% increase in clockspeed for value 1.
-
-	else if (cyclerate == -1) // the mildest value.
-		// These values were manually tuned to yield mild speedup with high compatibility
-		scale_cycles = (cpuBlockCycles <= 80 || cpuBlockCycles > 168 ? 5 : 7) * cpuBlockCycles / 32;
-
-	else
-		scale_cycles = ((5 + (-2 * (cyclerate + 1))) * cpuBlockCycles) >> 5;
-
-	// Ensure block cycle count is never less than 1.
-	cpuRegs.cycle += (scale_cycles < 1) ? 1 : scale_cycles;
-
 #ifdef PCSX2_RECOMPILER_TESTS
 	const u32 raw_before = cpuBlockCycles;
 #endif
-
-	if (cyclerate > 1)
-	{
-		cpuBlockCycles &= (0x1 << (cyclerate + 2)) - 1;
-	}
-	else
-	{
-		cpuBlockCycles &= 0x7;
-	}
+	cpuRegs.cycle += NoJITImprovements::ScaleBlockCycles(cpuBlockCycles, EECycleRate::GetEffective());
 
 #ifdef PCSX2_RECOMPILER_TESTS
 	// Test hook: every charge scaled by (1024 + extra) / 1024, the fraction
@@ -200,9 +169,7 @@ void intIssueLikelyNotTaken()
 	NoJITImprovements::g_branch_handled = true;
 	if (NoJITImprovements::g_deferred.block)
 	{
-		cpuBlockCycles +=
-			static_cast<u32>(NoJITImprovements::g_deferred.block->not_taken_total) *
-			NoJITImprovements::g_deferred.eighths;
+		cpuBlockCycles += NoJITImprovements::EEBlockHeader::Eighths(NoJITImprovements::g_deferred.block->not_taken_cost);
 		NoJITImprovements::g_deferred.block = nullptr;
 	}
 	else
@@ -492,7 +459,7 @@ static void execI()
 }
 
 static u32 execEEBlock(
-	NoJITImprovements::EEBlockHeader& block, bool chain
+	NoJITImprovements::EEBlockHeader& block
 #ifdef PCSX2_RECOMPILER_TESTS
 	, u32 park_pc = 0xFFFFFFFFu, u32 chain_budget = 0xFFFFFFFFu
 #endif
@@ -519,7 +486,8 @@ static u32 execEEBlock(
 	}
 
 	const u32 n = block.instruction_count;
-	if (s_issue.steps == 0 && (ends_issue_path || block.goes_on))
+	// An address error in a taken branch's delay slot leaves cpuRegs.branch set. The tape does not clear it.
+	if (s_issue.steps == 0 && (ends_issue_path || block.goes_on) && cpuRegs.branch == 0)
 	{
 		const u32 eighths = intIssueEighths();
 		NoJITImprovements::g_deferred.block = &block;
@@ -527,7 +495,7 @@ static u32 execEEBlock(
 		NoJITImprovements::g_deferred.delay_ran = false;
 		NoJITImprovements::g_deferred.eighths = eighths;
 		return NoJITImprovements::ExecuteEEBlockTape(
-			block, &cpuBlockCycles, eighths, &intLastBranchTo, chain
+			block, &cpuBlockCycles, eighths, &intLastBranchTo
 #ifdef PCSX2_RECOMPILER_TESTS
 			, park_pc, chain_budget
 #endif
@@ -592,6 +560,11 @@ namespace NoJITImprovements
 		intMaterializeIssue();
 	}
 
+	bool IntIsPathStart()
+	{
+		return s_issue.steps == 0;
+	}
+
 	void IntSetIssueState(const R5900::Issue::State& state)
 	{
 		s_issue = state;
@@ -641,8 +614,7 @@ static __fi void _doBranch_shared(u32 tar)
 		const u32 delay_idx = block->pool_offset + block->instruction_count;
 		const u32 delay_code = NoJITImprovements::g_ee_pool_code[delay_idx];
 		const NoJITImprovements::EEInterpretFn delay_fn = NoJITImprovements::g_ee_pool_fn[delay_idx];
-		const u32 taken_total = block->taken_total;
-		const u32 eighths = NoJITImprovements::g_deferred.eighths;
+		const u32 taken_eighths = NoJITImprovements::EEBlockHeader::Eighths(block->taken_cost);
 
 		cpuRegs.pc = delay_pc + 4;
 		cpuRegs.code = delay_code;
@@ -656,7 +628,7 @@ static __fi void _doBranch_shared(u32 tar)
 
 		if (NoJITImprovements::g_deferred.block)
 		{
-			cpuBlockCycles += taken_total * eighths;
+			cpuBlockCycles += taken_eighths;
 			NoJITImprovements::g_deferred.block = nullptr;
 		}
 		else
@@ -1134,7 +1106,7 @@ static bool intBootStep(BootHookPcs& hooks)
 	if constexpr (guarded)
 		execI<true>();
 	else if (NoJITImprovements::EEBlockHeader* const block = NoJITImprovements::LookupOrBuildEEBlock(cpuRegs.pc))
-		execEEBlock(*block, true);
+		execEEBlock(*block);
 	else
 		execI();
 	return false;
@@ -1196,7 +1168,7 @@ static void intRun()
 				if constexpr (guarded)
 					execI<true>();
 				else if (NoJITImprovements::EEBlockHeader* const block = NoJITImprovements::LookupOrBuildEEBlock(cpuRegs.pc))
-					execEEBlock(*block, true);
+					execEEBlock(*block);
 				else
 					execI();
 			}
@@ -1257,7 +1229,7 @@ u64 intEeExecuteCachedForTest(u32 park_pc, u32 max_iters)
 		if (NoJITImprovements::EEBlockHeader* const block = NoJITImprovements::LookupOrBuildEEBlock(cpuRegs.pc))
 		{
 			const u32 budget = static_cast<u32>(max_iters - iters - 1);
-			const u32 blocks_run = execEEBlock(*block, true, park_pc, budget);
+			const u32 blocks_run = execEEBlock(*block, park_pc, budget);
 			iters = iters + blocks_run;
 		}
 		else
