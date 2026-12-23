@@ -46,6 +46,7 @@ struct DynamicBackgroundAppearanceSections: View {
                     onSaveAppearance: saveDynamicAppearance
                 )
                 .presentationDetents([.large])
+                .contextMenuPanelTextAppearance(text: .white)
             }
 
             SettingsLink(.appearanceBackground, id: "settings.appearance.background-options",

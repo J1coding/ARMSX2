@@ -49,6 +49,7 @@ private struct ControllerAccessibilityOptionsPickerModifier<Selection: Hashable>
                 )
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
+                .contextMenuPanelTextAppearance(text: .white)
             }
 #if !ARMSX2_APP_STORE
             .ps2Choice(navigationID, label, selection: $selection, options: options)

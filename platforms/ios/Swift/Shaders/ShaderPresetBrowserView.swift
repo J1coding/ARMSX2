@@ -109,7 +109,6 @@ struct ShaderPresetBrowserView: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .contextMenuPanelTextAppearance(text: .white)
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -174,6 +173,7 @@ struct ShaderPresetBrowserView: View {
         // Rescanned on every appearance: packs land in Documents through the Files app
         // while ARMSX2 is running, so a tree held across presentations goes stale.
         .task(id: folder?.url) { await rescan() }
+        .contextMenuPanelTextAppearance(text: .white)
     }
 
     private var folders: [ShaderPresetFolder] {
@@ -403,7 +403,6 @@ private struct ShaderDownloadManagerView: View {
                 }
             }
         }
-        .contextMenuPanelTextAppearance(text: .white)
         .navigationTitle(localized("Manage Downloaded Shaders"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -448,6 +447,7 @@ private struct ShaderDownloadManagerView: View {
             message: localized(deletionFailure?.message ?? ""),
             actions: [.ok]
         )
+        .contextMenuPanelTextAppearance(text: .white)
     }
 
     private var controllerTargetOrder: [String] {
