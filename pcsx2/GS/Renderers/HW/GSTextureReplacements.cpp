@@ -1195,6 +1195,13 @@ GSTexture* GSTextureReplacements::CreateReplacementTexture(const ReplacementText
 	return tex;
 }
 
+#ifdef PCSX2_RECOMPILER_TESTS
+void GSTextureReplacements::SetCacheBudgetForTests(size_t bytes)
+{
+	s_replacement_texture_cache_budget = bytes;
+}
+#endif
+
 void GSTextureReplacements::ProcessAsyncLoadedTextures()
 {
 	// Per-frame GPU upload budget.
@@ -1238,9 +1245,17 @@ void GSTextureReplacements::ProcessAsyncLoadedTextures()
 		}
 
 		// we should be in the cache now, lock and loaded
-		auto it = s_replacement_texture_cache.find(GetFileOwner(name));
+		const TextureName& owner = GetFileOwner(name);
+		auto it = s_replacement_texture_cache.find(owner);
 		if (it == s_replacement_texture_cache.end())
+		{
+			// Dropped for the ones loaded after it. The TC keeps the game's own texture for as long as it
+			// is drawn and never asks again, so load it once more.
+			const auto fnit = s_replacement_texture_filenames.find(owner);
+			if (fnit != s_replacement_texture_filenames.end())
+				QueueAsyncReplacementTextureLoad(name, fnit->second, mipmap, false);
 			continue;
+		}
 
 		// upload and inject into TC
 		GSTexture* tex = CreateReplacementTexture(it->second, mipmap);

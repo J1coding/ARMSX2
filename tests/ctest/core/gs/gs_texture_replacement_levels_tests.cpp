@@ -74,6 +74,7 @@ namespace
 		void TearDown() override
 		{
 			Fixture::TearDown();
+			GSTextureReplacements::SetCacheBudgetForTests(0);
 			VMManager::Internal::SetDiscSerialForTests({});
 			GSTextureReplacements::Shutdown();
 			FileSystem::RecursiveDeleteDirectory(EmuFolders::Textures.c_str());
@@ -266,5 +267,29 @@ namespace
 		g_texture_cache->RemoveAll(true, true, true);
 		EXPECT_EQ(Draw(kDistant), kPackSize);
 		EXPECT_EQ(LodOffset(), 0.0f);
+	}
+
+	// Textures that load faster than they are uploaded push each other out of a small cache. The first one
+	// has to be loaded again, or the game's own texture stays for as long as it is drawn.
+	TEST_F(GSReplacementLevels, ATextureDroppedBeforeItsUploadIsLoadedAgain)
+	{
+		AddToPack(0, 0);
+		m_tbp = kSecondTexTBP;
+		AddToPack(0, 0);
+
+		GSConfig.LoadTextureReplacementsAsync = true;
+		GSTextureReplacements::SetCacheBudgetForTests(kPackSize * kPackSize * sizeof(u32)); // room for one
+		EXPECT_EQ(Draw(kFar), 64);
+		m_tbp = kTexTBP;
+		EXPECT_EQ(Draw(kFar), 64);
+
+		for (int frame = 0; frame < 2; frame++)
+		{
+			GSTextureReplacements::SyncWorkerThread();
+			GSTextureReplacements::ProcessAsyncLoadedTextures();
+		}
+		EXPECT_EQ(Draw(kFar), kPackSize);
+		m_tbp = kSecondTexTBP;
+		EXPECT_EQ(Draw(kFar), kPackSize);
 	}
 } // namespace

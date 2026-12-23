@@ -51,6 +51,9 @@ namespace GSTextureReplacements
 	GSTexture* LookupReplacementTexture(const GSTextureCache::HashCacheKey& hash, bool mipmap, bool* pending, std::pair<u8, u8>* alpha_minmax);
 	GSTexture* CreateReplacementTexture(const ReplacementTexture& rtex, bool mipmap);
 	void ProcessAsyncLoadedTextures();
+#ifdef PCSX2_RECOMPILER_TESTS
+	void SetCacheBudgetForTests(size_t bytes);
+#endif
 
 	/// Texture upscaling. A generated texture is looked up, uploaded and injected like a pack
 	/// texture, and a pack texture for the same name always wins.
