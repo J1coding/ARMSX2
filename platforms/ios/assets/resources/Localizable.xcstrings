@@ -52675,67 +52675,67 @@
         }
       }
     },
-    "Tap a row, then press a button on your controller to assign it. L2/R2 are analog triggers (not remappable)." : {
+    "Tap a row, then press a button or pull a trigger on your controller to assign it. Only L2 and R2 follow how far a trigger is pulled." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tippe auf eine Zeile und drücke dann eine Taste auf deinem Controller, um sie zuzuweisen. L2/R2 sind analoge Trigger (nicht neu belegbar)."
+            "value" : "Tippe auf eine Zeile und drücke dann eine Taste oder einen Trigger auf deinem Controller, um sie zuzuweisen. Nur L2 und R2 folgen dem Weg eines Triggers."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Toca una fila y pulsa un botón del mando para asignarlo. L2/R2 son gatillos analógicos y no se pueden reasignar."
+            "value" : "Toca una fila y pulsa un botón o un gatillo del mando para asignarlo. Solo L2 y R2 siguen el recorrido de un gatillo."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tocca una riga, poi premi un pulsante sul controller per assegnarlo. L2/R2 sono trigger analogici (non rimappabili)."
+            "value" : "Tocca una riga, poi premi un pulsante o un trigger sul controller per assegnarlo. Solo L2 e R2 seguono la corsa di un trigger."
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Toque em uma linha e pressione um botão no controle para atribuir. L2/R2 são gatilhos analógicos e não podem ser remapeados."
+            "value" : "Toque em uma linha e pressione um botão ou um gatilho no controle para atribuir. Só L2 e R2 seguem o quanto um gatilho é puxado."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "点击一行，然后按下手柄按键进行绑定。L2/R2 是模拟扳机，不能重映射。"
+            "value" : "点击一行，然后按下手柄按键或扳机进行绑定。只有 L2 和 R2 会跟随扳机按下的深度。"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Touchez une ligne, puis appuyez sur un bouton de votre manette pour l’attribuer. L2/R2 sont des gâchettes analogiques (non réassignables)."
+            "value" : "Touchez une ligne, puis appuyez sur un bouton ou une gâchette de votre manette pour l’attribuer. Seuls L2 et R2 suivent la course d’une gâchette."
           }
         },
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "المس صفًا ثم اضغط زرًا في يد التحكم لتعيينه. L2/R2 مشغلان تناظريان (لا يمكن إعادة تعيينهما)."
+            "value" : "المس صفًا ثم اضغط زرًا أو مشغلًا في يد التحكم لتعيينه. فقط L2 وR2 يتبعان مدى الضغط على المشغل."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "行をタップしてからコントローラーのボタンを押すと割り当てられます。L2/R2はアナログトリガーのため変更できません。"
+            "value" : "行をタップしてからコントローラーのボタンまたはトリガーを押すと割り当てられます。トリガーを引いた深さに応じるのはL2とR2だけです。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "행을 탭한 다음 컨트롤러의 버튼을 눌러 지정하세요. L2/R2는 아날로그 트리거라 다시 지정할 수 없습니다."
+            "value" : "행을 탭한 다음 컨트롤러의 버튼이나 트리거를 눌러 지정하세요. 트리거를 당긴 정도는 L2와 R2에만 반영됩니다."
           }
         },
         "ckb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "کرتە لە ڕیزێک بکە، پاشان دوگمەیەک لەسەر دەسگیرەکەت دابگرە بۆ دانانی. L2/R2 پەلەپیتکەی ئەنالۆگن (ناتوانرێن بگۆڕدرێن)."
+            "value" : "کرتە لە ڕیزێک بکە، پاشان دوگمەیەک یان پەلەپیتکەیەک لەسەر دەسگیرەکەت دابگرە بۆ دانانی. تەنها L2 و R2 بەپێی ڕادەی ڕاکێشانی پەلەپیتکە کار دەکەن."
           }
         }
       }

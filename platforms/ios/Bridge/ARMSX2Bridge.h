@@ -159,7 +159,7 @@ typedef void (^ARMSX2RetroAchievementsLeaderboardCompletion)(NSArray<NSDictionar
 + (void)startButtonCapture;
 + (void)stopButtonCapture;
 + (void)pollGamepadForCapture;  // call from main thread when VM is not running
-+ (int)capturedButton;  // returns SDL_GamepadButton or -1
++ (int)capturedButton;  // returns SDL_GamepadButton, GAMEPAD_LEFT_TRIGGER, GAMEPAD_RIGHT_TRIGGER or -1
 + (void)setButtonMapping:(int)ps2Index toSDLButton:(int)sdlButton;
 + (int)getButtonMapping:(int)ps2Index;
 + (void)resetButtonMappings;

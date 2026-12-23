@@ -19,6 +19,8 @@ let ps2Buttons: [PS2Button] = [
     PS2Button(id: 7,  name: "Triangle"),
     PS2Button(id: 8,  name: "L1"),
     PS2Button(id: 9,  name: "R1"),
+    PS2Button(id: 10, name: "L2"),
+    PS2Button(id: 11, name: "R2"),
     PS2Button(id: 12, name: "Start"),
     PS2Button(id: 13, name: "Select"),
     PS2Button(id: 14, name: "L3"),
@@ -54,7 +56,7 @@ func multitapModeTitle(_ id: Int) -> String {
     multitapModes.first(where: { $0.id == id })?.title ?? "Auto"
 }
 
-// SDL_GamepadButton → display name (matches SDL3 enum order)
+// SDL_GamepadButton → display name (matches SDL3 enum order), then the triggers of GamepadTrigger.h
 func sdlButtonName(_ idx: Int) -> String {
     switch idx {
     case -1: return "None"
@@ -75,6 +77,8 @@ func sdlButtonName(_ idx: Int) -> String {
     case 14: return "D-Pad Right"
     case 15: return "Misc / Share"
     case 20: return "Touchpad"
+    case 100: return "LT / L2"
+    case 101: return "RT / R2"
     default: return "Button \(idx)"
     }
 }
@@ -262,7 +266,7 @@ struct GamepadSettingsView: View {
     private var mappingSection: some View {
         SettingsGroup("Button Mapping") {
             SettingsLabel("Tap a row, then press a button.",
-                          info: "Tap a row, then press a button on your controller to assign it. L2/R2 are analog triggers (not remappable).")
+                          info: "Tap a row, then press a button or pull a trigger on your controller to assign it. Only L2 and R2 follow how far a trigger is pulled.")
             ForEach(ps2Buttons) { btn in
                 mappingRow(btn)
             }

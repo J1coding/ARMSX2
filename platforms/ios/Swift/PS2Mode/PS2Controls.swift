@@ -170,6 +170,8 @@ final class PS2Controls {
         case 12: pad.dpad.down
         case 13: pad.dpad.left
         case 14: pad.dpad.right
+        case 100: pad.leftTrigger
+        case 101: pad.rightTrigger
         default: nil
         }
         return input?.isPressed == true

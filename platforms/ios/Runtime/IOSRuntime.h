@@ -15,6 +15,7 @@
 #include "pcsx2/INISettingsInterface.h"
 
 #include "GamepadCapture.h"
+#include "GamepadTrigger.h"
 
 // Forward declarations to keep this header light.
 struct SDL_Window;

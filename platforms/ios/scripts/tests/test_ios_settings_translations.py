@@ -44,7 +44,7 @@ SAME_IN_EVERY_LANGUAGE = {
     "OK", "PS2", "PS2 HDD", "VU0", "VU1", "ISO, CHD, IMG, BIN, CSO, ZSO, GZ, ELF", "P½",
     "Fastmem", "Skipdraw", "Multitap", "Smoothstep", "MetalFX Spatial", "Discord",
     "Bob (BFF)", "Bob (TFF)", "Weave (BFF)", "Weave (TFF)",
-    "SEL", "START", "Select", "Start", "Guide / PS",
+    "SEL", "START", "Select", "Start", "Guide / PS", "LT / L2", "RT / R2",
     "Xbox", "MGS 3", "RetroArch Slang Shaders", "Lottes CRT", "UltraWidescreen / NaturalVision",
     "ARMSX2 Refresh Legacy", "Aqua Web", "Black DS", "Black Noir", "Blood Dragon", "Bubblegum Tech", "DORFic",
     "Dark Aero", "Dark Aero Orbit", "Frutiger Aero", "Frutiger Eco", "Frutiger Metro",
