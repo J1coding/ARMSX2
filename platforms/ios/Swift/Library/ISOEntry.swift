@@ -133,6 +133,20 @@ struct ISOEntry: Identifiable, Equatable, Sendable {
         CoverGameInfo(name: name, fileURL: fileURL, metadata: metadata, hasCover: coverURL != nil)
     }
 
+    static func libraryKey(_ bootName: String, isExternal: Bool) -> String {
+        (isExternal ? "external:" : "local:") + bootName
+    }
+
+    /// The folder of the app has an ID in its path that changes with every update.
+    static func libraryKey(forPath path: String, documents: String) -> String {
+        let id = "[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}"
+        let inside = path.replacingOccurrences(of: id, with: "", options: .regularExpression)
+        let prefix = documents.replacingOccurrences(of: id, with: "", options: .regularExpression) + "/"
+        guard inside.hasPrefix(prefix) else { return libraryKey(path, isExternal: true) }
+        let name = String(inside.dropFirst(prefix.count))
+        return libraryKey(name.hasPrefix("iso/") ? String(name.dropFirst(4)) : name, isExternal: false)
+    }
+
     static func normalizedIdentifierKeys(
         for value: String
     ) -> Set<String> {

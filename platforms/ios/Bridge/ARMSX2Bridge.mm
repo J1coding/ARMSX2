@@ -362,8 +362,8 @@ static NSInteger ARMSX2RemoveMatchingGeneratedFiles(NSString* directory, NSArray
             metadata[ARMSX2GameLibraryKeySerial] = serial;
         if (region.length > 0)
             metadata[ARMSX2GameLibraryKeyRegion] = region;
-        if (entry.crc != 0)
-            metadata[ARMSX2GameLibraryKeyCrc] = [NSString stringWithFormat:@"%08X", entry.crc];
+        // Empty for a disc without one, so it is not taken for a disc that could not be read.
+        metadata[ARMSX2GameLibraryKeyCrc] = entry.crc != 0 ? [NSString stringWithFormat:@"%08X", entry.crc] : @"";
     } else {
         NSLog(@"[ARMSX2 iOS Covers] metadata unavailable %@", isoName);
     }

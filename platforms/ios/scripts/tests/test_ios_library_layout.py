@@ -54,16 +54,45 @@ if copy != layout { print("saved and read back differ") }
 """
 
 
+ENTRY_DRIVER = """
+import Foundation
+
+struct ARMSX2GameLibraryKey: Hashable, Sendable {
+    let name: String
+    static let title = Self(name: "title"), serial = Self(name: "serial"), region = Self(name: "region")
+}
+struct CoverGameInfo { let name: String, fileURL: URL?, metadata: [ARMSX2GameLibraryKey: String], hasCover: Bool }
+
+let apps = "/var/mobile/Containers/Data/Application/", old = "0A1B2C3D-0000-4000-8000-00000000000A"
+for (path, key) in [
+    (apps + old + "/Documents/iso/Ico.iso", "local:Ico.iso"),
+    (apps + old + "/Documents/iso/Action/Ico.elf", "local:Action/Ico.elf"),
+    (apps + old + "/Documents/Ico.iso", "local:Ico.iso"),
+    (apps + old + "/Documents/hostfs/Ico.elf", "local:hostfs/Ico.elf"),
+    ("/var/mobile/Library/USB/iso/Ico.iso", "external:/var/mobile/Library/USB/iso/Ico.iso"),
+] {
+    let made = ISOEntry.libraryKey(forPath: path, documents: apps + "FFFFFFFF-0000-4000-8000-00000000000B/Documents")
+    if made != key { print("old key", path, made) }
+}
+"""
+
+
 class LibraryLayoutTests(unittest.TestCase):
-    def test_folders_and_order(self):
+    def run_driver(self, source, driver):
         with tempfile.TemporaryDirectory() as tmp:
             build = Path(tmp)
-            (build / "main.swift").write_text(DRIVER, encoding="utf-8")
+            (build / "main.swift").write_text(driver, encoding="utf-8")
             exe = build / "driver"
-            subprocess.run(["xcrun", "swiftc", str(swift("LibraryLayout.swift")), str(build / "main.swift"),
+            subprocess.run(["xcrun", "swiftc", str(swift(source)), str(build / "main.swift"),
                             "-o", str(exe)], check=True)
             out = subprocess.run([str(exe)], check=True, capture_output=True, text=True)
             self.assertEqual(out.stdout, "")
+
+    def test_folders_and_order(self):
+        self.run_driver("LibraryLayout.swift", DRIVER)
+
+    def test_saved_info_keeps_its_key(self):
+        self.run_driver("ISOEntry.swift", ENTRY_DRIVER)
 
 
 if __name__ == "__main__":

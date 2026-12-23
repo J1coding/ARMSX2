@@ -24,7 +24,7 @@ enum LibraryItem: Identifiable, Equatable {
 }
 
 extension ISOEntry {
-    var libraryKey: String { (isExternal ? "external:" : "local:") + bootName }
+    var libraryKey: String { Self.libraryKey(bootName, isExternal: isExternal) }
 }
 
 enum LibraryFolderPhotos {

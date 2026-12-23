@@ -159,14 +159,14 @@ final class GameLibraryModel {
         )
         let existingMetadata = existingGames.mapValues(\.metadata)
         externalLibrary.reload()
-        gameLibraryActivity.startLoad { [self] in
+        func load(listOnly: Bool) async {
             await GameLibrarySnapshot.shared.loadMetadataCacheIfNeeded()
             guard !Task.isCancelled else { return }
             let cachedMetadata = GameLibrarySnapshot.shared.metadataSnapshot()
             let scan = Task.detached(priority: .userInitiated) {
-                GameLibraryBackgroundScanner.scan(
+                await GameLibraryBackgroundScanner.scan(
                     forceMetadataRefresh: forceMetadataRefresh,
-                    allowFullMetadata: allowFullMetadata,
+                    allowFullMetadata: allowFullMetadata && !listOnly,
                     existingMetadata: existingMetadata,
                     cachedMetadata: cachedMetadata
                 )
@@ -190,14 +190,6 @@ final class GameLibraryModel {
             for record in scannedRecords {
                 guard !Task.isCancelled else { return }
                 let fileURL = URL(fileURLWithPath: record.path)
-                if record.shouldStoreMetadata {
-                    GameLibrarySnapshot.shared.storeMetadata(
-                        record.metadata,
-                        modificationDate: record.modificationDate,
-                        size: record.size,
-                        for: record.id
-                    )
-                }
                 let coverURL = coverStore.coverURL(
                     forGameName: record.name,
                     gamePath: fileURL,
@@ -249,6 +241,7 @@ final class GameLibraryModel {
                 games = loadedGames
             }
             hasLoaded = true
+            if listOnly { return }
             // Also repair/retry serial matches created by older builds. This is
             // asynchronous and the manager coalesces serials, so it never blocks
             // library rendering or rescans the game files.
@@ -256,7 +249,7 @@ final class GameLibraryModel {
                 for: loadedGames.map(\.coverInfo)
             )
             GameLibrarySnapshot.shared.purgeMetadata(
-                keeping: Set(loadedGames.lazy.map(\.id))
+                keeping: Set(loadedGames.lazy.map(\.libraryKey))
             )
             GameLibrarySnapshot.shared.update(loadedGames)
             GameLibrarySnapshot.shared.markLibraryRefreshCompleted()
@@ -264,6 +257,12 @@ final class GameLibraryModel {
             if autoDownloadExternalCovers && allowFullMetadata {
                 autoDownloadExternalCoversIfNeeded()
             }
+        }
+        gameLibraryActivity.startLoad { [self] in
+            // Reading new discs can take minutes, so an empty library first shows what is there.
+            if games.isEmpty { await load(listOnly: true) }
+            guard !Task.isCancelled else { return }
+            await load(listOnly: false)
         }
     }
 
