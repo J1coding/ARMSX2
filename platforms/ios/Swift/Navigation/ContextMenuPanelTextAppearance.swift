@@ -24,6 +24,7 @@ private struct ContextMenuPanelTextAppearance: ViewModifier {
         return content
             .environment(\.controllerTextAppearance, appearance)
             .environment(\.uiTitleTextColour, primary)
+            .environment(\.uiTabTitleColour, primary)
             .environment(\.uiContentTextColour, primary)
             .environment(\.uiSecondaryTextColour, secondary)
             .foregroundStyle(primary, secondary)
