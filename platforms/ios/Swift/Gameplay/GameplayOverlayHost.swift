@@ -88,6 +88,13 @@ struct GameplayOverlayHost: View {
                     showStopConfirmation: Bindable(overlay).showStopConfirmation,
                     onCycleOSD: { overlay.shortcuts.cycleOsdPreset() },
                     onOpen: { destination in
+                        // Its list opens at the top, so a row further down from last time would be selected out of sight.
+                        if destination == .saveStates {
+                            controllerInput?.rememberNavigationFocusKey(
+                                ControllerAccessibilityNavigationSession.explicitKey(SaveStatesPanel.saveID(1)),
+                                forScope: SaveStatesPanel.scopeKey
+                            )
+                        }
                         overlay.openPauseMenuChild(destination, gameMenuAvailable: gameMenuAvailable)
                     },
                     onBackToMenu: returnToMenu,
