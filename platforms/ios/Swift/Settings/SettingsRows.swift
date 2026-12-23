@@ -136,11 +136,16 @@ struct SettingsPicker<Value: Hashable>: View {
         .settingsRowBackground(rowID: id)
     }
 
-    /// Only the menu says which choice is the default; the row has no room for it.
     private var chosenTitle: String {
-        guard let title = options.first(where: { $0.id == selection })?.title else { return "" }
-        let text = SettingsStore.shared.localized(title)
-        guard title.hasSuffix("(Default)") else { return text }
+        options.first { $0.id == selection }.map { SettingsStore.shared.localizedChoice($0.title) } ?? ""
+    }
+}
+
+extension SettingsStore {
+    /// Only the menu says which choice is the default; the row has no room for it.
+    func localizedChoice(_ title: String) -> String {
+        let text = localized(title)
+        guard title.hasSuffix("Default)") else { return text }
         return text.replacing(/\s*[(（][^(（]*[)）]$/, with: "")
     }
 }

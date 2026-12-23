@@ -41,7 +41,8 @@ struct PerGamePicker<Value: Hashable>: View {
     var body: some View {
         let settings = SettingsStore.shared
         let choices = localizedChoices
-        let value = choices.first { $0.id == selection }?.title ?? ""
+        let value = options.first { $0.id == selection && $0.id != same }.map { settings.localizedChoice($0.title) }
+            ?? choices.first { $0.id == selection }?.title ?? ""
         let allGames = selection == same ? nil : PerGameText.allGames(globalName)
         let layout = dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
