@@ -696,6 +696,10 @@ struct GameListView: View {
                             }
                     }
                     .glassSurface(clear: false, cornerRadius: 26)
+                    .controllerAccessibilityNavigation(controllerInput: controllerInput, scopeKey: "library.compress", priority: 640) {
+                        controller.compressGamesTarget = nil
+                        return true
+                    }
                 }
                 .presentationBackground(.clear)
                 .appStatusBarHidden()
@@ -715,6 +719,10 @@ struct GameListView: View {
                             }
                     }
                     .glassSurface(clear: false, cornerRadius: 26)
+                    .controllerAccessibilityNavigation(controllerInput: controllerInput, scopeKey: "library.saves", priority: 640) {
+                        controller.savesTarget = nil
+                        return true
+                    }
                 }
                 .presentationBackground(.clear)
                 .appStatusBarHidden()
