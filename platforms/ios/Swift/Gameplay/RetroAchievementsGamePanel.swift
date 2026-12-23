@@ -106,13 +106,14 @@ struct RetroAchievementsGamePanel: View {
     @State private var filter = RetroAchievementFilter.all
     @State private var leaderboards: [RetroLeaderboard] = []
     @State private var path: [RetroLeaderboardRoute] = []
+    @State private var showingLogin = false
 
     var body: some View {
         NavigationStack(path: $path) {
             List {
-                summarySection
+                if !loggedOut { summarySection }
 
-                if entries.isEmpty {
+                if loggedOut || entries.isEmpty {
                     emptySection
                 } else {
                     filterSection
@@ -177,6 +178,12 @@ struct RetroAchievementsGamePanel: View {
             },
             usesExplicitTargetGeometryOnly: true
         )
+        .sheet(isPresented: $showingLogin) {
+            RetroAchievementsLoginSheet(username: state[.username] as? String ?? "", controllerInput: controllerInput) {
+                showingLogin = false
+                refresh()
+            }
+        }
     }
 
     private var filterSection: some View {
@@ -224,6 +231,15 @@ struct RetroAchievementsGamePanel: View {
         guard !sets.isEmpty else { return }
         let index = (sets.firstIndex { $0.id == selectedSet?.id } ?? 0) + delta
         selectedSetId = sets[wraps ? (index + sets.count) % sets.count : min(max(index, 0), sets.count - 1)].id
+    }
+
+    private func turnOn() {
+        ARMSX2Bridge.setRetroAchievementsEnabled(true)
+    }
+
+    private func openLogin() {
+        RetroAchievementsLoginSheet.startAtField(username: state[.username] as? String ?? "", controllerInput: controllerInput)
+        showingLogin = true
     }
 
     private func close() {
@@ -303,10 +319,18 @@ struct RetroAchievementsGamePanel: View {
                 Text(emptyTitle)
                     .font(.headline)
                     .multilineTextAlignment(.center)
-                Text(emptySubtitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
+                if loggedOut {
+                    let title = settings.localized(turnedOff ? "Enable RetroAchievements" : "Log In")
+                    let action = turnedOff ? turnOn : openLogin
+                    Button(title, action: action)
+                        .buttonStyle(.borderedProminent)
+                        .controllerAccessibilityActionTarget(id: "runtime.retro-achievements.login", label: title, action: action)
+                } else {
+                    Text(settings.localized("Start a supported game with RetroAchievements enabled, then reopen this panel."))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
             }
             .frame(maxWidth: .infinity)
             .padding(28)
@@ -391,17 +415,21 @@ struct RetroAchievementsGamePanel: View {
     }
 
     private var emptyTitle: String {
-        if (state[.loggedIn] as? NSNumber)?.boolValue == false {
-            return settings.localized("RetroAchievements is not logged in.")
-        }
+        if turnedOff { return settings.localized("RetroAchievements is off.") }
+        if loggedOut { return settings.localized("Log in to see your progress") }
         if (state[.hasActiveGame] as? NSNumber)?.boolValue == false {
             return settings.localized("No RetroAchievements game is active.")
         }
         return settings.localized("No achievements found for this game.")
     }
 
-    private var emptySubtitle: String {
-        settings.localized("Start a supported game with RetroAchievements enabled, then reopen this panel.")
+    /// Logging in again isn't needed for an account that is still there.
+    private var turnedOff: Bool {
+        (state[.enabled] as? NSNumber)?.boolValue == false && (state[.savedLogin] as? NSNumber)?.boolValue == true
+    }
+
+    private var loggedOut: Bool {
+        (state[.loggedIn] as? NSNumber)?.boolValue == false && (state[.loginPending] as? NSNumber)?.boolValue != true
     }
 
     private var groupedEntries: [(title: String, entries: [RetroAchievementEntry])] {
