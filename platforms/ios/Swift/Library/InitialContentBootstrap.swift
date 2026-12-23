@@ -248,6 +248,10 @@ final class InitialContentBootstrap {
         if gameImport.failed > 0 {
             summary.append("Games that could not be imported: \(gameImport.failed).")
         }
+        if gameImport.missingBytes > 0 {
+            let missing = ByteCountFormatter.string(fromByteCount: gameImport.missingBytes, countStyle: .file)
+            summary.append(String(format: SettingsStore.shared.localized("Needs %@ more free space."), missing))
+        }
         if preparation.hasPackedFiles {
             summary.append(SettingsStore.shared.localized(FileImportHandler.packedFileMessage))
         }
@@ -476,6 +480,7 @@ private struct InitialGameImportResult: Sendable {
     var imported = 0
     var skipped = 0
     var failed = 0
+    var missingBytes: Int64 = 0
     var importedGameFiles: [URL] = []
 }
 
@@ -635,6 +640,14 @@ private enum InitialContentFileInstaller {
                 result.skipped += 1
                 continue
             }
+            // A copy on the same volume shares its blocks and needs no room.
+            let size = Int64(fileSize(of: source, fileManager: fileManager))
+            if volume(of: source) != volume(of: destinationDirectory),
+               let free = ChdConverter.freeBytes(at: destinationDirectory), free < size {
+                result.failed += 1
+                result.missingBytes += size
+                continue
+            }
 
             do {
                 try ImportFileCopier.copy(from: source, to: destination)
@@ -648,6 +661,9 @@ private enum InitialContentFileInstaller {
                     error.localizedDescription
                 )
             }
+        }
+        if result.missingBytes > 0 {
+            result.missingBytes -= ChdConverter.freeBytes(at: destinationDirectory) ?? 0
         }
         return result
     }
@@ -715,6 +731,10 @@ private enum InitialContentFileInstaller {
             }
         }
         return files
+    }
+
+    private static func volume(of url: URL) -> NSObject? {
+        (try? url.resourceValues(forKeys: [.volumeIdentifierKey]))?.volumeIdentifier as? NSObject
     }
 
     private static func fileSize(of url: URL, fileManager: FileManager) -> UInt64 {
