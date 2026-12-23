@@ -202,7 +202,7 @@ final class PS2Skins {
                 use(result.descriptor.id)
             }
             controller.reload()
-            controller.tell(message, isError: result == nil)
+            if let message { controller.tell(message, isError: result == nil) }
         }
     }
 }

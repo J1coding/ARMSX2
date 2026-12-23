@@ -10,6 +10,19 @@ func selectVirtualPadSkin(id: String) {
     SettingsStore.shared.controller.virtualPadSkin = library.selectedDescriptor.virtualPadSkin
 }
 
+/// A skin made with its own layout brings that along. Without a game it is for all games.
+@MainActor
+func useImportedSkin(_ skin: VPadSkinDescriptor, for game: PadLayoutGameIdentity? = nil) {
+    let layouts = PadLayoutPresetStore.shared
+    if let game {
+        layouts.setSkin(skin.id, for: game, using: .shared)
+        if let layout = skin.linkedLayoutPresetID { layouts.setPreset(layout, for: game) }
+    } else {
+        selectVirtualPadSkin(id: skin.id)
+        if let layout = skin.linkedLayoutPresetID { layouts.globalPresetID = layout }
+    }
+}
+
 struct VirtualPadSettingsView: View {
     @State private var settings = SettingsStore.shared
     @State private var layoutPresets = PadLayoutPresetStore.shared
