@@ -73,6 +73,10 @@
     return ARMSX2_IsSDLFullscreen() ? YES : NO;
 }
 
++ (void)setOverlayTexts:(nullable NSBundle *)texts {
+    ARMSX2_SetOverlayLanguage(texts);
+}
+
 + (nonnull NSString *)buildVersion {
     NSString *ver = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"?";
     return [NSString stringWithFormat:@"ARMSX2 iOS v%@", ver];
@@ -131,9 +135,9 @@
     ARMSX2_iOSCopyDeviceStats(&battery, &severity, &ramGB, &lowPower);
     NSString* thermal;
     switch (severity) {
-        case 2:  thermal = @"Serious"; break;
-        case 1:  thermal = @"Fair"; break;
-        default: thermal = @"Nominal"; break;
+        case 2:  thermal = @"Hot"; break;
+        case 1:  thermal = @"Warm"; break;
+        default: thermal = @"Normal"; break;
     }
     return @{
         @"battery": @(battery),

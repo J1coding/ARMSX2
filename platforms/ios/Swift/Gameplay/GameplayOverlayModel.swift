@@ -392,8 +392,8 @@ final class GameplayOverlayModel {
             return
         }
 
-        let message = ARMSX2Bridge.clearCache(forISO: gameName)
-        feedback.presentStatusMessage(message)
+        feedback.presentStatusMessage(settings.localized(ARMSX2Bridge.clearCache(forISO: gameName)
+            ? "The cache of this game is empty now." : "This game could not be recognized, so nothing was deleted."))
     }
 
     func changeDisc(to discName: String) {

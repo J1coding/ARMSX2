@@ -118,14 +118,12 @@ struct MemoryCardSettingsView: View {
             actions: [.ok]
         )
         .controllerPrompt(
-            settings.localized("Delete Memory Card?"),
+            String(format: settings.localized("Delete %@?"), pendingDeleteCard ?? ""),
             isPresented: Binding(
                 get: { pendingDeleteCard != nil },
                 set: { if !$0 { pendingDeleteCard = nil } }
             ),
-            message: pendingDeleteCard.map {
-                settings.localized("Delete \"\($0)\"? Saves on it will be lost, and it will be removed from any slot it is assigned to.")
-            } ?? "",
+            message: settings.localized("All saves on this memory card will be lost."),
             actions: [
                 .cancel,
                 .init(title: settings.localized("Delete"), isDestructive: true) {

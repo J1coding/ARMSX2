@@ -363,7 +363,7 @@ struct SkinBrowserView: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .controllerAccessibilityActionTarget(id: "skin.get.\(skin.file)", label: "Get \(skin.name)") {
+                .controllerAccessibilityActionTarget(id: "skin.get.\(skin.file)", label: settings.localized("Get") + ", " + skin.name) {
                     Task { await installer.install(skin) }
                 }
             }

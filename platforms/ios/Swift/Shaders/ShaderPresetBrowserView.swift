@@ -56,12 +56,12 @@ struct ShaderPresetBrowserView: View {
                     Button {
                         selectedFolder = child
                     } label: {
-                        Label(child.name, systemImage: "folder")
+                        Label(localized(child.name), systemImage: "folder")
                     }
                     .buttonStyle(.plain)
                     .controllerAccessibilityActionTarget(
                         id: folderTargetID(child),
-                        label: child.name
+                        label: localized(child.name)
                     ) {
                         selectedFolder = child
                     }
@@ -113,7 +113,7 @@ struct ShaderPresetBrowserView: View {
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $selectedFolder) { child in
             ShaderPresetBrowserView(
-                title: child.name,
+                title: localized(child.name),
                 folder: child,
                 selectedToken: selectedToken,
                 localized: localized,
@@ -438,7 +438,7 @@ private struct ShaderDownloadManagerView: View {
                 get: { deletionFailure != nil },
                 set: { if !$0 { deletionFailure = nil } }
             ),
-            message: deletionFailure?.message ?? "",
+            message: localized(deletionFailure?.message ?? ""),
             actions: [.ok]
         )
     }

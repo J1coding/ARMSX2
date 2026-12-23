@@ -252,7 +252,7 @@ struct PadEditorView: View {
         let l = { settings.localized($0) }
         if editor.trying { return [.init(.circle, l("Stop"))] }
         guard editor.selection != nil else {
-            return [.init(.dpadUp, l("Select")), .init(.triangle, l("Done")), .init(.square, l("More")), .init(.circle, l("Cancel"))]
+            return [.init(.dpadUp, l("Choose")), .init(.triangle, l("Done")), .init(.square, l("More")), .init(.circle, l("Cancel"))]
         }
         return [.init(.dpadUp, l("Move")), .init(.l1, l("Previous")), .init(.r1, l("Next")),
                 .init(.cross, l("Options")), .init(.circle, l("Deselect"))]

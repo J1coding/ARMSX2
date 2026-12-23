@@ -152,7 +152,7 @@ final class PS2CardManager {
     }
 
     private func delete(_ card: Card) {
-        controller.ask("\(ps2Text("Delete Memory Card?"))\n\(card.name)") { [unowned self] in
+        controller.ask(ps2Text("Delete %@?", card.name)) { [unowned self] in
             // A running game may play from it as its own card, which no slot here shows.
             guard ARMSX2Bridge.areMemoryCardsClosed(), ARMSX2Bridge.deleteMemoryCard(named: card.name) else {
                 return controller.tell(ps2Text("Could not delete the memory card. It may be in use."))

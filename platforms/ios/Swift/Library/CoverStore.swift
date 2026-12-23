@@ -67,14 +67,14 @@ final class CoverStore {
     func importCoverPhoto(_ photoItem: PhotosPickerItem, forGameNamed gameName: String) async -> Bool {
         do {
             guard let data = try await photoItem.loadTransferable(type: Data.self) else {
-                lastCoverMessage = "The selected photo could not be loaded."
+                lastCoverMessage = SettingsStore.shared.localized("This picture could not be opened.")
                 showCoverAlert = true
                 return false
             }
             importCoverData(data, forGameNamed: gameName)
             return true
         } catch {
-            lastCoverMessage = "Cover import failed: \(error.localizedDescription)"
+            lastCoverMessage = SettingsStore.shared.localized("The cover could not be saved.") + "\n" + error.localizedDescription
             showCoverAlert = true
             return false
         }
@@ -84,14 +84,14 @@ final class CoverStore {
     func saveCoverURLTemplate(_ draft: String, libraryIsEmpty: Bool) -> Bool {
         coverURLTemplate = draft
         guard libraryIsEmpty else { return true }
-        lastCoverMessage = "Cover URL template saved."
+        lastCoverMessage = SettingsStore.shared.localized("Cover Source saved.")
         showCoverAlert = true
         return false
     }
 
     func resetCoverURLTemplate() {
         coverURLTemplate = Self.defaultCoverURLTemplate
-        lastCoverMessage = "Cover URL template reset to the default."
+        lastCoverMessage = SettingsStore.shared.localized("Cover Source is back to the default.")
         showCoverAlert = true
     }
 
@@ -168,7 +168,7 @@ final class CoverStore {
         let template = coverURLTemplate.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !template.isEmpty else {
             if showResult {
-                lastCoverMessage = "Set a cover URL template first."
+                lastCoverMessage = SettingsStore.shared.localized("Enter a Cover Source first.")
                 showCoverAlert = true
             } else {
                 NSLog("[ARMSX2 iOS Covers] auto-download skipped: cover URL template is empty")
@@ -178,7 +178,7 @@ final class CoverStore {
 
         guard !isDownloadingCovers else {
             if showResult {
-                lastCoverMessage = "Cover download already in progress."
+                lastCoverMessage = SettingsStore.shared.localized("Covers are already being downloaded.")
                 showCoverAlert = true
             } else {
                 NSLog("[ARMSX2 iOS Covers] auto-download skipped: cover download already in progress")
@@ -225,11 +225,12 @@ final class CoverStore {
             return CoverDownloadSummary(downloaded: downloaded)
         }
         if showResult {
-            let summary = "Downloaded \(downloaded) cover(s). Skipped \(skipped) existing. Failed \(failed)."
+            let settings = SettingsStore.shared
+            let summary = settings.localized(format: "Covers added: %d. Already there: %d. Not found: %d.", downloaded, skipped, failed)
             lastCoverMessage = games.count == 1 && downloaded == 1
-                ? SettingsStore.shared.localized("Cover added.")
+                ? settings.localized("Cover added.")
                 : failed > 0
-                ? "\(summary)\nCheck your connection and Cover Source, or choose a local cover."
+                ? summary + "\n" + settings.localized("Check your internet connection and Cover Source, or use a picture of your own.")
                 : summary
             showCoverAlert = true
         } else {
@@ -280,20 +281,19 @@ final class CoverStore {
             }
         }
 
+        let settings = SettingsStore.shared
         var lines: [String] = []
         if !imported.isEmpty {
-            lines.append(gameName != nil && urls.count == 1
-                ? SettingsStore.shared.localized("Cover added.")
-                : imported.count == 1 ? "Imported cover: \(imported[0])" : "Imported covers: \(imported.count)")
+            lines.append(imported.count == 1 ? settings.localized("Cover added.") : settings.localized(format: "Covers added: %d", imported.count))
         }
         if !rejected.isEmpty {
-            lines.append("Unsupported image: \(rejected.joined(separator: ", "))")
+            lines.append(settings.localized(format: "Not a picture: %@", rejected.joined(separator: ", ")))
         }
         if !failed.isEmpty {
             lines.append(failed.joined(separator: "\n"))
         }
 
-        let message = lines.isEmpty ? "No covers imported." : lines.joined(separator: "\n")
+        let message = lines.isEmpty ? settings.localized("No covers added.") : lines.joined(separator: "\n")
         lastCoverMessage = message
         showCoverAlert = true
         return message
@@ -302,7 +302,7 @@ final class CoverStore {
     @discardableResult
     func importCoverData(_ data: Data, forGameNamed gameName: String) -> String {
         guard let ext = imageExtension(for: data) else {
-            let message = "The selected photo is not a supported image."
+            let message = SettingsStore.shared.localized("This picture could not be opened.")
             lastCoverMessage = message
             showCoverAlert = true
             return message
@@ -319,7 +319,7 @@ final class CoverStore {
             message = SettingsStore.shared.localized("Cover added.")
             NSLog("[ARMSX2 iOS Covers] imported photo -> %@", destination.path)
         } catch {
-            message = "Cover import failed: \(error.localizedDescription)"
+            message = SettingsStore.shared.localized("The cover could not be saved.") + "\n" + error.localizedDescription
             NSLog("[ARMSX2 iOS Covers] photo import failed -> %@ error=%@", destination.path, error.localizedDescription)
         }
 
@@ -351,11 +351,7 @@ final class CoverStore {
             }
         }
 
-        if removed > 0 {
-            lastCoverMessage = "Removed cover for \(displayName(forGameName: gameName))."
-        } else {
-            lastCoverMessage = "No managed cover found for \(displayName(forGameName: gameName))."
-        }
+        lastCoverMessage = SettingsStore.shared.localized(removed > 0 ? "Cover removed." : "This game has no cover that can be removed.")
         showCoverAlert = true
         return removed
     }

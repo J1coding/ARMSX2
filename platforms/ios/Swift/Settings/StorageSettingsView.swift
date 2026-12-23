@@ -533,7 +533,7 @@ struct StorageSettingsView: View {
                     externalActionMessage = externalLibrary.addLocation(url)
                 case .failure(let error):
                     if !FileImportHandler.isUserCancelledPickerError(error) {
-                        externalActionMessage = "External game could not be added.\n\(error.localizedDescription)"
+                        externalActionMessage = settings.localized("This could not be added.") + "\n" + error.localizedDescription
                     }
                 }
             }
@@ -554,7 +554,7 @@ struct StorageSettingsView: View {
                     externalActionMessage = externalLibrary.addLocation(url)
                 case .failure(let error):
                     if !FileImportHandler.isUserCancelledPickerError(error) {
-                        externalActionMessage = "External folder could not be added.\n\(error.localizedDescription)"
+                        externalActionMessage = settings.localized("This could not be added.") + "\n" + error.localizedDescription
                     }
                 }
             }

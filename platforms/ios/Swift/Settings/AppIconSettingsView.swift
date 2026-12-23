@@ -149,7 +149,7 @@ struct AppIconSettingsView: View {
                 get: { logoImportError != nil },
                 set: { if !$0 { logoImportError = nil } }
             ),
-            message: logoImportError ?? "",
+            message: settings.localized(logoImportError ?? ""),
             actions: [.ok]
         )
     }

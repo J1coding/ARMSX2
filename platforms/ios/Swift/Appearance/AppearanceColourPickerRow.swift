@@ -77,9 +77,9 @@ struct AppearanceColourPickerRow<Value: Hashable>: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Add Custom " + title)
+                .accessibilityLabel(SettingsStore.shared.localized("Add Custom Colour") + ", " + title)
                 .controllerAccessibilityActionTarget(
-                    id: id + ".custom", label: "Add Custom " + title,
+                    id: id + ".custom", label: SettingsStore.shared.localized("Add Custom Colour") + ", " + title,
                     action: addCustom
                 )
                 .controllerAccessibilityTargetID(id + ".custom")

@@ -124,7 +124,7 @@ struct DynamicParticleSettingsControls: View {
                 interactive: true,
                 cornerRadius: 14
             )
-            .accessibilityHint("Resets all dynamic settings and selected palettes")
+            .accessibilityHint(SettingsStore.shared.localized("Resets all dynamic settings and selected palettes"))
         }
     }
 

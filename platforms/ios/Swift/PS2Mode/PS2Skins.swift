@@ -77,7 +77,7 @@ final class PS2Skins {
     }
 
     private func attempt(_ work: () throws -> Void) {
-        do { try work() } catch { controller.tell(error.localizedDescription) }
+        do { try work() } catch { controller.tell(ps2Text(error.localizedDescription)) }
     }
 
     // MARK: The catalog

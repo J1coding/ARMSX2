@@ -256,10 +256,10 @@ struct PadBtn: View {
 
     private var accessibilityName: String {
         switch btn {
-        case .up: return "D-pad up"
-        case .down: return "D-pad down"
-        case .left: return "D-pad left"
-        case .right: return "D-pad right"
+        case .up: return SettingsStore.shared.localized("D-Pad Up")
+        case .down: return SettingsStore.shared.localized("D-Pad Down")
+        case .left: return SettingsStore.shared.localized("D-Pad Left")
+        case .right: return SettingsStore.shared.localized("D-Pad Right")
         case .triangle: return "Triangle"
         case .cross: return "Cross"
         case .square: return "Square"

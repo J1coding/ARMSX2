@@ -372,6 +372,11 @@ struct SettingsPresetsView: View {
                 isDestructive: presets.resetsEverything) {
                 presets.apply()
             }
+        } catch SettingsPresetFileError.invalidValue(let section, let key, let value) {
+            message = SettingsPresetsMessage(
+                title: "Preset Import Failed",
+                text: settings.localized("The preset has a value that does not fit.") + "\n[\(section)] \(key) = \(value)"
+            )
         } catch {
             message = SettingsPresetsMessage(
                 title: "Preset Import Failed",

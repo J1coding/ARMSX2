@@ -59,6 +59,7 @@ func multitapModeTitle(_ id: Int) -> String {
 }
 
 // SDL_GamepadButton → display name (matches SDL3 enum order), then the triggers of GamepadTrigger.h
+@MainActor
 func sdlButtonName(_ idx: Int) -> String {
     switch idx {
     case -1: return "None"
@@ -81,7 +82,7 @@ func sdlButtonName(_ idx: Int) -> String {
     case 20: return "Touchpad"
     case 100: return "LT / L2"
     case 101: return "RT / R2"
-    default: return "Button \(idx)"
+    default: return SettingsStore.shared.localized(format: "Button %d", idx)
     }
 }
 

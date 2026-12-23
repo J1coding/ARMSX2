@@ -259,7 +259,7 @@ final class PS2Textures {
                 await read()
                 controller.tell("\(ps2Text("Installed"))\n\(titles[serial.uppercased()] ?? serial)", isError: false)
             case .failure(let error):
-                controller.tell(error.localizedDescription)
+                controller.tell(ps2Text(error.localizedDescription))
             }
         }
     }

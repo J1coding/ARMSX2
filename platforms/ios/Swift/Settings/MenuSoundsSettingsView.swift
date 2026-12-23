@@ -55,7 +55,7 @@ struct MenuSoundsSettingsView: View {
                 get: { audioPackMessage != nil },
                 set: { if !$0 { audioPackMessage = nil } }
             ),
-            message: audioPackMessage?.detail ?? "",
+            message: settings.localized(audioPackMessage?.detail ?? ""),
             actions: [.ok]
         )
         .onChange(of: audioPackMessage?.id) { _, messageID in
@@ -97,7 +97,7 @@ struct MenuSoundsSettingsView: View {
 
             if let installedPackName = audioPack.installedPackName {
                 LabeledContent(settings.localized("Installed")) {
-                    Text(installedPackName)
+                    Text(settings.localized(installedPackName))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
@@ -504,7 +504,7 @@ private extension MenuAudioPackManager.Sound {
         case .navigation:
             return "Navigation"
         case .select:
-            return "Select"
+            return "Choose"
         case .switchToggleOn:
             return "Switch Toggle On"
         case .switchToggleOff:

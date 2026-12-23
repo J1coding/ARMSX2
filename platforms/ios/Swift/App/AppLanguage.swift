@@ -128,4 +128,10 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         bundle.localizedString(forKey: key, value: key, table: nil)
     }
 
+    /// The overlay's font only has Latin letters.
+    func applyToOverlay() {
+        let hasLetters = [.german, .french, .italian, .spanish, .portuguese].contains(resolved)
+        ARMSX2Bridge.setOverlayTexts(hasLetters ? bundle : nil)
+    }
+
 }

@@ -23,7 +23,7 @@ struct BIOSRow: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(bios.fileName)
                         .font(.body)
-                    Text(bios.valid ? "\(bios.regionName) BIOS" : settings.localized("Not a boot BIOS"))
+                    Text(bios.valid ? regionLine(for: bios) : settings.localized("Not a boot BIOS"))
                         .font(.caption)
                         .foregroundStyle(secondaryTextColour)
                     if bios.valid && !bios.descriptionText.isEmpty {
@@ -57,9 +57,13 @@ struct BIOSRow: View {
         ) { onSelect() }
     }
 
+    private func regionLine(for bios: BIOSLibraryEntry) -> String {
+        "BIOS · " + settings.localized(bios.regionName)
+    }
+
     private func biosControllerLabel(for bios: BIOSLibraryEntry) -> String {
         if bios.valid {
-            return "\(bios.fileName), \(bios.regionName) BIOS"
+            return "\(bios.fileName), \(regionLine(for: bios))"
         }
         return "\(bios.fileName), \(settings.localized("Not a boot BIOS"))"
     }

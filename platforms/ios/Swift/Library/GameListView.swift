@@ -504,7 +504,7 @@ struct GameListView: View {
                         library.loadGames()
                     case .failure(let error):
                         if !FileImportHandler.isUserCancelledPickerError(error) {
-                            coverStore.lastCoverMessage = "Cover import failed: \(error.localizedDescription)"
+                            coverStore.lastCoverMessage = settings.localized("The cover could not be saved.") + "\n" + error.localizedDescription
                             coverStore.showCoverAlert = true
                         }
                         controller.pendingCoverGameName = nil

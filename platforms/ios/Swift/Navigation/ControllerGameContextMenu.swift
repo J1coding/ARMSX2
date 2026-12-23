@@ -149,7 +149,7 @@ struct ControllerGameContextMenu: View {
         .preferredColorScheme(.dark)
         .environment(\.clearLiquidGlassUIEnabled, false)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Context Menu for \(game.displayName)")
+        .accessibilityLabel(game.displayName)
         .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape) {
             feedbackInput?.playFeedback(.back)
