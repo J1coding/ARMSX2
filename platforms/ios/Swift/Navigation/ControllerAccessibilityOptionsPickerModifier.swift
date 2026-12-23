@@ -120,6 +120,7 @@ private struct ControllerAccessibilityOptionsList<Selection: Hashable>: View {
                         choose(option.id)
                     }
                 }
+                .environment(\.controllerFocusOutset, SettingsCardBackground.focusOutset)
             }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)

@@ -74,7 +74,7 @@ struct PerGameGroup<Content: View>: View {
 
     var body: some View {
         Section {
-            content()
+            content().environment(\.controllerFocusOutset, SettingsCardBackground.focusOutset)
             if let note { PerGameNote(note) }
         } header: {
             if let title {
@@ -130,6 +130,7 @@ struct PerGameButton: View {
                 Text(label)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .controllerAccessibilityActionTarget(id: id, label: label, action: action)
     }
 }
