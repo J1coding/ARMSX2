@@ -454,8 +454,9 @@ extension View {
 
 private struct SettingsMenuTint: ViewModifier {
     @Environment(\.uiContentTextColour) private var colour
+    @Environment(\.isEnabled) private var isEnabled
 
-    func body(content: Content) -> some View { content.tint(colour) }
+    func body(content: Content) -> some View { content.tint(colour).opacity(isEnabled ? 1 : 0.5) }
 }
 
 extension View {
