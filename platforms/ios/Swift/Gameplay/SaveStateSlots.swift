@@ -472,6 +472,7 @@ final class SaveStateAutoSave {
                 let played = ARMSX2Bridge.currentGamePlayedSeconds()
                 self.saving = false
                 if ok {
+                    GameSession.shared.didAutoSave()
                     self.sinceWrite = 0
                     self.playedSinceAutoSave = false
                     if let file = await SaveStateFile.current().first(where: { $0.slot == SaveStateSlot.autoSlot }) {

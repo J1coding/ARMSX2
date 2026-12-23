@@ -42,6 +42,7 @@ extension Int { static let invalid = 0 }
     static let shared = SaveStateMetadataStore()
     func recordSave(of: SaveStateFile, playedSeconds: Double, fresh: Bool) {}
 }
+@MainActor final class GameSession { static let shared = GameSession(); func didAutoSave() { events.append("unfinished") } }
 struct SaveStateFile { let slot: Int; static func current() async -> [SaveStateFile] { [] } }
 enum SaveStateSlot { static let autoSlot = -2 }
 @MainActor enum ARMSX2Bridge {
@@ -79,6 +80,7 @@ expect(["pause", "save"], "after some play")
 if UIApplication.shared.held.isEmpty { print("nothing keeps the save alive") }
 saved?(true)
 await settle()
+expect(["unfinished"], "saved")
 auto.tick(30)
 leave()
 expect(["pause"], "again within a minute")

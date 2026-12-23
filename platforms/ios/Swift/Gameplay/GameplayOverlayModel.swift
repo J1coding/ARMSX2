@@ -50,6 +50,8 @@ final class GameplayOverlayModel {
     private(set) var runtimeOverlayPauseActive = false
     /// The app is not in front: a call, Control Center, another app.
     var appIsAway = false { didSet { updateRuntimeOverlayPause() } }
+    /// From the question whether to go on from the Auto-save until its answer is carried out.
+    var continueOfferOpen = false { didSet { updateRuntimeOverlayPause() } }
     /// Runs the game for a graphics capture; the pause rule below lets it.
     let gsCapture = GSCaptureController()
     /// The pause menu's own capture, until it is reported, kept or the menu closes.
@@ -93,6 +95,7 @@ final class GameplayOverlayModel {
             && runtimePerGameLivePreviewPresentation.runsGame
         let shouldPause = (overlayRoute != .hidden && !previewRunsGame && !gsCapture.runsGame)
             || (appIsAway && !macroSession.isActive) || shortcuts.operationActive || macroSession.holdsGame
+            || continueOfferOpen
         guard runtimeOverlayPauseActive != shouldPause else { return }
 
         runtimeOverlayPauseActive = shouldPause

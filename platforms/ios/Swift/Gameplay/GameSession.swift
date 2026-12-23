@@ -97,14 +97,22 @@ final class GameSession {
             userVirtualPadVisible = true
             runtimeShortcutSpeedPercent = nil
             SaveStateAutoSave.shared.restart()
+            continueOfferPending = !settings.automaticLoadLastSaveState && unfinishedGames.contains(runningGameName ?? "")
             // The library left the last game paused. A restart keeps the pause its menu may hold.
             if currentScreen == .menu { ARMSX2Bridge.setVMPaused(false) }
             deviceSlowdownNoted = false
         }
     }
+    /// The game that just booted was cut off last time: iOS closed the app, it crashed or the battery died.
+    @ObservationIgnored var continueOfferPending = false
+    /// Games with an Auto-save since their last Stop.
+    private var unfinishedGames: [String] {
+        get { UserDefaults.standard.stringArray(forKey: "ARMSX2iOSUnfinishedGames") ?? [] }
+        set { UserDefaults.standard.set(newValue, forKey: "ARMSX2iOSUnfinishedGames") }
+    }
     /// The pad toggle and the speed shortcut outlive GameScreenView, which the menu unmounts.
     var userVirtualPadVisible = true
-    @ObservationIgnored private var autoProgressiveScanTask: Task<Void, Never>?
+    @ObservationIgnored private(set) var autoProgressiveScanTask: Task<Void, Never>?
     var runtimeShortcutSpeedPercent: Int?
     @ObservationIgnored var deviceSlowdownNoted = false
     var isEmulationOnlyMode: Bool = false
@@ -573,6 +581,11 @@ final class GameSession {
         requestShutdownIfNeeded()
     }
 
+    func didAutoSave() {
+        guard !vmShutdownPending, let runningGameName, !unfinishedGames.contains(runningGameName) else { return }
+        unfinishedGames.append(runningGameName)
+    }
+
     private func requestShutdownIfNeeded() {
         if let bootAfterScan {
             // The last game is gone and the next one waits for the scan, so no VM is left to answer a stop.
@@ -583,6 +596,7 @@ final class GameSession {
         }
         guard !vmShutdownPending else { return }
         vmShutdownPending = true
+        unfinishedGames.removeAll { $0 == runningGameName }
         watchStop()
         Task { @MainActor in
             // Undo can't reach a closed game, so a deleted state goes for good now.
