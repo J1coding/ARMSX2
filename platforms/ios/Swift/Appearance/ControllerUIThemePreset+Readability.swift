@@ -282,8 +282,9 @@ extension ControllerUIThemePreset {
             tabSubtitle: secondary,
             cardTitle: primary,
             cardSubtitle: secondary,
-            contextPrimary: overlayPrimary,
-            contextSecondary: overlaySecondary,
+            // Menus and panels are dark glass, also in a light theme.
+            contextPrimary: .white,
+            contextSecondary: .white.opacity(0.78),
             quickMenuPrimary: overlayPrimary,
             quickMenuSecondary: overlaySecondary,
             quickMenuFocused: focused ?? overlayPrimary
