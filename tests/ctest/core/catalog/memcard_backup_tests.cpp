@@ -663,6 +663,11 @@ TEST(MemcardList, ACardNameWithForbiddenCharactersGetsASafeFolderAndStillListsRi
 	EXPECT_EQ(list[0].card, "a:b.ps2");
 	// A different card whose name sanitises to the same folder does not see it.
 	EXPECT_TRUE(f.store().List("a_b.ps2").empty());
+	EXPECT_EQ(f.store().CardsWithBackups(), (std::vector<std::string>{"a:b.ps2"}));
+	// Both are named once the other card has a backup in that folder too.
+	f.PutCard("a_b.ps2", CardImage('b'));
+	ASSERT_EQ(f.store().SnapshotIfChanged("a_b.ps2", Reason::Session, ""), CardStatus::Snapshotted);
+	EXPECT_EQ(f.store().CardsWithBackups(), (std::vector<std::string>{"a:b.ps2", "a_b.ps2"}));
 }
 
 namespace

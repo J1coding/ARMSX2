@@ -223,6 +223,11 @@ namespace MemcardBackup
 			return Reason::Manual;
 		}
 
+		bool IsSnapshotFile(std::string_view path)
+		{
+			return path.ends_with(".zip") || path.ends_with(".mcbak");
+		}
+
 		// Reads a snapshot's manifest. A zip that cannot be read is still returned, unhealthy, so the
 		// user sees it and can judge; hiding it would be worse.
 		Snapshot ReadSnapshot(const std::string& zip_path, const std::string& card_fallback)
@@ -576,17 +581,25 @@ namespace MemcardBackup
 
 	std::vector<std::string> Store::CardsWithBackups() const
 	{
-		std::vector<std::string> names;
-		FileSystem::FindResultsArray found;
-		FileSystem::FindFiles(m_backups_dir.c_str(), "*", FILESYSTEM_FIND_FOLDERS, &found);
-		for (const FILESYSTEM_FIND_DATA& fd : found)
+		std::set<std::string> names;
+		FileSystem::FindResultsArray folders;
+		FileSystem::FindFiles(m_backups_dir.c_str(), "*", FILESYSTEM_FIND_FOLDERS, &folders);
+		for (const FILESYSTEM_FIND_DATA& folder : folders)
 		{
-			const std::string name(Path::GetFileName(fd.FileName));
-			if (!name.empty() && name.front() != '.')
-				names.push_back(name);
+			const std::string name(Path::GetFileName(folder.FileName));
+			if (name.empty() || name.front() == '.')
+				continue;
+
+			// The folder's name is sanitised, so the card's own name comes from its snapshots.
+			FileSystem::FindResultsArray found;
+			FileSystem::FindFiles(folder.FileName.c_str(), "*", FILESYSTEM_FIND_FILES, &found);
+			for (const FILESYSTEM_FIND_DATA& fd : found)
+			{
+				if (IsSnapshotFile(fd.FileName))
+					names.insert(ReadSnapshot(fd.FileName, name).card);
+			}
 		}
-		std::sort(names.begin(), names.end());
-		return names;
+		return std::vector<std::string>(names.begin(), names.end());
 	}
 
 	std::vector<Snapshot> Store::List(const std::string& card) const
@@ -596,7 +609,7 @@ namespace MemcardBackup
 		FileSystem::FindFiles(BackupDirFor(card).c_str(), "*", FILESYSTEM_FIND_FILES, &found);
 		for (const FILESYSTEM_FIND_DATA& fd : found)
 		{
-			if (!fd.FileName.ends_with(".zip") && !fd.FileName.ends_with(".mcbak"))
+			if (!IsSnapshotFile(fd.FileName))
 				continue;
 			Snapshot snap = ReadSnapshot(fd.FileName, card);
 			// Two card names can share a folder after sanitising; list only this card's.
