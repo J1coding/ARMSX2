@@ -87,6 +87,11 @@ struct PadPiecePanel: View {
                     : String(format: settings.localized("Its touch area overlaps %d other buttons."), others.count),
                      warning: true)
             }
+            if editor.holds(id) {
+                note(settings.localized("Tap On, Tap Off"))
+            } else if PadLayoutStore.clusterMembers[id] != nil {
+                note(settings.localized("Tap Split to use Keep Pressed on one of these buttons."))
+            }
             if hidden { note(settings.localized("Hidden while you play. Tap Show to bring it back.")) }
             if isStick(id) && editor.effectiveFloating(id) {
                 note(settings.localized("The stick appears where your thumb lands in its zone."))
@@ -117,9 +122,8 @@ struct PadPiecePanel: View {
                 caption("Touch Area")
                 pair(wide, sizeStepper("Width", spoken: "Touch area width", p.hitScaleX, .hit, .x),
                      sizeStepper("Height", spoken: "Touch area height", p.hitScaleY, .hit, .y))
-                // With Edit, Split or Join there are too many tiles for half the width.
-                let ownRow = editor.draft.customButtons.contains { $0.id == id }
-                    || PadLayoutStore.clusterMembers[id] != nil || PadLayoutStore.groupID(for: id) != id
+                // Only a shortcut's tiles fit in half the width.
+                let ownRow = PadShortcut(rawValue: id) == nil
                 if wide {
                     GridRow {
                         opacityStepper(p.opacity)
@@ -131,6 +135,11 @@ struct PadPiecePanel: View {
                 }
             }
         }
+    }
+
+    /// A joined cluster has no switch of its own, only a way to end what its buttons do in another orientation.
+    private var canHold: Bool {
+        !isStick(id) && !PadLayoutStore.isExtra(id) && (PadLayoutStore.clusterMembers[id] == nil || editor.holds(id))
     }
 
     @ViewBuilder private func pair(_ wide: Bool, _ a: some View, _ b: some View) -> some View {
@@ -230,6 +239,11 @@ struct PadPiecePanel: View {
             }
             if let button = editor.draft.customButtons.first(where: { $0.id == id }) {
                 tile("Edit", spoken: "Edit", "pencil") { onEdit(button) }
+            }
+            if canHold {
+                let holds = editor.holds(id)
+                tile("Keep Pressed", spoken: "Keep Pressed", "hand.tap", on: holds) { editor.toggleHold(id) }
+                    .accessibilityValue(Text(settings.localized(holds ? "On" : "Off")))
             }
             if PadLayoutStore.isExtra(id) {
                 tile("Remove", spoken: "Remove", "minus.circle") { editor.toggleHidden(id) }

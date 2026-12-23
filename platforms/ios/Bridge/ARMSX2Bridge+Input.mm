@@ -228,16 +228,15 @@ void ARMSX2ApplyKeyboard(PadBase* pad)
 }
 
 + (void)setPadButton:(ARMSX2PadButton)button pressed:(BOOL)pressed {
+    if ((int)button >= (int)std::size(s_padButtonMap)) return;
+    const u32 idx = s_padButtonMap[(int)button];
+    // Update touch state so PumpMessagesOnCPUThread doesn't override. A button can come up after the game has ended.
+    if (idx < 64) g_touchPadState[idx] = pressed;
+
     auto* pad = static_cast<PadDualshock2*>(Pad::GetPad(0, 0));
     if (!pad) return;
-
-    if ((int)button < (int)std::size(s_padButtonMap)) {
-        u32 idx = s_padButtonMap[(int)button];
-        if (idx != PadDualshock2::Inputs::PAD_PRESSURE || (pad->GetRawInput(idx) != 0) != pressed)
-            pad->Set(idx, pressed ? 1.0f : 0.0f);
-        // Update touch state so PumpMessagesOnCPUThread doesn't override
-        if (idx < 64) g_touchPadState[idx] = pressed;
-    }
+    if (idx != PadDualshock2::Inputs::PAD_PRESSURE || (pad->GetRawInput(idx) != 0) != pressed)
+        pad->Set(idx, pressed ? 1.0f : 0.0f);
 }
 
 + (void)setLeftStickX:(float)x Y:(float)y {

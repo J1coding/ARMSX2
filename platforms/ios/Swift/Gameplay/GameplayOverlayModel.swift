@@ -100,6 +100,8 @@ final class GameplayOverlayModel {
 
         runtimeOverlayPauseActive = shouldPause
         updateIdleTimer()
+        // A quick save or load only stops the game for a moment.
+        if shouldPause, !shortcuts.operationActive { EmulatorBridge.shared.releaseHeldButtons() }
         ARMSX2Bridge.setVMPaused(shouldPause)
     }
 

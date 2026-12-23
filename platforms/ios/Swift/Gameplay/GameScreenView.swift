@@ -805,7 +805,7 @@ struct GameScreenView: View {
     private func finishRuntimePadLayoutEditing() {
         guard overlay.overlayRoute == .pausedPresenting(.padLayout) else { return }
         touchActionSession.reset()
-        EmulatorBridge.shared.resetVirtualPadAnalogInput()
+        EmulatorBridge.shared.resetVirtualPadInput()
         padRebuildToken &+= 1
         overlay.overlayRoute = .paused
     }
