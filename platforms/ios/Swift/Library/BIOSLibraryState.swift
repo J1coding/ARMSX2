@@ -31,6 +31,9 @@ final class BIOSLibraryState {
     private(set) var entries: [BIOSLibraryEntry] = []
     private(set) var defaultBIOS = ""
     private(set) var hasLoaded = false
+    /// Set by the start card in an empty library: opens the BIOS tab and its file picker.
+    var wantsImport = false
+    var hasBootableBIOS: Bool { entries.contains(where: \.valid) }
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
     @ObservationIgnored private var needsRefresh = true
     @ObservationIgnored private var refreshCompletions:

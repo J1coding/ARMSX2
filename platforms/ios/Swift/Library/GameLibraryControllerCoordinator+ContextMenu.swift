@@ -35,6 +35,11 @@ extension GameLibraryControllerCoordinator {
                     systemImage: "info.circle"
                 ),
                 GameLibraryControllerMenuItem(
+                    action: .toggleFavorite,
+                    title: settings.localized(game.isFavorite ? "Remove from favorites" : "Add to favorites"),
+                    systemImage: game.isFavorite ? "star.slash" : "star"
+                ),
+                GameLibraryControllerMenuItem(
                     action: .perGameSettings,
                     title: settings.localized("Per-Game Settings"),
                     systemImage: "slider.horizontal.3"
@@ -434,7 +439,7 @@ extension GameLibraryControllerCoordinator {
             selectInitialControllerContextMenuItemIfNeeded(for: game)
             controllerInput?.playFeedback(.submenu)
 
-        case .gameInfo:
+        case .gameInfo, .toggleFavorite:
             deferControllerContextMenuSelection(action, for: game)
 
         case .perGameSettings:
@@ -531,6 +536,8 @@ extension GameLibraryControllerCoordinator {
         case .gameInfo:
             gameInfoTarget = game
             controllerInput?.playFeedback(.destination)
+        case .toggleFavorite:
+            _ = toggleFavorite(game)
         case .perGameSettings:
             prepareGameSettings(for: game)
             gameSettingsStartsInShaders = false

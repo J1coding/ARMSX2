@@ -68,14 +68,20 @@ extension GameLibraryControllerCoordinator {
         }
     }
 
+    var startCardFocusesGames: Bool { focusesGamesStep || BIOSLibraryState.shared.hasBootableBIOS }
+
     func handleEmptyLibraryControllerCommand(
         _ command: MenuControllerCommand
     ) {
         switch command {
         case .activate:
             guard library.hasLoaded else { return }
-            openGameImporter()
+            startCardFocusesGames ? openGameImporter() : openBIOSImporter()
             controllerInput?.playFeedback(.destination)
+        case .up where focusesGamesStep && !BIOSLibraryState.shared.hasBootableBIOS,
+             .down where !startCardFocusesGames:
+            focusesGamesStep.toggle()
+            controllerInput?.playFeedback(.move(command))
         case .up, .upLeft, .upRight, .back:
             controllerInput?.setNavigationZone(.topToolbar)
             controllerInput?.playFeedback(command == .back ? .back : .move(.up))
@@ -185,7 +191,24 @@ extension GameLibraryControllerCoordinator {
             return action
         }, at: 0)
 #endif
-        if !coverStore.isDownloadingCovers && !library.games.isEmpty {
+        if !library.games.isEmpty {
+            actions.append(
+                ControllerNavigationAlertAction(
+                    id: "sort",
+                    title: settings.localized("Sort"),
+                    systemImage: "arrow.up.arrow.down"
+                )
+            )
+        }
+        if coverStore.downloadProgress != nil {
+            actions.append(
+                ControllerNavigationAlertAction(
+                    id: "stop-cover-download",
+                    title: settings.localized("Stop Download"),
+                    systemImage: "xmark.circle"
+                )
+            )
+        } else if !coverStore.isDownloadingCovers && !library.games.isEmpty {
             actions.append(
                 ControllerNavigationAlertAction(
                     id: "download-missing-covers",
@@ -288,6 +311,16 @@ extension GameLibraryControllerCoordinator {
         case "edit-library":
             library.arrangement.beginEditing(showingViewOptions: true)
             controllerInput?.playFeedback(.destination)
+        case "sort":
+            let arrangement = library.arrangement
+            ControllerPrompt.shared.ask(
+                settings.localized("Sort"),
+                message: "",
+                actions: arrangement.sorts.map { title, sort in
+                    .init(title: settings.localized(title) + (sort == arrangement.sort ? "  ✓" : "")) { arrangement.sort(by: sort) }
+                } + [.cancel]
+            )
+            controllerInput?.playFeedback(.destination)
         case "import-local-covers":
             presentMenuPanel { [self] in
                 pendingCoverGameName = nil
@@ -296,6 +329,9 @@ extension GameLibraryControllerCoordinator {
             controllerInput?.playFeedback(.contextMenu)
         case "download-missing-covers":
             library.downloadMissingCovers()
+            controllerInput?.playFeedback(.activate)
+        case "stop-cover-download":
+            library.stopCoverDownload()
             controllerInput?.playFeedback(.activate)
         case "cover-source":
             presentMenuPanel { [self] in

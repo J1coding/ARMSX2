@@ -506,45 +506,24 @@ struct GameLibraryEmptyState: View {
                 .frame(maxWidth: .infinity, minHeight: 240)
                 .centredInLeadingPaneOnFold()
         } else {
+            let hasBIOS = BIOSLibraryState.shared.hasBootableBIOS
             VStack(spacing: 16) {
-                Image(systemName: "opticaldisc")
-                    .font(.system(size: 48))
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
-                Text(controller.settings.localized("No Games Found"))
-                    .font(.title2)
-                    .fontWeight(.semibold)
-                Text(controller.settings.localized("Import PS2 disc images to add them here."))
-                    .font(.body)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                Button {
-                    controller.openGameImporter()
-                } label: {
-                    MenuImportActionLabel(
-                        title: controller.settings.localized("Import Games"),
-                        explicitlyFocused: controllerFocused
-                    )
-                }
-                .buttonStyle(.plain)
-                .focusEffectDisabled()
-                .accessibilityAddTraits(controllerFocused ? .isSelected : [])
-                .modifier(
-                    GameLibraryControllerFocusModifier(
-                        isFocused: controllerFocused,
-                        cornerRadius: 12,
-                        isEnabled: controllerInput != nil,
-                        performanceOptimized: true,
-                        focusedScale: 1
-                    )
+                Text(controller.settings.localized("Get Started"))
+                    .font(.title2.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
+                step(
+                    1, "Import BIOS",
+                    text: hasBIOS ? "Your BIOS is ready." : "Import a PS2 BIOS dump to enable booting.",
+                    done: hasBIOS,
+                    focused: controllerFocused && !controller.startCardFocusesGames,
+                    action: controller.openBIOSImporter
                 )
-                .controllerNavigationOrbTarget(
-                    id: "library.import-library.games",
-                    isActive: controllerFocused,
-                    palette: .blue,
-                    inset: 2,
-                    orbScale: 0.9,
-                    priority: 10
+                step(
+                    2, "Import Games",
+                    text: "Import PS2 disc images to add them here.",
+                    done: false,
+                    focused: controllerFocused && controller.startCardFocusesGames,
+                    action: controller.openGameImporter
                 )
                 Label(controller.settings.localized("External Games are in Settings > Storage"), systemImage: "externaldrive")
                     .font(.caption)
@@ -554,9 +533,52 @@ struct GameLibraryEmptyState: View {
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
             }
+            .frame(maxWidth: 420)
             .padding()
             .frame(maxWidth: .infinity, minHeight: 240)
             .centredInLeadingPaneOnFold()
+            .task { BIOSLibraryState.shared.refreshIfNeeded() }
+        }
+    }
+
+    private func step(
+        _ number: Int, _ title: String, text: String, done: Bool, focused: Bool, action: @escaping () -> Void
+    ) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 14) {
+            Image(systemName: done ? "checkmark.circle.fill" : "\(number).circle")
+                .font(.title2)
+                .foregroundStyle(done ? .green : .secondary)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 10) {
+                Text(controller.settings.localized(text))
+                    .foregroundStyle(.secondary)
+                if !done {
+                    Button(action: action) {
+                        MenuImportActionLabel(title: controller.settings.localized(title), explicitlyFocused: focused)
+                    }
+                    .buttonStyle(.plain)
+                    .focusEffectDisabled()
+                    .accessibilityAddTraits(focused ? .isSelected : [])
+                    .modifier(
+                        GameLibraryControllerFocusModifier(
+                            isFocused: focused,
+                            cornerRadius: 12,
+                            isEnabled: controllerInput != nil,
+                            performanceOptimized: true,
+                            focusedScale: 1
+                        )
+                    )
+                    .controllerNavigationOrbTarget(
+                        id: "library.start.\(number)",
+                        isActive: focused,
+                        palette: .blue,
+                        inset: 2,
+                        orbScale: 0.9,
+                        priority: 10
+                    )
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }

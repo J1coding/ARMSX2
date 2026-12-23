@@ -14,6 +14,7 @@ enum GameLibraryControllerMenuAction: String, Identifiable, Equatable {
     case back
     case playOrStop
     case gameInfo
+    case toggleFavorite
     case perGameSettings
     case perGameShaders
     case perGameCustomSkin

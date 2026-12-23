@@ -77,6 +77,15 @@ struct GameLibraryToolbar: ToolbarContent {
                     library.arrangement.beginEditing()
                 }
                 .disabled(libraryIsEmpty)
+                Picker(selection: Binding(
+                    get: { library.arrangement.sort }, set: { library.arrangement.sort(by: $0) }
+                )) {
+                    ForEach(library.arrangement.sorts, id: \.title) { Text(settings.localized($0.title)).tag($0.sort) }
+                } label: {
+                    Label(settings.localized("Sort"), systemImage: "arrow.up.arrow.down")
+                }
+                .pickerStyle(.menu)
+                .disabled(libraryIsEmpty)
             } label: {
                 Image(systemName: "plus")
                     .modifier(coordinator.controllerToolbarFocus(
@@ -148,12 +157,16 @@ struct GameLibraryToolbar: ToolbarContent {
                     Label(settings.localized("Import Local Covers"), systemImage: "photo.badge.plus")
                 }
 
-                Button {
-                    library.downloadMissingCovers()
-                } label: {
-                    Label(settings.localized("Download Missing Covers"), systemImage: "icloud.and.arrow.down")
+                if coverStore.downloadProgress != nil {
+                    Button(settings.localized("Stop Download"), systemImage: "xmark.circle", action: library.stopCoverDownload)
+                } else {
+                    Button {
+                        library.downloadMissingCovers()
+                    } label: {
+                        Label(settings.localized("Download Missing Covers"), systemImage: "icloud.and.arrow.down")
+                    }
+                    .disabled(coverStore.isDownloadingCovers || libraryIsEmpty)
                 }
-                .disabled(coverStore.isDownloadingCovers || libraryIsEmpty)
 
                 Button {
                     coordinator.presentMenuPanel {

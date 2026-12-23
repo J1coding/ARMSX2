@@ -576,6 +576,9 @@ struct MenuTabView: View {
             titleMorphSelection = tab
             controllerTabFocusState.focusedIndex = tab
         }
+        .onChange(of: BIOSLibraryState.shared.wantsImport) { _, wanted in
+            if wanted { selectTab(1, playsAudio: false) }
+        }
         .onChange(of: selectedTabShowsBackground) { _, showsBackground in
             backgroundHost.setPresentationVisible(showsBackground)
         }

@@ -428,6 +428,11 @@ struct BIOSListView: View {
                 scheduleBIOSRefresh(after: .milliseconds(0))
             }
         }
+        .onChange(of: menuTabIsActive && library.wantsImport, initial: true) { _, wanted in
+            guard wanted else { return }
+            library.wantsImport = false
+            openBIOSImporter()
+        }
         .onChange(of: activePrompt) { previous, prompt in
             promptSelectedIndex = 0
             updatePromptCapture()

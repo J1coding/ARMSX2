@@ -307,12 +307,6 @@ struct GameListView: View {
                                 .padding(.bottom, isShort ? 0 : tabBarMargin)
                         }
                     }
-                    .overlay(alignment: .bottom) {
-                        ZStack {
-                            if showsMenuHint { menuHint }
-                        }
-                        .animation(.easeOut(duration: 0.3), value: showsMenuHint)
-                    }
                     .overlay(alignment: .leading) {
                         if library.arrangement.openFolder != nil {
                             LibraryFolderSwipeBack(controller: controller)
@@ -320,6 +314,19 @@ struct GameListView: View {
                     }
                     // One persistent glass sampling group for the cards, outside the orb field.
                     .stableMenuContentGlassContainer()
+                    // Outside the group: the cards' glass draws over anything inside it.
+                    .overlay(alignment: .bottom) {
+                        ZStack {
+                            if let progress = coverStore.downloadProgress, !library.arrangement.isEditing {
+                                CoverDownloadBar(progress: progress, stop: library.stopCoverDownload)
+                                    .padding(.bottom, tabBarMargin + (library.arrangement.openFolder == nil || isShort ? 8 : 60))
+                            } else if showsMenuHint {
+                                menuHint
+                            }
+                        }
+                        .animation(.easeOut(duration: 0.3), value: showsMenuHint)
+                        .animation(.easeOut(duration: 0.3), value: coverStore.downloadProgress == nil)
+                    }
                     .overlay {
                         if library.arrangement.isEditing {
                             LibraryViewOptionsPanel(
@@ -805,5 +812,43 @@ struct GameListView: View {
         controller.reduceMotion = reduceMotion
         controller.layoutDirection = layoutDirection
         controller.sharedMenuControllerInput = sharedMenuControllerInput
+    }
+}
+
+private struct CoverDownloadBar: View {
+    let progress: (done: Int, total: Int)
+    let stop: () -> Void
+
+    @State private var settings = SettingsStore.shared
+    @Environment(\.uiAccentColour) private var accentColour
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(settings.localized("Downloading Covers"))
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(OverlayTheme.textPrimary)
+                ProgressView(value: Double(progress.done), total: Double(progress.total)) {
+                    Text(String(format: settings.localized("%d of %d"), progress.done, progress.total))
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(OverlayTheme.textSecondary)
+                }
+                .tint(accentColour)
+            }
+            .accessibilityElement(children: .combine)
+            Button(settings.localized("Stop"), action: stop)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(accentColour)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(.rect)
+                .buttonStyle(.plain)
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 10)
+        .padding(.vertical, 6)
+        .background(OverlayFrostBackground().clipShape(.rect(cornerRadius: 14, style: .continuous)))
+        .frame(maxWidth: 360)
+        .padding(.horizontal, 16)
+        .transition(.opacity)
     }
 }

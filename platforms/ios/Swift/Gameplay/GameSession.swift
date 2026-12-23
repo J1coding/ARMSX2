@@ -403,6 +403,7 @@ final class GameSession {
         if let gameplayPadSerial { PS2History.record(serial: gameplayPadSerial) }
 #endif
         runningGameName = isoName
+        GameLibraryModel.shared.arrangement.recordStart(of: isoName)
         emulationSessionID = UUID()
         discs = playlist + [disc]
         continueOfferPending = goesOn

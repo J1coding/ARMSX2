@@ -10,6 +10,8 @@ import Observation
 @Observable
 final class GameLibraryControllerCoordinator {
     var showGameImporter = false
+    /// The start card's second button, once the player moves there or the first step is done.
+    var focusesGamesStep = false
     var showCoverImporter = false
     var showCoverPhotoPicker = false
     var showRestartAlert = false

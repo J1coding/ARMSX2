@@ -299,6 +299,12 @@ final class GameLibraryModel {
         }
     }
 
+    /// The covers that came in so far stay.
+    func stopCoverDownload() {
+        coverWorkTask?.cancel()
+        loadGames()
+    }
+
     func downloadCover(for game: ISOEntry) {
         AutomaticCustomSkinManager.shared.enqueueMatches(for: [game.coverInfo])
         coverWorkTask?.cancel()

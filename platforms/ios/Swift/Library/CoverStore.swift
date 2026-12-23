@@ -58,6 +58,8 @@ final class CoverStore {
         }
     }
     var isDownloadingCovers = false
+    /// Only while the player's own download of several covers runs.
+    private(set) var downloadProgress: (done: Int, total: Int)?
 
     private init() {}
 
@@ -185,15 +187,19 @@ final class CoverStore {
         }
 
         isDownloadingCovers = true
-        defer { isDownloadingCovers = false }
+        defer {
+            isDownloadingCovers = false
+            downloadProgress = nil
+        }
 
         var downloaded = 0
         var skipped = 0
         var failed = 0
         var attempted = Set<String>()
 
-        for game in games {
+        for (index, game) in games.enumerated() {
             guard !Task.isCancelled else { break }
+            if showResult, games.count > 1 { downloadProgress = (index, games.count) }
             if game.hasCover || coverURL(forGameName: game.name, gamePath: game.fileURL, metadata: game.metadata) != nil {
                 skipped += 1
                 continue
@@ -215,6 +221,9 @@ final class CoverStore {
             }
         }
 
+        if Task.isCancelled {
+            return CoverDownloadSummary(downloaded: downloaded)
+        }
         if showResult {
             let summary = "Downloaded \(downloaded) cover(s). Skipped \(skipped) existing. Failed \(failed)."
             lastCoverMessage = games.count == 1 && downloaded == 1
