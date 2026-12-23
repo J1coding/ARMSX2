@@ -190,6 +190,7 @@ struct MenuSoundsSettingsView: View {
                     activationFeedback: .silent
                 ) { previewSound(sound) }
                 .disabled(!audioPack.hasSound(sound))
+                .opacity(audioPack.hasSound(sound) ? 1 : 0.5)
                 .accessibilityLabel(
                     soundText("Play %@", sound)
                 )
@@ -232,6 +233,7 @@ struct MenuSoundsSettingsView: View {
                 .disabled(
                     audioPack.isWorking || !audioPack.customSounds.contains(sound)
                 )
+                .opacity(audioPack.customSounds.contains(sound) ? 1 : 0.5)
                 .accessibilityLabel(
                     soundText("Delete %@ Audio", sound)
                 )
