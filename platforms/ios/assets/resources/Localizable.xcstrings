@@ -186978,6 +186978,71 @@
         }
       }
     },
+    "ZIP, 7z and RAR files must be unpacked first. Tap the file in the Files app (7z and RAR may need another app), then import the game or BIOS file inside." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يجب فك ضغط ملفات ZIP و7z وRAR أولاً. اضغط على الملف في تطبيق الملفات (قد يحتاج 7z وRAR إلى تطبيق آخر)، ثم استورد ملف اللعبة أو BIOS الموجود بداخله."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "فایلەکانی ZIP و 7z و RAR دەبێت سەرەتا بکرێنەوە. لە ئەپی Files دەست لە فایلەکە بدە (7z و RAR لەوانەیە ئەپێکی تریان پێویست بێت)، پاشان فایلی یاری یان BIOS ـی ناوی هاوردە بکە."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ZIP-, 7z- und RAR-Dateien müssen zuerst entpackt werden. Tippe in der App „Dateien“ auf die Datei (7z und RAR brauchen eventuell eine andere App) und importiere dann die Spiel- oder BIOS-Datei darin."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los archivos ZIP, 7z y RAR deben descomprimirse primero. Toca el archivo en la app Archivos (7z y RAR pueden necesitar otra app) y luego importa el juego o la BIOS que contiene."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les fichiers ZIP, 7z et RAR doivent d’abord être décompressés. Touchez le fichier dans l’app Fichiers (7z et RAR peuvent nécessiter une autre app), puis importez le jeu ou le BIOS qu’il contient."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I file ZIP, 7z e RAR vanno prima decompressi. Tocca il file nell’app File (7z e RAR possono richiedere un’altra app), poi importa il gioco o il BIOS che contiene."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ZIP、7z、RAR ファイルは先に展開する必要があります。「ファイル」アプリでファイルをタップし（7z と RAR は別のアプリが必要な場合があります）、中のゲームまたは BIOS ファイルをインポートしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ZIP, 7z, RAR 파일은 먼저 압축을 풀어야 합니다. 파일 앱에서 파일을 탭한 다음(7z와 RAR는 다른 앱이 필요할 수 있음) 안에 있는 게임 또는 BIOS 파일을 가져오세요."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arquivos ZIP, 7z e RAR precisam ser descompactados primeiro. Toque no arquivo no app Arquivos (7z e RAR podem precisar de outro app) e depois importe o jogo ou a BIOS que está dentro."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ZIP、7z 和 RAR 文件必须先解压。在“文件”App 中轻点该文件（7z 和 RAR 可能需要其他 App），然后导入里面的游戏或 BIOS 文件。"
+          }
+        }
+      }
+    },
     "Zone" : {
       "extractionState" : "manual",
       "localizations" : {

@@ -40,6 +40,8 @@ final class FileImportHandler {
     static let pnachContentTypes: [UTType] = Array(Set([.item, .data, .content, .text, .plainText] + contentTypes(for: pnachExtensionList + ["txt", "patch"])))
     static let pnachImportNeedsGameMessage = "PNACH patches need to be imported for a specific game. Boot a game first or long-press a game in your library, then import the patch."
     static let pnachCheatBlockedByHardcoreMessage = "PNACH cheat import is blocked while RetroAchievements Hardcore Mode is enabled."
+    nonisolated static let packedExtensions: Set<String> = ["zip", "7z", "rar"]
+    static let packedFileMessage = "ZIP, 7z and RAR files must be unpacked first. Tap the file in the Files app (7z and RAR may need another app), then import the game or BIOS file inside."
     private static let cueFileMessage = "A .cue file does not hold the game. Import the .bin file that belongs to it."
 
     private init() {}
@@ -312,7 +314,9 @@ final class FileImportHandler {
     private static func unsupportedImportMessage(for fileNames: [String], destination: ImportDestination) -> String {
         let localized = SettingsStore.shared.localized
         let extensions = Set(fileNames.map { ($0 as NSString).pathExtension.lowercased() })
-        let reason = if extensions == ["cue"] {
+        let reason = if !extensions.isDisjoint(with: packedExtensions) {
+            localized(packedFileMessage)
+        } else if extensions == ["cue"] {
             localized(cueFileMessage)
         } else {
             switch destination {

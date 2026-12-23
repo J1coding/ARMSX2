@@ -248,6 +248,9 @@ final class InitialContentBootstrap {
         if gameImport.failed > 0 {
             summary.append("Games that could not be imported: \(gameImport.failed).")
         }
+        if preparation.hasPackedFiles {
+            summary.append(SettingsStore.shared.localized(FileImportHandler.packedFileMessage))
+        }
         if skinImport.failed > 0 {
             summary.append("Skins that could not be imported: \(skinImport.failed).")
         }
@@ -450,6 +453,7 @@ private struct InitialContentPreparation: Sendable {
     let biosCandidates: Int
     let biosCopied: Int
     let gameFiles: [URL]
+    let hasPackedFiles: Bool
     let presetNames: Set<String>
     let skinArchives: [URL]
     let logoImage: URL?
@@ -607,6 +611,11 @@ private enum InitialContentFileInstaller {
             biosCandidates: biosCandidates,
             biosCopied: biosCopied,
             gameFiles: gameFiles,
+            hasPackedFiles: (biosInputDirectories + gameInputDirectories).contains { directory in
+                regularFiles(in: directory, fileManager: fileManager).contains {
+                    FileImportHandler.packedExtensions.contains($0.pathExtension.lowercased())
+                }
+            },
             presetNames: presetNames,
             skinArchives: skinArchives,
             logoImage: logoImage,
