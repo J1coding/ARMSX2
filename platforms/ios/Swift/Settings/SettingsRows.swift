@@ -65,12 +65,14 @@ struct SettingsPicker<Value: Hashable>: View {
     private let line: String?
     private let info: String?
     private let defaultValue: Value?
+    private let icon: String?
 
     init(
         _ title: String,
         id: String,
         selection: Binding<Value>,
         options: [(id: Value, title: String)],
+        icon: String? = nil,
         line: String? = nil,
         info: String? = nil,
         default defaultValue: Value? = nil
@@ -82,6 +84,7 @@ struct SettingsPicker<Value: Hashable>: View {
         self.line = line
         self.info = info ?? SettingsHelp.info(title)
         self.defaultValue = defaultValue
+        self.icon = icon
     }
 
     var body: some View {
@@ -89,6 +92,7 @@ struct SettingsPicker<Value: Hashable>: View {
         let changed = defaultValue.map { $0 != selection } ?? false
         let localizedOptions = options.map { (id: $0.id, title: settings.localized($0.title)) }
         HStack(spacing: 10) {
+            if let icon { SettingsRowIcon(name: icon) }
             SettingsRowStack {
                 HStack(spacing: 0) {
                     SettingsRowText(title: title, line: line, changed: changed)
@@ -140,6 +144,22 @@ struct SettingsPicker<Value: Hashable>: View {
     }
 }
 
+/// Left out of very large text, which needs the room.
+struct SettingsRowIcon: View {
+    let name: String
+    @Environment(\.uiAccentColour) private var accentColour
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        if !dynamicTypeSize.isAccessibilitySize {
+            Image(systemName: name)
+                .foregroundStyle(accentColour)
+                .frame(width: 28)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
 /// Opens another page of the Settings tab, at `row` if given.
 struct SettingsLink: View {
     private let pane: SettingsPane
@@ -150,8 +170,6 @@ struct SettingsLink: View {
     private let row: String?
     private let icon: String?
     @Environment(\.openSettingsPane) private var openSettingsPane
-    @Environment(\.uiAccentColour) private var accentColour
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     init(
         _ pane: SettingsPane,
@@ -174,12 +192,7 @@ struct SettingsLink: View {
     var body: some View {
         Button(action: open) {
             HStack(spacing: 10) {
-                if let icon, !dynamicTypeSize.isAccessibilitySize {
-                    Image(systemName: icon)
-                        .foregroundStyle(accentColour)
-                        .frame(width: 28)
-                        .accessibilityHidden(true)
-                }
+                if let icon { SettingsRowIcon(name: icon) }
                 SettingsRowStack {
                     HStack(spacing: 10) {
                         SettingsRowText(title: title, line: line)

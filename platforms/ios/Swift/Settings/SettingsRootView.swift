@@ -402,8 +402,14 @@ struct SettingsRootView: View {
         return stride(from: 0, to: panes.count, by: size).map { Array(panes[$0..<min($0 + size, panes.count)]) }
     }
 
+    @ViewBuilder
     private func paneLink(_ pane: SettingsPane) -> some View {
-        SettingsLink(pane, id: Self.rootControllerID(pane), value: rootValue(for: pane), icon: pane.icon)
+        if pane == .language {
+            SettingsPicker(pane.title, id: Self.rootControllerID(pane), selection: Bindable(settings).appLanguage,
+                           options: AppLanguage.options, icon: pane.icon)
+        } else {
+            SettingsLink(pane, id: Self.rootControllerID(pane), value: rootValue(for: pane), icon: pane.icon)
+        }
     }
 
     private var twoColumnLinks: [ControllerAccessibilityDirectionalLink] {
@@ -444,9 +450,7 @@ struct SettingsRootView: View {
 
     private var versionRow: some View {
         HStack(spacing: 10) {
-            Image(systemName: "info.circle")
-                .frame(width: 28)
-                .accessibilityHidden(true)
+            SettingsRowIcon(name: "info.circle")
             SettingsRowStack {
                 SettingsLabel("Version")
                 Text(SettingsStaticInfo.buildVersion)
