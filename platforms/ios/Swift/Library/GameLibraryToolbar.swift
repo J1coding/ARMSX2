@@ -1,4 +1,4 @@
-// GameLibraryToolbar.swift — the library's Boot BIOS, Import, Layout and More toolbar items
+// GameLibraryToolbar.swift — the library's Boot BIOS, Import, PS2 Mode (App Store: Layout) and More toolbar items
 // SPDX-License-Identifier: GPL-3.0+
 
 import SwiftUI
@@ -16,6 +16,12 @@ struct GameLibraryToolbar: ToolbarContent {
     let controllerInput: MenuControllerInputRouter?
     let menuTabIsActive: Bool
 
+    // The bar drops a button that does not fit, so the logo and the text give way on a narrow screen.
+    private var logoWidth: CGFloat {
+        let width = coordinator.libraryContainerSize.width
+        return width > 0 ? min(154, max(80, width - 257)) : 154
+    }
+
     var body: some ToolbarContent {
         ToolbarItem(id: "menu.gamesBrand", placement: .topBarLeading) {
             if useGamesLogo, let image = logoStore.image {
@@ -24,7 +30,7 @@ struct GameLibraryToolbar: ToolbarContent {
                         .resizable()
                         .interpolation(.high)
                         .scaledToFit()
-                        .frame(width: 154, height: 22)
+                        .frame(width: logoWidth, height: 22)
                         .padding(.horizontal, 18)
                         .frame(minHeight: 42)
                         .contentShape(Capsule())
@@ -32,7 +38,7 @@ struct GameLibraryToolbar: ToolbarContent {
                             .bootBIOS,
                             controllerInput: controllerInput,
                             menuTabIsActive: menuTabIsActive,
-                            minimumWidth: 190
+                            minimumWidth: logoWidth + 36
                         ))
                 }
                 .buttonStyle(.plain)
@@ -44,6 +50,7 @@ struct GameLibraryToolbar: ToolbarContent {
                         .foregroundStyle(accentColour)
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
+                        .dynamicTypeSize(...(logoWidth < 154 ? DynamicTypeSize.large : .accessibility5))
                         .modifier(coordinator.controllerToolbarFocus(
                             .bootBIOS,
                             controllerInput: controllerInput,
@@ -82,36 +89,10 @@ struct GameLibraryToolbar: ToolbarContent {
             .accessibilityLabel(settings.localized("Add"))
         }
         .prefersVerticalBar()
+#if ARMSX2_APP_STORE
         ToolbarItem(id: "menu.layout", placement: .topBarTrailing) {
             Menu {
-                Button {
-                    coordinator.selectAlternateLibraryLayout()
-                } label: {
-                    Label(
-                        settings.localized(appearance.libraryLayout == "grid" ? "Show List" : "Show Grid"),
-                        systemImage: appearance.libraryLayout == "grid" ? "list.bullet" : "square.grid.2x2"
-                    )
-                }
-
-                if appearance.libraryLayout == "grid",
-                   coordinator.usesLandscapeGameCardScale {
-                    Toggle(isOn: $appearance.landscapeCoverFlowEnabled) {
-                        Label(settings.localized("Landscape Cover Flow"), systemImage: "rectangle.landscape.rotate")
-                    }
-                }
-
-                Divider()
-
-                Button {
-                    library.arrangement.beginEditing(showingViewOptions: true)
-                } label: {
-                    Label(
-                        settings.localized(
-                            "Game Library View Options"
-                        ),
-                        systemImage: "slider.horizontal.3"
-                    )
-                }
+                layoutItems
             } label: {
                 Image(systemName: appearance.libraryLayout == "grid" ? "list.bullet" : "square.grid.2x2")
                     .modifier(coordinator.controllerToolbarFocus(
@@ -123,8 +104,31 @@ struct GameLibraryToolbar: ToolbarContent {
             .buttonStyle(.plain)
             .accessibilityLabel(settings.localized("Library Layout"))
         }
+#else
+        ToolbarItem(id: "menu.ps2Mode", placement: .topBarTrailing) {
+            Button {
+                PS2Mode.shared.enter()
+            } label: {
+                PS2OrbsIcon(isPaused: !menuTabIsActive || AppState.shared.currentScreen != .menu)
+                    .modifier(coordinator.controllerToolbarFocus(
+                        .ps2Mode,
+                        controllerInput: controllerInput,
+                        menuTabIsActive: menuTabIsActive
+                    ))
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(settings.localized("PS2 Mode"))
+        }
+        .withoutSharedGlass()
+#endif
         ToolbarItem(id: "menu.more", placement: .topBarTrailing) {
             Menu {
+#if !ARMSX2_APP_STORE
+                layoutItems
+                Divider()
+#endif
                 Button {
                     coordinator.presentMenuPanel {
                         coordinator.pendingCoverGameName = nil
@@ -173,6 +177,38 @@ struct GameLibraryToolbar: ToolbarContent {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(settings.localized("More"))
+        }
+    }
+
+    @ViewBuilder
+    private var layoutItems: some View {
+        Button {
+            coordinator.selectAlternateLibraryLayout()
+        } label: {
+            Label(
+                settings.localized(appearance.libraryLayout == "grid" ? "Show List" : "Show Grid"),
+                systemImage: appearance.libraryLayout == "grid" ? "list.bullet" : "square.grid.2x2"
+            )
+        }
+
+        if appearance.libraryLayout == "grid",
+           coordinator.usesLandscapeGameCardScale {
+            Toggle(isOn: $appearance.landscapeCoverFlowEnabled) {
+                Label(settings.localized("Landscape Cover Flow"), systemImage: "rectangle.landscape.rotate")
+            }
+        }
+
+        Divider()
+
+        Button {
+            library.arrangement.beginEditing(showingViewOptions: true)
+        } label: {
+            Label(
+                settings.localized(
+                    "Game Library View Options"
+                ),
+                systemImage: "slider.horizontal.3"
+            )
         }
     }
 }

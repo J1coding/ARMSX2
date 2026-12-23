@@ -319,6 +319,7 @@ struct GameListView: View {
                         usesClearGlass: false,
                         showsActionButtonBackgrounds: true,
                         dimsBackground: false,
+                        bottomMargin: tabBarMargin,
                         message: "",
                         actions: controller.controllerMoreMenuActions,
                         selectedIndex: controller.controllerMoreMenuSelectedIndex,
@@ -327,7 +328,6 @@ struct GameListView: View {
                             controller.dismissControllerMoreMenu()
                         }
                     )
-                    .ignoresSafeArea(.container, edges: .all)
                     .zIndex(20_000)
                 }
             }
@@ -562,7 +562,7 @@ struct GameListView: View {
             .fullScreenCover(item: $controller.renameTarget) { game in
                 OrbitKeysKeyboardView(
                     title: settings.localized("Rename"),
-                    initialText: game.displayName,
+                    initialText: GameDisplayNameStore.shared.givenName(for: game.bootName) ?? game.displayName,
                     game: game,
                     startsInNormalKeyboard: true,
                     onCommit: { name in
