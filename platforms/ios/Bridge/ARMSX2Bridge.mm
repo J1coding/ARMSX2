@@ -541,15 +541,18 @@ static NSInteger ARMSX2RemoveMatchingGeneratedFiles(NSString* directory, NSArray
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         bool ejectResult = false;
         bool result = false;
-        Host::RunOnCPUThread([&result]() {
-            result = VMManager::ChangeDisc(CDVD_SourceType::NoDisc, {});
+        u32 crc = 0;
+        Host::RunOnCPUThread([&ejectResult, &crc]() {
+            crc = VMManager::GetCurrentCRC();
+            ejectResult = VMManager::HasValidVM() && VMManager::ChangeDisc(CDVD_SourceType::NoDisc, {});
         }, true);
-        ejectResult = result;
 
         [NSThread sleepForTimeInterval:1.25];
 
-        Host::RunOnCPUThread([nativePath, &result]() {
-            result = VMManager::ChangeDisc(CDVD_SourceType::Iso, nativePath);
+        // The game can be stopped, or replaced, during the wait. Its program keeps its CRC without a disc.
+        Host::RunOnCPUThread([nativePath, crc, &result]() {
+            result = VMManager::HasValidVM() && VMManager::GetCurrentCRC() == crc &&
+                VMManager::ChangeDisc(CDVD_SourceType::Iso, nativePath);
         }, true);
 
         if (result && ARMSX2HasBaseSettings()) {
@@ -576,7 +579,7 @@ static NSInteger ARMSX2RemoveMatchingGeneratedFiles(NSString* directory, NSArray
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         bool result = false;
         Host::RunOnCPUThread([&result]() {
-            result = VMManager::ChangeDisc(CDVD_SourceType::NoDisc, {});
+            result = VMManager::HasValidVM() && VMManager::ChangeDisc(CDVD_SourceType::NoDisc, {});
         }, true);
 
         ARMSX2_PostRuntimeMenuStateChanged();
