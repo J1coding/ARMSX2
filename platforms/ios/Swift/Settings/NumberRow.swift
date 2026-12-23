@@ -319,13 +319,15 @@ struct NumberRow: View {
         .font(rowStyle.titleFont)
     }
 
-    @ViewBuilder
     private var label: some View {
-        if let icon {
-            Label(localizedTitle, systemImage: icon)
-        } else {
-            Text(localizedTitle)
+        Group {
+            if let icon {
+                Label(localizedTitle, systemImage: icon)
+            } else {
+                Text(localizedTitle)
+            }
         }
+        .opacity(isEnabled ? 1 : 0.5)
     }
 
     @ViewBuilder

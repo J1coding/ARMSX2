@@ -113,8 +113,10 @@ struct RetroAchievementsSettingsView: View {
                    info: achievementsSupported ? "Login tokens are stored in ARMSX2's local config; passwords are not stored by this screen." : nil,
                    default: false)
 
-                statusRow("Client", value: bool(.active) ? "Active" : "Inactive")
-                statusRow("Account", value: accountSummary, localizeValue: !hasStoredAccount)
+                if achievementsEnabled {
+                    statusRow("Client", value: bool(.active) ? "Active" : "Inactive")
+                    statusRow("Account", value: accountSummary, localizeValue: !hasStoredAccount)
+                }
             }
 
             if achievementsSupported {
@@ -160,6 +162,9 @@ struct RetroAchievementsSettingsView: View {
                         SettingsButton("Log In", id: "settings.achievements.login", action: openLogin)
                             .disabled(!achievementsEnabled)
                     }
+                    if !achievementsEnabled && !bool(.loggedIn) {
+                        SettingsNote("Turn on RetroAchievements to log in.")
+                    }
                 }
 
                 SettingsGroup("Modes") {
@@ -187,7 +192,7 @@ struct RetroAchievementsSettingsView: View {
                             ]
                         )
 
-                        statusRow("Hardcore Status", value: hardcoreStatus)
+                        if achievementsEnabled { statusRow("Hardcore Status", value: hardcoreStatus) }
                     }
 
                     SettingsToggle("Achievement Notifications", id: "settings.achievements.notifications", isOn: Binding(
@@ -333,7 +338,6 @@ struct RetroAchievementsSettingsView: View {
     }
 
     private var hardcoreStatus: String {
-        guard achievementsEnabled else { return "Disabled" }
         if hardcoreEnabled && !bool(.hasActiveGame) { return "Ready" }
         if bool(.hardcoreActive) { return "Active" }
         if hardcoreEnabled { return "Pending Reset" }

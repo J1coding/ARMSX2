@@ -254,12 +254,12 @@ struct GamepadSettingsView: View {
                              info: "How strongly the controller rumbles in the menus.")
             SettingsButton("Test Controller Rumble", id: "settings.game-controller.test-rumble",
                            icon: "waveform.path",
+                           line: connectedController == nil ? "Connect a controller first." : nil,
                            info: "Makes the connected controller rumble for a moment, to check that rumble works.") {
                 ARMSX2Bridge.testControllerRumble()
                 statusMessage = settings.localized("Controller rumble test sent.")
             }
             .disabled(connectedController == nil)
-            .opacity(connectedController == nil ? 0.5 : 1)
             if let statusMessage {
                 SettingsNote(statusMessage)
             }
@@ -287,7 +287,7 @@ struct GamepadSettingsView: View {
             ($0.id, Int(ARMSX2Bridge.getButtonMapping(Int32($0.id))))
         })
         return SettingsGroup("Button Mapping") {
-            SettingsLabel("Tap a row, then press a button.",
+            SettingsLabel(connectedController == nil ? "Connect a controller first." : "Tap a row, then press a button.",
                           info: "Tap a row, then press a button or pull a trigger on your controller to assign it. Only L2 and R2 follow how far a trigger is pulled.")
             ForEach(ps2Buttons) { btn in
                 mappingRow(btn, mapping: mapping)

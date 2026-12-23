@@ -304,7 +304,13 @@ struct TextureReplacementSettings: View {
         SettingsToggle(title, id: id, isOn: Binding(
             get: { settings[keyPath: keyPath] },
             set: { newValue in
-                guard settings.dumpReplaceableTextures else { return }
+                guard settings.dumpReplaceableTextures else {
+                    ControllerPrompt.shared.ask(
+                        settings.localized(title),
+                        message: settings.localized("Turn on Dump Replaceable Textures first."), actions: [.ok]
+                    )
+                    return
+                }
                 settings[keyPath: keyPath] = newValue
             }
         ), default: defaultValue)

@@ -313,6 +313,7 @@ private struct SettingsRowText: View {
     var changed = false
     var titleColour: Color?
     @Environment(\.uiAccentColour) private var accentColour
+    @Environment(\.isEnabled) private var isEnabled
 
     static func hint(line: String?, changed: Bool) -> String {
         [changed ? "Changed" : nil, line]
@@ -326,7 +327,7 @@ private struct SettingsRowText: View {
                 if let titleColour {
                     Text(SettingsStore.shared.localized(title)).foregroundStyle(titleColour)
                 } else {
-                    Text(SettingsStore.shared.localized(title))
+                    Text(SettingsStore.shared.localized(title)).opacity(isEnabled ? 1 : 0.5)
                 }
                 if changed {
                     Circle()
