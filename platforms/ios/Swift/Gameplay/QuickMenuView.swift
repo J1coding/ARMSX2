@@ -609,6 +609,7 @@ struct QuickMenuView: View {
         if virtualPadHiddenByController {
             Text(settings.localized("Hidden while controller is connected"))
                 .font(.caption)
+                .fixedSize(horizontal: false, vertical: true)
                 .foregroundStyle(
                     settings.appearance.controllerQuickMenuTextAppearance.secondaryColor
                         ?? OverlayTheme.textSecondary
