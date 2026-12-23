@@ -386,7 +386,15 @@ static NSInteger ARMSX2RemoveMatchingGeneratedFiles(NSString* directory, NSArray
     }
 
     GameList::Entry entry;
-    if (ARMSX2PopulateGameListEntryForISO(isoName, &entry, nil)) {
+    BOOL known = ARMSX2PopulateGameListEntryForISO(isoName, &entry, nil);
+    // The VM knows its own disc. The serial is empty under an ELF, whose CRC is not the disc's.
+    if (!known && ARMSX2PathIsRunningDisc(path)) {
+        entry.serial = VMManager::GetSerialForGameSettings();
+        entry.crc = VMManager::GetDiscCRC();
+        entry.title = VMManager::GetTitle(false);
+        known = !entry.serial.empty();
+    }
+    if (known) {
         NSString *title = ARMSX2NSStringFromStdString(entry.GetTitle(false));
         NSString *serial = ARMSX2NSStringFromStdString(entry.serial);
         const char *regionText = GameList::RegionToString(entry.region, false);

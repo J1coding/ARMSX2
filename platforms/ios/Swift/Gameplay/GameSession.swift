@@ -66,6 +66,8 @@ final class GameSession {
 
     var runningGameName: String? = nil
     private(set) var vmShutdownPending = false
+    /// The core has one disc reader. A game keeps it until its VM is gone, also while it closes.
+    var holdsDiscReader: Bool { runningGameName != nil || vmShutdownPending }
     var bootDisclaimerMessage: String?
     var bootDisclaimerTitle = "BIOS"
     var pendingJITGameBoot: PendingJITGameBoot?
@@ -140,8 +142,7 @@ final class GameSession {
                 self?.gameplayPadIdentity = nil
                 self?.restoreMenuSystemChrome()
                 self?.currentScreen = .menu
-                // It read no discs while the game closed.
-                GameLibraryModel.shared.loadGames()
+                GameLibraryModel.shared.handleGameDidClose()
             }
         } }
 
@@ -739,8 +740,7 @@ final class GameSession {
             return gameName
         }
 
-        // BIOS alone has no game name. The library match below opens every local disc
-        // image, so it waits until a disc makes gameMenuAvailable true.
+        // BIOS alone has no game name until a disc makes gameMenuAvailable true.
         if runningGameName == "BIOS" && !gameMenuAvailable {
             return nil
         }
@@ -753,12 +753,7 @@ final class GameSession {
             return gameName
         }
 
-        let bootISO = SettingsStore._bootISOConfig.load()
-        if let gameName = normalizedRuntimeGameName(bootISO) {
-            return gameName
-        }
-
-        return gameNameMatchingRuntimeIdentity()
+        return normalizedRuntimeGameName(SettingsStore._bootISOConfig.load())
     }
 
     private func normalizedRuntimeGameName(_ value: String?) -> String? {
@@ -776,36 +771,6 @@ final class GameSession {
         }
 
         return fileName
-    }
-
-    private func gameNameMatchingRuntimeIdentity() -> String? {
-        let identity = normalizedRuntimeIdentity(ARMSX2Bridge.currentDiscIdentity())
-        guard !identity.isEmpty else {
-            return nil
-        }
-
-        for gameName in ARMSX2Bridge.availableISOs() {
-            let metadata = ARMSX2Bridge.gameMetadata(forISO: gameName)
-            let serial = normalizedRuntimeIdentity(metadata[.serial])
-            if !serial.isEmpty && serial == identity {
-                return gameName
-            }
-
-            if let crc = metadata[.crc]?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(),
-               !crc.isEmpty,
-               (identity == crc || identity == "CRC-\(crc)") {
-                return gameName
-            }
-        }
-
-        return nil
-    }
-
-    private func normalizedRuntimeIdentity(_ value: String?) -> String {
-        (value ?? "")
-            .replacingOccurrences(of: "_", with: "-")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .uppercased()
     }
 
     var availableDiscSwapNames: [String] {

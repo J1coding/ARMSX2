@@ -410,6 +410,9 @@ final class InitialContentBootstrap {
         guard !importedGameFiles.isEmpty else {
             return CoverDownloadSummary(downloaded: 0)
         }
+        if GameSession.shared.holdsDiscReader {
+            GameLibraryModel.shared.importsDuringGame.formUnion(importedGameFiles.map(\.lastPathComponent))
+        }
 
         let coverStore = CoverStore.shared
         let targets = importedGameFiles.map { fileURL in

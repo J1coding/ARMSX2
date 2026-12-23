@@ -375,9 +375,10 @@ BOOL ARMSX2PopulateGameListEntryForISO(NSString* isoName, GameList::Entry* entry
         return NO;
 
     // Any VM: InputIsoFile::Open closes whatever is open, so scanning an unrelated image kills
-    // a running game's disc too. Hold the boot gate through the check; the worker holds it from
-    // Initialize to the end of Shutdown, and HasValidVM turns false before the disc closes.
-    const std::lock_guard<std::mutex> bootLock(s_vmMutex);
+    // a running game's disc too. The worker is active from before Initialize to the end of
+    // Shutdown and waits for this lock before it reads its disc. Not s_vmMutex: the main
+    // thread takes that one, and an image can take seconds.
+    const std::lock_guard<std::mutex> readLock(s_discReadMutex);
     if (s_vmThreadActive.load(std::memory_order_acquire)
         || s_requestVMBoot.load(std::memory_order_acquire)
         || VMManager::HasValidVM())

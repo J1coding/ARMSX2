@@ -124,7 +124,8 @@ enum ARMSX2DeepLinkHandler {
             .filter { !$0.name.lowercased().hasSuffix(".elf") }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
             .map { game in
-                let metadata = ARMSX2Bridge.gameMetadata(forISO: game.bootName)
+                let read = ARMSX2Bridge.gameMetadata(forISO: game.bootName)
+                let metadata = read[.crc] == nil ? GameLibrarySnapshot.shared.cachedMetadata(forPath: game.path) ?? read : read
                 let title = metadata[.title] ?? metadata[.fileTitle] ?? URL(fileURLWithPath: game.name).deletingPathExtension().lastPathComponent
                 let fileURL = URL(fileURLWithPath: game.path)
 

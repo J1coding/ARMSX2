@@ -92,6 +92,8 @@ final class GameLibraryModel {
     private(set) var hasLoaded = false
     @ObservationIgnored var externalCoverAutoDownloadAttemptedIDs = Set<String>()
     @ObservationIgnored var coverWorkTask: Task<Void, Never>?
+    /// Names of games imported while a game held the disc reader. Covers go by the serial, so they wait.
+    @ObservationIgnored var importsDuringGame = Set<String>()
     let gameLibraryActivity = GameLibraryActivityState()
     private var session: GameSession { .shared }
     private var settings: SettingsStore { .shared }
@@ -117,6 +119,14 @@ final class GameLibraryModel {
         )
     }
 
+    /// Reads the discs that were added while the game had the disc reader.
+    func handleGameDidClose() {
+        scheduleLibraryReload(
+            after: .milliseconds(80),
+            autoDownloadExternalCovers: true
+        )
+    }
+
     func renameGame(_ game: ISOEntry, to proposedName: String) {
         let fallbackName = URL(fileURLWithPath: game.name)
             .deletingPathExtension()
@@ -133,8 +143,7 @@ final class GameLibraryModel {
         autoDownloadExternalCovers: Bool = false,
         forceMetadataRefresh: Bool = false
     ) {
-        // A closing game still uses the disc reader.
-        let allowFullMetadata = session.runningGameName == nil && !session.vmShutdownPending
+        let allowFullMetadata = !session.holdsDiscReader
         let existingGames = GameLibrarySnapshot.shared.existingEntries(
             merging: games
         )
@@ -235,7 +244,7 @@ final class GameLibraryModel {
             GameLibrarySnapshot.shared.update(loadedGames)
             GameLibrarySnapshot.shared.markLibraryRefreshCompleted()
             GameLibrarySnapshot.shared.persistMetadataCache()
-            if autoDownloadExternalCovers {
+            if autoDownloadExternalCovers && allowFullMetadata {
                 autoDownloadExternalCoversIfNeeded()
             }
         }
@@ -291,6 +300,7 @@ final class GameLibraryModel {
 
     private func autoDownloadCovers(for importedGames: [FileImportHandler.ImportedGame]) {
         guard !importedGames.isEmpty else { return }
+        if session.holdsDiscReader { importsDuringGame.formUnion(importedGames.map(\.name)) }
 
         let targets = importedGames.map { game in
             let metadata = ARMSX2Bridge.gameMetadata(forISO: game.name)
@@ -310,13 +320,14 @@ final class GameLibraryModel {
     }
 
     private func autoDownloadExternalCoversIfNeeded() {
-        guard session.runningGameName == nil else { return }
+        guard !session.holdsDiscReader else { return }
 
         let targets = games.filter { game in
-            game.isExternal &&
+            (game.isExternal || importsDuringGame.contains(game.name)) &&
             game.coverURL == nil &&
             !externalCoverAutoDownloadAttemptedIDs.contains(game.id)
         }
+        importsDuringGame.removeAll()
         guard !targets.isEmpty else { return }
 
         for game in targets {

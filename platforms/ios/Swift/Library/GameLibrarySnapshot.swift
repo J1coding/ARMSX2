@@ -9,6 +9,10 @@ final class GameLibrarySnapshot {
         let metadata: [String: String]
         let modificationDate: Date?
         let size: UInt64
+
+        var byKey: [ARMSX2GameLibraryKey: String] {
+            Dictionary(uniqueKeysWithValues: metadata.map { (ARMSX2GameLibraryKey(rawValue: $0.key), $0.value) })
+        }
     }
 
     static let shared = GameLibrarySnapshot()
@@ -114,6 +118,11 @@ final class GameLibrarySnapshot {
 
     func metadataSnapshot() -> [String: CachedGameMetadata] {
         metadataCache
+    }
+
+    /// For a game the bridge can't read now, because another one holds the disc reader.
+    func cachedMetadata(forPath path: String) -> [ARMSX2GameLibraryKey: String]? {
+        metadataCache[path]?.byKey
     }
 
     /// Drops metadata for games no longer in the library so deleted files do not linger.
@@ -259,7 +268,7 @@ enum GameLibraryBackgroundScanner {
            PadLayoutGameIdentity.normalizedCRC(cached.metadata[ARMSX2GameLibraryKey.crc.rawValue]).isEmpty {
             return nil
         }
-        let metadata = Dictionary(uniqueKeysWithValues: cached.metadata.map { (ARMSX2GameLibraryKey(rawValue: $0.key), $0.value) })
+        let metadata = cached.byKey
         if let modificationDate,
            let cachedDate = cached.modificationDate,
            modificationDate == cachedDate {

@@ -389,18 +389,21 @@ static void ARMSX2StartJITKeepalive()
                         break; // exit the while(true) loop — thread ends
                     }
                 }
+                // Active before the request clears, so no library read in between finds the disc reader free.
+                ARMSX2DiscardCPUThreadTasks();
+                s_vmThreadActive.store(true, std::memory_order_release);
                 s_requestVMBoot.store(false);
             }
 
             std::fprintf(stderr, "@@BOOT_THREAD_SIGNAL@@ received=1\n");
             std::fflush(stderr);
-            // Block new canaries, cancel periodic validation, then wait for a
+            // Active blocks new canaries. Cancel periodic validation, then wait for a
             // callback which already passed the busy check. JIT execution may
             // begin only after that callback has restored the probed code byte.
-            ARMSX2DiscardCPUThreadTasks();
-            s_vmThreadActive.store(true, std::memory_order_release);
             ARMSX2StopJITKeepalive();
             DarwinMisc::WaitForJITValidation();
+            // A library read that began before active was set finishes first. Later ones see it and give up.
+            { const std::lock_guard<std::mutex> readLock(s_discReadMutex); }
 
             VMBootParameters boot_params;
             const bool loadLastSaveState = s_loadLastSaveStateOnBoot.exchange(false);
