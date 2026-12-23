@@ -19,6 +19,7 @@ final class GameplayOverlayModel {
     var overlayRoute: OverlayRoute = .hidden {
         // The sheet binding's setter never runs for a teardown, so the request goes with the route.
         didSet {
+            if overlayRoute == .paused { showStopConfirmation = false }
             if overlayRoute != .pausedPresenting(.reportProblem) { reportRequest = nil }
             if overlayRoute == .hidden {
                 discardPauseCapture()
@@ -26,6 +27,8 @@ final class GameplayOverlayModel {
             }
         }
     }
+    /// The pause card asks whether to stop the game.
+    var showStopConfirmation = false
     // The pause menu child last opened. Its row takes focus when the card returns.
     var pauseMenuChild: QuickMenuDestination?
     var pauseCardFoldMemory: QuickMenuFoldMemory?

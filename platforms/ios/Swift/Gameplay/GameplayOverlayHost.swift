@@ -112,6 +112,7 @@ struct GameplayOverlayHost: View {
                         effectivePadSkinDescriptor.displayName,
                     capture: overlay.pauseCapture,
                     captureFinishing: overlay.pauseCaptureResumeRefused,
+                    showStopConfirmation: Bindable(overlay).showStopConfirmation,
                     onCycleOSD: { overlay.shortcuts.cycleOsdPreset() },
                     onOpen: { destination in
                         overlay.openPauseMenuChild(destination, gameMenuAvailable: gameMenuAvailable)
