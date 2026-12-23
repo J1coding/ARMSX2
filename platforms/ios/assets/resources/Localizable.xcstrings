@@ -1301,6 +1301,201 @@
         }
       }
     },
+    "Close ARMSX2 in the app switcher, then open it again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "أغلق ARMSX2 من مبدّل التطبيقات، ثم افتحه مرة أخرى."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ARMSX2 لە گۆڕەری ئەپەکان دابخە، پاشان دووبارە بیکەرەوە."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schließe ARMSX2 im App-Umschalter und öffne es dann erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cierra ARMSX2 en el selector de apps y vuelve a abrirlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fermez ARMSX2 dans le sélecteur d’apps, puis rouvrez-le."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chiudi ARMSX2 dal selettore delle app, poi riaprilo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AppスイッチャーでARMSX2を終了してから、もう一度開いてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "앱 전환기에서 ARMSX2를 종료한 다음 다시 여세요."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Feche o ARMSX2 no seletor de apps e abra-o de novo."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请在 App 切换器中关闭 ARMSX2，然后重新打开。"
+          }
+        }
+      }
+    },
+    "The chosen BIOS is damaged or not from a PS2. Choose another one or import it again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ملف BIOS المختار تالف أو ليس من جهاز PS2. اختر ملفًا آخر أو استورده مرة أخرى."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "BIOSی هەڵبژێردراو تێکچووە یان هی PS2 نییە. یەکێکی تر هەڵبژێرە یان دووبارە هاوردەی بکە."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das gewählte BIOS ist beschädigt oder stammt nicht von einer PS2. Wähle ein anderes oder importiere es erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El BIOS elegido está dañado o no es de una PS2. Elige otro o vuelve a importarlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le BIOS choisi est endommagé ou ne vient pas d’une PS2. Choisissez-en un autre ou importez-le à nouveau."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il BIOS scelto è danneggiato o non proviene da una PS2. Scegline un altro o importalo di nuovo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選択したBIOSが破損しているか、PS2のものではありません。別のBIOSを選ぶか、もう一度インポートしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "선택한 BIOS가 손상되었거나 PS2의 BIOS가 아닙니다. 다른 BIOS를 선택하거나 다시 가져오세요."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O BIOS escolhido está corrompido ou não é de um PS2. Escolha outro ou importe-o de novo."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所选的 BIOS 已损坏，或不是来自 PS2。请选择其他 BIOS 或重新导入。"
+          }
+        }
+      }
+    },
+    "The game file is damaged or not a PS1 or PS2 disc. Copy it to your device again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ملف اللعبة تالف أو ليس قرص PS1 أو PS2. انسخه إلى جهازك مرة أخرى."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "فایلی یارییەکە تێکچووە یان دیسکی PS1 یان PS2 نییە. دووبارە کۆپی بکە بۆ ئامێرەکەت."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Spieldatei ist beschädigt oder keine PS1- oder PS2-Disc. Kopiere sie erneut auf dein Gerät."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El archivo del juego está dañado o no es un disco de PS1 o PS2. Vuelve a copiarlo a tu dispositivo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le fichier du jeu est endommagé ou n’est pas un disque PS1 ou PS2. Copiez-le à nouveau sur votre appareil."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il file di gioco è danneggiato o non è un disco PS1 o PS2. Copialo di nuovo sul dispositivo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ゲームファイルが破損しているか、PS1またはPS2のディスクではありません。もう一度デバイスにコピーしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "게임 파일이 손상되었거나 PS1 또는 PS2 디스크가 아닙니다. 기기에 다시 복사하세요."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O arquivo do jogo está corrompido ou não é um disco de PS1 ou PS2. Copie-o de novo para o seu dispositivo."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "游戏文件已损坏，或不是 PS1 或 PS2 光盘。请重新将其复制到你的设备。"
+          }
+        }
+      }
+    },
     "Browse Texture Packs" : {
       "extractionState" : "manual",
       "localizations" : {

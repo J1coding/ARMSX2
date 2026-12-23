@@ -129,24 +129,32 @@ final class GameSession {
         shutdownObserver = NotificationCenter.default.addObserver(
             forName: .ARMSX2iOSVMDidShutdown,
             object: nil, queue: .main
-        ) { [weak self] _ in MainActor.assumeIsolated {
-            self?.reset()
-            if let action = self?.pendingBootAction {
-                // A restart is one continuous menu session. Keep the current
-                // running identity until bootGame/bootBIOS replaces it so the
-                // Now Running glass card never disappears between VMs.
-                self?.pendingBootAction = nil
-                action()
-            } else {
-                // No pending reboot — return to menu (VM crash / normal shutdown)
-                self?.runningGameName = nil
-                self?.gameplayPadSerial = nil
-                self?.gameplayPadIdentity = nil
-                self?.restoreMenuSystemChrome()
-                self?.currentScreen = .menu
-                GameLibraryModel.shared.handleGameDidClose()
+        ) { [weak self] note in
+            let bootFailure = note.userInfo?["bootFailure"] as? String
+            let detail = note.userInfo?["detail"] as? String ?? ""
+            MainActor.assumeIsolated {
+                let stopRequested = self?.vmShutdownPending == true
+                self?.reset()
+                if let action = self?.pendingBootAction {
+                    // A restart is one continuous menu session. Keep the current
+                    // running identity until bootGame/bootBIOS replaces it so the
+                    // Now Running glass card never disappears between VMs.
+                    self?.pendingBootAction = nil
+                    action()
+                } else {
+                    // No pending reboot — return to menu (VM crash / normal shutdown)
+                    self?.runningGameName = nil
+                    self?.gameplayPadSerial = nil
+                    self?.gameplayPadIdentity = nil
+                    self?.restoreMenuSystemChrome()
+                    self?.currentScreen = .menu
+                    GameLibraryModel.shared.handleGameDidClose()
+                    if let bootFailure, !stopRequested {
+                        self?.presentBootFailure(bootFailure, detail: detail)
+                    }
+                }
             }
-        } }
+        }
 
         // Synchronize SwiftUI state when the native auto-boot path starts a VM.
         autoBootObserver = NotificationCenter.default.addObserver(
@@ -316,6 +324,7 @@ final class GameSession {
             }
         }
         pendingJITGameBoot = nil
+        bootDisclaimerMessage = nil
         isEmulationOnlyMode = false
         emulationOnlyPresentation = .minimal
         emulationOnlyStartupReady = false
@@ -410,6 +419,7 @@ final class GameSession {
         isEmulationOnlyMode = false
         gameplayPadSerial = nil
         gameplayPadIdentity = nil
+        bootDisclaimerMessage = nil
         emulationOnlyPresentation = .minimal
         emulationOnlyStartupReady = false
         cancelGameplayLaunchTransition()
@@ -758,6 +768,28 @@ final class GameSession {
         presentBootDisclaimer("No BIOS Found",
             ["Import a PS2 BIOS dump to enable booting.", "BIN, ROM (dumped from your own PS2)"],
             offersBIOS: true)
+    }
+
+    /// `reason` comes from the VM thread, `detail` is the core's own English sentence.
+    private func presentBootFailure(_ reason: String, detail: String) {
+        let reopen = "Close ARMSX2 in the app switcher, then open it again."
+        switch reason {
+        case "biosMissing":
+            presentMissingBIOS()
+        case "biosUnusable":
+            presentBootDisclaimer("Boot failed", ["The chosen BIOS is damaged or not from a PS2. Choose another one or import it again."],
+                offersBIOS: true)
+        case "gameMissing":
+            presentBootDisclaimer("Game Not Found",
+                ["This game file is no longer available. Refresh the library or import it again."])
+        case "disc":
+            presentBootDisclaimer("Boot failed",
+                ["The game file is damaged or not a PS1 or PS2 disc. Copy it to your device again."])
+        case "memory":
+            presentBootDisclaimer("Boot failed", ["Likely out of memory", reopen])
+        default:
+            presentBootDisclaimer("Boot failed", [detail, reopen])
+        }
     }
 
     private func presentBootDisclaimer(_ title: String, _ lines: [String], offersBIOS: Bool = false) {
