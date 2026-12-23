@@ -117,7 +117,7 @@ TEST(SavesArchive, ANewPhoneGetsEverythingBack)
 	EXPECT_EQ(phone.Saves(), everything);
 	// The newest state is found by its time. A zip keeps that to 2 seconds.
 	const auto off = fs::last_write_time(state) - fs::last_write_time(phone.root.File("sstates/SLUS-21137 (ABCDEF01).02.p2s"));
-	EXPECT_LE(std::chrono::abs(off), std::chrono::seconds(2));
+	EXPECT_TRUE(std::chrono::abs(off) <= std::chrono::seconds(2));
 	EXPECT_TRUE(phone.store.CardsWithBackups().empty());
 }
 
