@@ -181,7 +181,7 @@ struct MenuSoundsSettingsView: View {
                     previewSound(sound)
                 } label: {
                     Image(systemName: "play.fill")
-                        .frame(width: 44, height: 44)
+                        .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
@@ -203,7 +203,7 @@ struct MenuSoundsSettingsView: View {
                             ? "doc.badge.arrow.up"
                             : "doc.badge.plus"
                     )
-                    .frame(width: 44, height: 44)
+                    .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
@@ -223,7 +223,7 @@ struct MenuSoundsSettingsView: View {
                     confirmRemoval(of: sound)
                 } label: {
                     Image(systemName: "trash")
-                        .frame(width: 44, height: 44)
+                        .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
@@ -260,7 +260,8 @@ struct MenuSoundsSettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
-                    .frame(width: 42, alignment: .trailing)
+                    .fixedSize()
+                    .frame(minWidth: 42, alignment: .trailing)
             }
             .controllerAccessibilityAdjustableTarget(
                 id: Self.soundTarget(sound, "volume"), label: soundText("%@ Volume", sound),
