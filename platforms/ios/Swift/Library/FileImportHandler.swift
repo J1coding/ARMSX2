@@ -27,10 +27,10 @@ final class FileImportHandler {
     var showImportAlert = false
 
     private static let biosExtensionList = ["bin", "rom"]
-    private static let gameExtensionList = ["iso", "chd", "img", "bin", "cue", "mdf", "cso", "zso", "gz", "elf"]
+    private nonisolated static let gameExtensionList = ["iso", "chd", "img", "bin", "cue", "mdf", "cso", "zso", "gz", "elf"]
     private static let pnachExtensionList = ["pnach"]
     private static let biosExtensions = Set(biosExtensionList)
-    private static let gameExtensions = Set(gameExtensionList)
+    nonisolated static let gameExtensions = Set(gameExtensionList)
     private static let pnachExtensions = Set(pnachExtensionList)
     // .bin files > 50MB are treated as game images, not BIOS
     private static let biosSizeThreshold: UInt64 = 50 * 1024 * 1024

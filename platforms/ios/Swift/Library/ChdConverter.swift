@@ -419,7 +419,7 @@ final class ChdConverter {
         }
     }
 
-    private static func freeBytes(at folder: URL) -> Int64? {
+    nonisolated static func freeBytes(at folder: URL) -> Int64? {
         let values = try? folder.resourceValues(forKeys: [
             .volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey,
         ])
