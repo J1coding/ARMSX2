@@ -292,34 +292,6 @@ final class GameplayOverlayModel {
         overlayRoute = .paused
     }
 
-    /// Presents a child sheet from the route. Dismissal returns to `.paused` unless a teardown already left it.
-    func childPresentedBinding(_ child: QuickMenuDestination) -> Binding<Bool> {
-        // Half open, runtimeQuickMenuOverlay hosts the child instead and a fold keeps the route.
-        Binding(
-            get: { [self] in overlayRoute == .pausedPresenting(child) && !appState.hingePartiallyOpen },
-            set: { [self] isPresented in
-                guard !isPresented, !appState.hingePartiallyOpen else { return }
-                if case .pausedPresenting(let active) = overlayRoute, active == child {
-                    overlayRoute = .paused
-                }
-            }
-        )
-    }
-
-    /// Same hand-off as childPresentedBinding, but the sheet's content is the request.
-    var reportRequestBinding: Binding<ReportSheetRequest?> {
-        Binding(
-            get: { [self] in
-                overlayRoute == .pausedPresenting(.reportProblem) && !appState.hingePartiallyOpen ? reportRequest : nil
-            },
-            set: { [self] request in
-                guard request == nil, !appState.hingePartiallyOpen else { return }
-                reportRequest = nil
-                if overlayRoute == .pausedPresenting(.reportProblem) { overlayRoute = .paused }
-            }
-        )
-    }
-
     private func openPerGameSettingsForCurrentGame(
         gameMenuAvailable: Bool,
         initiallySelectingGameController: Bool = false,

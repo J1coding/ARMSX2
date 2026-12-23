@@ -291,7 +291,8 @@ struct ControllerGameContextMenu: View {
             .onChange(of: selectedAction) { _, action in
                 guard let action else { return }
                 withAnimation(.snappy(duration: 0.22)) {
-                    proxy.scrollTo(action, anchor: .center)
+                    // By touch the list stays where it is, unless the row is out of view.
+                    proxy.scrollTo(action, anchor: controllerInput?.hasConnectedController == true ? .center : nil)
                 }
             }
         }

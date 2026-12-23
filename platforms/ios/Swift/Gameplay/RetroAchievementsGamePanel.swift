@@ -93,10 +93,9 @@ enum RetroAchievementFilter: String, CaseIterable, Identifiable {
 }
 
 struct RetroAchievementsGamePanel: View {
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.menuControllerInputRouter) private var controllerInput
     let settings: SettingsStore
-    var onClose: (() -> Void)? = nil
+    let onClose: () -> Void
     var onRestartForHardcore: (() -> Void)? = nil
 
     @State private var entries: [RetroAchievementEntry] = []
@@ -141,7 +140,7 @@ struct RetroAchievementsGamePanel: View {
                 }
             }
             // Hosted beside the fold, the panel's glass shows through as it does in Cheats.
-            .scrollContentBackground(onClose == nil ? .automatic : .hidden)
+            .scrollContentBackground(.hidden)
             .navigationTitle(settings.localized("RetroAchievements"))
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -243,7 +242,7 @@ struct RetroAchievementsGamePanel: View {
     }
 
     private func close() {
-        if let onClose { onClose() } else { dismiss() }
+        onClose()
     }
 
     private var summarySection: some View {
