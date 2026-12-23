@@ -405,12 +405,15 @@ final class SaveStateAutoSave {
             app.endBackgroundTask(background)
             background = .invalid
         }
+        func saveIfDue() {
+            let settings = SettingsStore.shared
+            guard settings.autoSaveEnabled, settings.autoSaveOnLeave, sinceWrite >= 60 else { return end() }
+            save(leaving: true) { _ in end() }
+        }
         background = app.beginBackgroundTask(withName: "Auto-save") { end() }
         guard ARMSX2Bridge.isWritingMemoryCard() else {
             pause()
-            let settings = SettingsStore.shared
-            guard settings.autoSaveEnabled, settings.autoSaveOnLeave, sinceWrite >= 60 else { return end() }
-            return save(leaving: true) { _ in end() }
+            return saveIfDue()
         }
         cardWait = Task {
             while ARMSX2Bridge.isWritingMemoryCard(), !Task.isCancelled {
@@ -420,11 +423,11 @@ final class SaveStateAutoSave {
                 }
                 try? await Task.sleep(for: .milliseconds(100))
             }
-            if !Task.isCancelled {
-                pause()
-                restorePause()
-            }
-            end()
+            guard !Task.isCancelled else { return end() }
+            pause()
+            restorePause()
+            // The app switcher and Control Center leave the app its GPU.
+            if app.applicationState == .background { end() } else { saveIfDue() }
         }
     }
 

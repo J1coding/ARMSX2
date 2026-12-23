@@ -17,9 +17,9 @@ var saved: (@Sendable (Bool) -> Void)?
 typealias UIBackgroundTaskIdentifier = Int
 extension Int { static let invalid = 0 }
 @MainActor final class UIApplication {
-    enum State { case active }
+    enum State { case active, inactive, background }
     static let shared = UIApplication()
-    let applicationState = State.active
+    var applicationState = State.active
     var held: Set<Int> = [], last = 0
     func beginBackgroundTask(withName: String?, expirationHandler: (@MainActor @Sendable () -> Void)?) -> Int {
         last += 1
@@ -115,6 +115,22 @@ await settle()
 expect(["resumed", "paused again"], "back at the pause menu before the card was done")
 auto.appReturns()
 expect([], "back once more")
+
+SettingsStore.shared.autoSaveOnLeave = true
+UIApplication.shared.applicationState = .background
+leave()
+ARMSX2Bridge.writing = false
+await settle()
+expect(["pause"], "card done in the background, where a state can't be made")
+ARMSX2Bridge.writing = true
+UIApplication.shared.applicationState = .inactive
+leave()
+ARMSX2Bridge.writing = false
+await settle()
+expect(["pause", "save"], "card done in the app switcher")
+saved?(true)
+await settle()
+expect(["unfinished"], "saved from the app switcher")
 if !UIApplication.shared.held.isEmpty { print("a background task was never ended") }
 """
 
