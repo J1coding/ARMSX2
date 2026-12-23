@@ -93,8 +93,8 @@ struct ControllerGameContextMenu: View {
             let bandHeight = tabletopFold.map { max(0, proxy.size.height - bottomInset - 8 - ($0.maxY + 8)) }
             let rowHeight: CGFloat = isCompact ? 42 : 46
             let rowSpacing: CGFloat = isCompact ? 5 : 7
-            let estimatedItemsHeight = CGFloat(items.count) * rowHeight
-                + CGFloat(max(0, items.count - 1)) * rowSpacing
+            // The scroll target above the first row takes a gap too.
+            let estimatedItemsHeight = CGFloat(items.count) * (rowHeight + rowSpacing)
             let availableItemsHeight = max(
                 rowHeight,
                 proxy.size.height - (isCompact ? 132 : 230)
