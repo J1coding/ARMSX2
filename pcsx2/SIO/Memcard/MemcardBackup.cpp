@@ -28,10 +28,6 @@
 #include <mutex>
 #include <set>
 
-#ifdef __APPLE__
-#include <TargetConditionals.h>
-#endif
-
 namespace MemcardBackup
 {
 	namespace
@@ -953,12 +949,7 @@ namespace MemcardBackup
 #else
 		constexpr bool libretro = false;
 #endif
-#if defined(__APPLE__) && TARGET_OS_IPHONE
-		constexpr bool ios = true;
-#else
-		constexpr bool ios = false;
-#endif
-		return AutoBackupDefaultFor(android, libretro, ios);
+		return AutoBackupDefaultFor(android, libretro);
 	}
 
 	bool IsAutoBackupEnabled()

@@ -48,7 +48,11 @@ typedef NS_ENUM(NSInteger, ARMSX2PadButton) {
 @property (nonatomic, strong, nonnull) NSDate *takenAt;
 /// Of the card's contents, not of the kept file.
 @property (nonatomic, assign) unsigned long long sizeBytes;
+/// The space the kept file takes.
+@property (nonatomic, assign) int64_t byteCount;
+/// NO for a damaged card that was kept before a restore.
 @property (nonatomic, assign, getter=isHealthy) BOOL healthy;
+@property (nonatomic, assign) BOOL beforeRestore;
 /// The serial of the game that was starting, or empty.
 @property (nonatomic, copy, nonnull) NSString *game;
 @end
@@ -527,8 +531,12 @@ extern NSString *_Nonnull const ARMSX2ChdErrorDomain;
 + (BOOL)backUpMemoryCardAtPath:(nonnull NSString *)path NS_SWIFT_NAME(backUpMemoryCard(atPath:));
 /// Newest first.
 + (nonnull NSArray<ARMSX2MemoryCardBackup *> *)memoryCardBackupsForCardNamed:(nonnull NSString *)name NS_SWIFT_NAME(memoryCardBackups(forCard:));
-/// Puts a kept copy back over the card, which is kept as it was first. Refused while a game is open.
-+ (BOOL)restoreMemoryCardBackupAtPath:(nonnull NSString *)path cardNamed:(nonnull NSString *)name NS_SWIFT_NAME(restoreMemoryCardBackup(atPath:card:));
+// The core makes backups when a game starts.
++ (nonnull NSArray<NSString *> *)memoryCardsWithBackups;
+/// These two return what went wrong, and refuse while a game is open. They block, so never from the main thread.
+/// Makes no second copy when the newest backup already matches the card.
++ (nullable NSString *)backUpMemoryCard:(nonnull NSString *)name NS_SWIFT_NAME(backUpMemoryCard(_:));
++ (nullable NSString *)restoreMemoryCardBackup:(nonnull NSString *)path ofCard:(nonnull NSString *)name NS_SWIFT_NAME(restoreMemoryCardBackup(_:of:));
 
 @end
 

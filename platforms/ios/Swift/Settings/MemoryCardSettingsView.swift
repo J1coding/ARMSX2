@@ -17,6 +17,8 @@ struct MemoryCardSettingsView: View {
     @State private var showResult = false
     @State private var pendingDeleteCard: String?
     @State private var pendingExportCard: String?
+    @State private var backups: [(card: String, line: String)] = []
+    @State private var openBackups: ExportableCard?
     @State private var showZipImportPicker = false
 
     private let cardSizes = [8, 16, 32, 64]
@@ -24,12 +26,15 @@ struct MemoryCardSettingsView: View {
 
     private static func exportID(_ card: String) -> String { "settings.memory-cards.export.\(card)" }
     private static func deleteID(_ card: String) -> String { "settings.memory-cards.delete.\(card)" }
+    private static func backupsID(_ card: String) -> String { "settings.memory-cards.backups.\(card)" }
 
     private var controllerTargetOrder: [String] {
-        ["settings.memory-cards.slot1", "settings.memory-cards.slot2", "settings.memory-cards.folder"]
+        let cards = availableCards.flatMap { [Self.exportID($0), Self.deleteID($0)] }
+            + backups.map { Self.backupsID($0.card) }
+        return ["settings.memory-cards.slot1", "settings.memory-cards.slot2", "settings.memory-cards.folder"]
             + (createFolderCard ? [] : ["settings.memory-cards.size"])
             + ["settings.memory-cards.create"]
-            + availableCards.flatMap { [Self.exportID($0), Self.deleteID($0)] }
+            + cards
             + ["settings.memory-cards.import"]
     }
 
@@ -111,6 +116,8 @@ struct MemoryCardSettingsView: View {
                 }
             }
 
+            if !backups.isEmpty { backupsGroup }
+
             SettingsGroup("Import") {
                 SettingsButton("Import Card from ZIP", id: "settings.memory-cards.import", icon: "doc.zipper",
                                line: "Takes the first .ps2 file in the archive.",
@@ -159,6 +166,7 @@ struct MemoryCardSettingsView: View {
                 EmptyView()
             }
         }
+        .sheet(item: $openBackups, onDismiss: refresh) { MemoryCardBackupsView(card: $0.name) }
         .sheet(isPresented: $showZipImportPicker) {
             ImportDocumentPicker(
                 allowedContentTypes: [.zip, UTType("com.pkware.zip-archive"), .archive].compactMap { $0 },
@@ -190,6 +198,9 @@ struct MemoryCardSettingsView: View {
         availableCards = ARMSX2Bridge.availableMemoryCards()
         slot1Card = ARMSX2Bridge.memoryCardName(forSlot: 1) ?? ""
         slot2Card = ARMSX2Bridge.memoryCardName(forSlot: 2) ?? ""
+        // A deleted card stays listed while it has backups.
+        let deleted = ARMSX2Bridge.memoryCardsWithBackups().filter { !availableCards.contains($0) && backupLine($0) != nil }
+        backups = (availableCards + deleted).map { (card: $0, line: backupLine($0) ?? "No backups yet.") }
     }
 
     private func createCard() {
@@ -220,6 +231,24 @@ struct MemoryCardSettingsView: View {
         }
 
         return nil
+    }
+
+    private var backupsGroup: some View {
+        SettingsGroup("Backups", note: "A card in a slot is copied when a game starts, if it has changed. The newest 3 copies stay, and one from each of 4 earlier days.") {
+            ForEach(backups, id: \.card) { card, line in
+                SettingsButton(card, id: Self.backupsID(card), icon: "clock.arrow.circlepath", line: line) {
+                    openBackups = ExportableCard(name: card)
+                }
+            }
+        }
+    }
+
+    /// When the newest backup was made, and the space they all take.
+    private func backupLine(_ card: String) -> String? {
+        let backups = ARMSX2Bridge.memoryCardBackups(forCard: card)
+        guard let newest = backups.first else { return nil }
+        let size = backups.reduce(0) { $0 + $1.byteCount }
+        return MemoryCardBackupsView.title(newest) + " · " + size.formatted(.byteCount(style: .file))
     }
 
     private func memoryCardURL(for name: String) -> URL? {

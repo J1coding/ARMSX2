@@ -274,11 +274,10 @@ namespace MemcardBackup
 		const std::string& game, bool allow_prompt, const RestorePromptHandler& handler);
 
 	/// The default of [MemoryCards] AutoBackup: off on Android (the app takes its own snapshots) and
-	/// on libretro and iOS (no screen that lists backups or asks whether to restore one), on
-	/// everywhere else.
-	constexpr bool AutoBackupDefaultFor(bool android, bool libretro, bool ios)
+	/// on libretro (no screen that lists backups or asks whether to restore one), on everywhere else.
+	constexpr bool AutoBackupDefaultFor(bool android, bool libretro)
 	{
-		return !(android || libretro || ios);
+		return !(android || libretro);
 	}
 
 	/// AutoBackupDefaultFor() for this build. Pcsx2Config sets EmuConfig.McdAutoBackup from it.

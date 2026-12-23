@@ -20,6 +20,7 @@ ROWS_WITHOUT_INFO = {
     ("Controls/PadMacroStudio.swift", "Export All Macros"),
     ("Controls/PadMacroStudio.swift", "Import Macros"),
     ("Controls/PadMacroStudio.swift", "New Macro"),
+    ("Settings/MemoryCardBackupsView.swift", "Back Up Now"),
     ("Settings/RetroAchievementsSettingsView.swift", "Why is RetroAchievements unavailable?"),
 }
 
@@ -62,7 +63,7 @@ SAME_IN_SOME_LANGUAGES = {
     "Layout %d": "de it pt", "Neon": "de it pt", "Patch": "de it pt", "Scanline": "de fr it",
     "Shaders": "es fr pt", "Slot %d": "de it pt", "Slot 1": "de it pt", "Slot 2": "de it pt",
     "Speedhacks": "de es pt", "Touchpad": "de it pt", "Universal": "de es pt", "Volume": "fr it pt",
-    "Widescreen": "es it pt", "Cheat": "de pt", "Cheats": "de pt", "Client": "de fr it", "Compression": "fr", "Eclipse": "es pt",
+    "Widescreen": "es it pt", "Backups": "de pt", "Cheat": "de pt", "Cheats": "de pt", "Client": "de fr it", "Compression": "fr", "Eclipse": "es pt",
     "Experimental": "es pt", "Feedback": "de it", "Fix": "de it", "Focus": "fr it", "Image": "de fr",
     "Layouts…": "de pt", "Linear": "de pt", "Manual": "es pt", "Material": "de es pt", "Minimal": "de fr", "Navigation": "de fr",
     "Normal / Vertex": "de fr", "Optimal": "de fr", "Overlay": "de it", "Overlay (OSD)": "de it",

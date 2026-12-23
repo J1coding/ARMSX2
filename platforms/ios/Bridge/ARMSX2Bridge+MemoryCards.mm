@@ -418,25 +418,56 @@ static NSString* ARMSX2ExtractFolderCard(zip_t* archive, zip_int64_t count, cons
         backup.path = ARMSX2NSStringFromStdString(snapshot.path);
         backup.takenAt = [NSDate dateWithTimeIntervalSince1970:static_cast<double>(snapshot.taken_at_ms) / 1000.0];
         backup.sizeBytes = snapshot.size_bytes;
+        backup.byteCount = FileSystem::GetPathFileSize(snapshot.path.c_str());
         backup.healthy = snapshot.healthy;
+        backup.beforeRestore = snapshot.reason == MemcardBackup::Reason::PreRestore;
         backup.game = ARMSX2NSStringFromStdString(snapshot.game);
         [found addObject:backup];
     }
     return found;
 }
 
-+ (BOOL)restoreMemoryCardBackupAtPath:(nonnull NSString *)path cardNamed:(nonnull NSString *)name {
-    if (![self areMemoryCardsClosed])
-        return NO;
-    MemcardBackup::Store store = MemcardBackup::Store::ForDataRoot();
-    for (const MemcardBackup::Snapshot& snapshot : store.List(name.UTF8String ?: "")) {
-        if (snapshot.path != path.UTF8String)
-            continue;
-        const MemcardBackup::Outcome outcome = store.Restore(snapshot);
-        NSLog(@"[ARMSX2Bridge] MemoryCard restore name=%@ result=%d: %s", name, outcome.ok ? 1 : 0, outcome.detail.c_str());
-        return outcome.ok ? YES : NO;
+#pragma mark - Memory card backups
+
+/// The likely refusals of the core in words that are translated.
+static NSString *ARMSX2MemoryCardBackupProblem(const MemcardBackup::Outcome& outcome)
+{
+    if (outcome.ok)
+        return nil;
+    if (VMManager::GetState() != VMState::Shutdown)
+        return @"Close the game first, then try again.";
+    for (const char* full : {"could not be backed up first", "disk full", "Writing the backup failed"}) {
+        if (outcome.detail.find(full) != std::string::npos)
+            return @"Check that the device has free space, then try again.";
     }
-    return NO;
+    return ARMSX2NSStringFromStdString(outcome.detail);
+}
+
++ (nonnull NSArray<NSString *> *)memoryCardsWithBackups {
+    NSMutableArray<NSString *> *names = [NSMutableArray array];
+    for (const std::string& name : MemcardBackup::Store::ForDataRoot().CardsWithBackups())
+        [names addObject:ARMSX2NSStringFromStdString(name)];
+    return names;
+}
+
++ (nullable NSString *)backUpMemoryCard:(nonnull NSString *)name {
+    const MemcardBackup::Store store = MemcardBackup::Store::ForDataRoot();
+    const std::vector<MemcardBackup::Snapshot> backups = store.List(name.UTF8String);
+    std::string hash;
+    if (!backups.empty() && backups.front().healthy &&
+        MemcardBackup::HashCard(store.CardPath(name.UTF8String), &hash) && hash == backups.front().hash)
+        return nil;
+    return ARMSX2MemoryCardBackupProblem(MemcardBackup::BackUpCardNow(name.UTF8String));
+}
+
++ (nullable NSString *)restoreMemoryCardBackup:(nonnull NSString *)path ofCard:(nonnull NSString *)name {
+    // A backup that is gone keeps only its path, and the core reports that.
+    MemcardBackup::Snapshot chosen{.path = path.UTF8String, .card = name.UTF8String};
+    for (const MemcardBackup::Snapshot& snapshot : MemcardBackup::Store::ForDataRoot().List(chosen.card)) {
+        if (snapshot.path == chosen.path)
+            chosen = snapshot;
+    }
+    return ARMSX2MemoryCardBackupProblem(MemcardBackup::RestoreSnapshot(chosen));
 }
 
 @end

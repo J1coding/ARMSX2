@@ -1413,12 +1413,11 @@ TEST(MemcardSettings, AutoBackupIsOnByDefaultAndFollowsTheMemoryCardsSection)
 
 TEST(MemcardSettings, AutoBackupIsOffWhereTheFrontEndHasNoBackupScreen)
 {
-	//                                   android libretro iOS
-	EXPECT_TRUE(AutoBackupDefaultFor(false, false, false));
-	EXPECT_FALSE(AutoBackupDefaultFor(true, false, false)); // the app's own snapshots run there
-	EXPECT_FALSE(AutoBackupDefaultFor(false, true, false));
-	EXPECT_FALSE(AutoBackupDefaultFor(false, false, true));
-	EXPECT_FALSE(AutoBackupDefaultFor(true, true, true));
+	//                                   android libretro
+	EXPECT_TRUE(AutoBackupDefaultFor(false, false));
+	EXPECT_FALSE(AutoBackupDefaultFor(true, false)); // the app's own snapshots run there
+	EXPECT_FALSE(AutoBackupDefaultFor(false, true));
+	EXPECT_FALSE(AutoBackupDefaultFor(true, true));
 
 	// And a fresh configuration starts with this build's value.
 	Pcsx2Config fresh;

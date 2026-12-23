@@ -31,7 +31,7 @@ final class PS2CardManager {
 
     private final class Backups { var list: [Backup] = [] }
 
-    private static let autoBackup = Setting<Bool>(section: "MemoryCards", key: "AutoBackup", default: false, codec: .bool)
+    private static let autoBackup = Setting<Bool>(section: "MemoryCards", key: "AutoBackup", default: true, codec: .bool)
     private static let sizes = [8, 16, 32, 64]
     private nonisolated static let superblock = "_pcsx2_superblock"
 
@@ -239,7 +239,7 @@ final class PS2CardManager {
         controller.ask("\(ps2Text("Restore this backup?"))\n\(body)") { [unowned self] in
             Task { [self] in
                 let isRestored = await controller.work(ps2Text("Restore")) {
-                    ARMSX2Bridge.restoreMemoryCardBackup(atPath: backup.path, card: card.name)
+                    ARMSX2Bridge.restoreMemoryCardBackup(backup.path, of: card.name) == nil
                 }
                 if !isRestored { controller.tell(ps2Text("The card here couldn't be replaced, so it's unchanged.")) }
                 refresh()

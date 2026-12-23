@@ -29,6 +29,7 @@ extension SettingsSearch {
               words: "new memory card, save"),
         .init("Import Card from ZIP", .memoryCards, row: "settings.memory-cards.import",
               words: "import save, backup, transfer"),
+        .init("Backups", .memoryCards, row: "", words: "lost progress, backup, resume"),
         .init("Enable RetroAchievements", .retroAchievements, row: "settings.achievements.enabled",
               words: "trophy, achievements, login, account"),
         .init("Hardcore Mode", .retroAchievements, row: "settings.achievements.hardcore",
