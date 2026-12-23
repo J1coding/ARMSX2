@@ -218,10 +218,13 @@ void ARMSX2ApplyIOSGamepadInput(unsigned int gamepad_index, SDL_Gamepad* gamepad
     u8 any_latched_mask = 0;
     if (gamepad_index < ARMSX2_MAX_IOS_GAMEPADS) {
         slot_latched_mask = s_nativeGamepadDpadLatchedMask[gamepad_index].exchange(0, std::memory_order_relaxed);
-        native_dpad_mask = s_nativeGamepadDpadMask[gamepad_index].load(std::memory_order_relaxed) | slot_latched_mask;
-        if (gamepad_index == 0 && ARMSX2ConnectedGamepadCount() <= 1) {
-            any_latched_mask = s_nativeGamepadAnyDpadLatchedMask.exchange(0, std::memory_order_relaxed);
-            native_dpad_mask |= s_nativeGamepadAnyDpadMask.load(std::memory_order_relaxed) | any_latched_mask;
+        // These masks follow Apple's list of controllers, whose order can differ from our slots.
+        if (ARMSX2ConnectedGamepadCount() <= 1) {
+            native_dpad_mask = s_nativeGamepadDpadMask[gamepad_index].load(std::memory_order_relaxed) | slot_latched_mask;
+            if (gamepad_index == 0) {
+                any_latched_mask = s_nativeGamepadAnyDpadLatchedMask.exchange(0, std::memory_order_relaxed);
+                native_dpad_mask |= s_nativeGamepadAnyDpadMask.load(std::memory_order_relaxed) | any_latched_mask;
+            }
         }
         ARMSX2RecomputeNativeGamepadAnyDpadLatchedMask();
     }
