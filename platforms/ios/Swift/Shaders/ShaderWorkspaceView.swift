@@ -356,7 +356,6 @@ struct ShaderWorkspaceView: View, ShaderWorkspaceTargetIDs {
                         params.resetAll()
                         onLivePreviewChange?(settings.localized("Defaults"))
                     }
-                    .uiCriticalForegroundStyle()
                 }
                 if let failure = params.errorText {
                     Text(settings.localized(failure))

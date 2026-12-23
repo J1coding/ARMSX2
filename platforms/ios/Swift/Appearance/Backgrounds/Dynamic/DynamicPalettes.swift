@@ -503,6 +503,11 @@ extension ThemePalette {
         }
     }
 
+    var brightestColor: Color {
+        guard let brightest = resolvedRGBColors.max(by: { $0.luminance < $1.luminance }) else { return semanticAccentColor }
+        return Color(red: brightest.red, green: brightest.green, blue: brightest.blue)
+    }
+
     /// Text palettes use a high-contrast stop instead of their brightest accent.
     /// This keeps vivid themes such as Neon Green readable without falling back
     /// to the harsh white used by the system's primary label colour.

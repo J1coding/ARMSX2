@@ -78,7 +78,6 @@ struct PadTab: View {
             for key in SettingsStore.Controller.stickInversionKeys { setInversion(key, -1) }
             setPressure(-1)
         }
-        .uiCriticalForegroundStyle()
     }
 
     private func inversion(_ title: String, _ key: String, _ global: Bool) -> some View {

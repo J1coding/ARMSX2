@@ -77,7 +77,6 @@ struct AppearanceSettingsView: View {
                 ) {
                     resetAppearance()
                 }
-                .uiCriticalForegroundStyle()
                 .settingsRow("settings.appearance.reset")
             }
         }

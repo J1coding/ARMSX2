@@ -98,7 +98,6 @@ struct GraphicsSettingsView: View {
                 ) {
                     settings.resetGraphicsDefaults()
                 }
-                .uiCriticalForegroundStyle()
             }
         }
         .navigationTitle(settings.localized("Graphics"))

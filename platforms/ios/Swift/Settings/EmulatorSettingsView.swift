@@ -121,7 +121,6 @@ struct EmulatorSettingsView: View {
                 ) {
                     settings.resetEmulatorDefaults()
                 }
-                .uiCriticalForegroundStyle()
 #else
                 ConfirmedSettingsResetButton(
                     settings.localized("Reset Emulator to Defaults"),
@@ -132,7 +131,6 @@ struct EmulatorSettingsView: View {
                 ) {
                     settings.resetEmulatorDefaults()
                 }
-                .uiCriticalForegroundStyle()
 #endif
             }
         }

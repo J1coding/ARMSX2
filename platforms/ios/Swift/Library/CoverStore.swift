@@ -419,7 +419,7 @@ final class CoverStore {
         }
     }
 
-    nonisolated private func managedCoverDirectories() -> [URL] {
+    nonisolated func managedCoverDirectories() -> [URL] {
         let docs = URL.documentsDirectory
         let primary = primaryCoverDirectory
         let legacy = docs.appendingPathComponent("covers", isDirectory: true)

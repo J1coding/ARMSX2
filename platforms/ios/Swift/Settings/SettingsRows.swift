@@ -218,7 +218,6 @@ struct SettingsButton: View {
     private let info: String?
     private let role: ButtonRole?
     private let action: () -> Void
-    @Environment(\.uiCriticalTextColour) private var criticalColour
     @Environment(\.uiAccentColour) private var accentColour
 
     init(
@@ -240,12 +239,13 @@ struct SettingsButton: View {
     }
 
     var body: some View {
-        let colour = role == .destructive ? criticalColour : accentColour
+        let isDestructive = role == .destructive
+        let colour = isDestructive ? SettingsStore.shared.appearance.criticalRowColor : accentColour
         HStack(spacing: 10) {
             Button(role: role, action: action) {
                 HStack(spacing: 10) {
                     if let icon {
-                        Image(systemName: icon).foregroundStyle(colour)
+                        Image(systemName: icon).foregroundStyle(colour).frame(width: 26)
                     }
                     SettingsRowText(title: title, line: line, titleColour: colour)
                     Spacer(minLength: 0)
@@ -261,7 +261,7 @@ struct SettingsButton: View {
 #if !ARMSX2_APP_STORE
         .ps2Details(line, info)
 #endif
-        .settingsRowBackground(rowID: id)
+        .settingsRowBackground(rowID: id, isDestructive: isDestructive)
     }
 }
 

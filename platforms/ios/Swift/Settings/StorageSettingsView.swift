@@ -9,6 +9,7 @@ private struct StorageReport: Sendable, Equatable {
     var gameBytes: Int64 = 0
     var saveStateBytes: Int64 = 0
     var texturePackBytes: Int64 = 0
+    var coverBytes: Int64 = 0
     var freeBytes: Int64?
     var appCacheBytes: Int64 = 0
     var textureDumpBytes: Int64 = 0
@@ -38,6 +39,7 @@ private struct StoragePaths: Sendable {
     let reportsURL: URL
     let liveLogURL: URL
     let graphicsCapturesURL: URL
+    let coverURLs: [URL]
 
     @MainActor
     static func current() -> StoragePaths {
@@ -54,7 +56,8 @@ private struct StoragePaths: Sendable {
             stateSafetyBackupsURL: documentsURL.appendingPathComponent("memcard-state-backups", isDirectory: true),
             reportsURL: documentsURL.appendingPathComponent("Reports", isDirectory: true),
             liveLogURL: documentsURL.appendingPathComponent("pcsx2_log.txt", isDirectory: false),
-            graphicsCapturesURL: GameplayOverlayModel.graphicsCapturesFolder
+            graphicsCapturesURL: GameplayOverlayModel.graphicsCapturesFolder,
+            coverURLs: CoverStore.shared.managedCoverDirectories()
         )
     }
 }
@@ -178,6 +181,7 @@ private enum StorageCleaner {
             gameBytes: FileImportHandler.gameLocations(in: paths.documentsURL).reduce(0) { $0 + directorySize($1) },
             saveStateBytes: directorySize(paths.documentsURL.appendingPathComponent("sstates")),
             texturePackBytes: directorySize(paths.textureRootURL) - textureDumpBytes,
+            coverBytes: paths.coverURLs.reduce(0) { $0 + directorySize($1) },
             freeBytes: ChdConverter.freeBytes(at: paths.documentsURL),
             appCacheBytes: directorySize(paths.emulatorCacheURL) + directorySize(paths.systemCachesURL) + directorySize(paths.temporaryURL),
             textureDumpBytes: textureDumpBytes,
@@ -293,6 +297,7 @@ struct StorageSettingsView: View {
     @State private var settings = SettingsStore.shared
     @State private var externalLibrary = ExternalGameLibrary.shared
     @State private var report = StorageReport()
+    @State private var hasReport = false
     @State private var isWorking = false
     @State private var pendingAction: StorageClearAction?
     @State private var resultMessage: String?
@@ -337,6 +342,7 @@ struct StorageSettingsView: View {
                     usage("Games", report.gameBytes)
                     usage("Save States", report.saveStateBytes)
                     usage("Texture Packs", report.texturePackBytes)
+                    usage("Covers", report.coverBytes)
                     usage("App Cache", report.appCacheBytes)
                     usage("Texture Dumps", report.textureDumpBytes)
                     usage("Diagnostic Logs", report.diagnosticLogBytes)
@@ -611,9 +617,10 @@ struct StorageSettingsView: View {
     }
 
     private func usage(_ title: String, _ bytes: Int64) -> some View {
-        LabeledContent(settings.localized(title), value: formatBytes(bytes))
+        let size = !hasReport ? "…" : bytes == 0 ? settings.localized("Empty") : formatBytes(bytes)
+        return LabeledContent(settings.localized(title), value: size)
 #if !ARMSX2_APP_STORE
-            .ps2Line(settings.localized(title), formatBytes(bytes))
+            .ps2Line(settings.localized(title), size)
 #endif
     }
 
@@ -671,6 +678,7 @@ struct StorageSettingsView: View {
     private func refreshReport() async {
         let paths = StoragePaths.current()
         report = await StorageCleaner.report(paths: paths)
+        hasReport = true
     }
 
     @MainActor
@@ -686,7 +694,8 @@ struct StorageSettingsView: View {
         report = await StorageCleaner.report(paths: paths)
         isWorking = false
 
-        var message = String(format: settings.localized("Removed about %@ of generated data."), formatBytes(result.bytesRemoved))
+        var message = result.bytesRemoved == 0 ? settings.localized("There was nothing to remove.")
+            : String(format: settings.localized("Removed about %@ of generated data."), formatBytes(result.bytesRemoved))
         if !result.failures.isEmpty {
             message += "\n\n\(settings.localized("Some files could not be removed:"))\n\(result.failures.prefix(5).joined(separator: "\n"))"
         }

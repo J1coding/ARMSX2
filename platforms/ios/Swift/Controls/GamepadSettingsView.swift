@@ -305,7 +305,6 @@ struct GamepadSettingsView: View {
                 ARMSX2Bridge.resetButtonMappings()
                 mappingVersion += 1
             }
-            .uiCriticalForegroundStyle()
         }
     }
 
@@ -549,7 +548,6 @@ struct ControllerMacrosSettingsView: View {
                 ) {
                     settings.controller.resetControllerMacros()
                 }
-                .uiCriticalForegroundStyle()
             }
         }
         .navigationTitle(settings.localized("Controller Shortcuts"))

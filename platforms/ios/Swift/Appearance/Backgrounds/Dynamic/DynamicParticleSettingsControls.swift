@@ -118,7 +118,6 @@ struct DynamicParticleSettingsControls: View {
             .frame(maxWidth: .infinity)
             .frame(height: 44)
             .buttonStyle(.plain)
-            .uiCriticalForegroundStyle()
             .glassSurface(
                 tint: Color.red.opacity(0.12),
                 interactive: true,
