@@ -383,7 +383,7 @@ final class GameplayOverlayModel {
         // Leave the overlay first, so the pause state cannot re-pause a resetting VM.
         overlayRoute = .hidden
         session.resetCurrentVM()
-        feedback.presentStatusMessage(settings.localized("Restarting ROM..."))
+        feedback.presentStatusMessage(settings.localized("Restarting game..."))
     }
 
     func clearCurrentGameCache(gameMenuAvailable: Bool) {

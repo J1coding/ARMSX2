@@ -9,7 +9,7 @@ extension GameLibraryControllerCoordinator {
     ) -> String {
         switch kind {
         case .restart:
-            return settings.localized("Restart game?")
+            return settings.localized("Close Running Game?")
         case .stop:
             return settings.localized("Stop Emulation?")
         case .deleteGameData:
@@ -32,10 +32,7 @@ extension GameLibraryControllerCoordinator {
     ) -> String {
         switch kind {
         case .restart:
-            let target = pendingGameName.isEmpty
-                ? settings.localized("Boot BIOS")
-                : GameDisplayNameStore.shared.displayName(for: pendingGameName)
-            return "\(settings.localized("VM is currently running."))\n\(settings.localized("Shut down and start")) \(target)?"
+            return session.replaceRunningQuestion(startsWith: pendingGameName.isEmpty ? nil : pendingGameName)
         case .stop:
             return settings.localized("This will shut down the running game. All unsaved progress will be lost.")
         case .deleteGameData:
@@ -65,7 +62,7 @@ extension GameLibraryControllerCoordinator {
         case .restart:
             return [
                 .init(id: "cancel", title: settings.localized("Cancel")),
-                .init(id: "restart", title: settings.localized("Restart"), isDestructive: true),
+                .init(id: "restart", title: settings.localized("Close and Start"), isDestructive: true),
             ]
         case .stop:
             return [

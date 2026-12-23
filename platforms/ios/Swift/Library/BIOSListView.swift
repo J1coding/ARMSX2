@@ -403,20 +403,6 @@ struct BIOSListView: View {
             } message: {
                 Text(FileImportHandler.replacementConfirmationMessage(for: existingBIOSImportFileNames))
             }
-            .alert(
-                settings.localized("Restart game?"),
-                isPresented: Binding(
-                    get: { false },
-                    set: { if !$0 { showRestartAlert = false } }
-                )
-            ) {
-                Button(settings.localized("Cancel"), role: .cancel) {}
-                Button(settings.localized("Restart"), role: .destructive) {
-                    session.shutdownAndBootBIOS()
-                }
-            } message: {
-                Text(String(format: settings.localized("VM is currently running.\nShut down and start %@?"), settings.localized("Boot BIOS")))
-            }
         }
         .onAppear {
             if menuTabIsActive {
@@ -535,7 +521,7 @@ struct BIOSListView: View {
         case .replaceFiles:
             settings.localized("Replace existing files?")
         case .restart:
-            settings.localized("Restart game?")
+            settings.localized("Close Running Game?")
         }
     }
 
@@ -546,9 +532,7 @@ struct BIOSListView: View {
                 for: existingBIOSImportFileNames
             )
         case .restart:
-            "\(settings.localized("VM is currently running."))\n"
-                + "\(settings.localized("Shut down and start")) "
-                + "\(settings.localized("Boot BIOS"))?"
+            session.replaceRunningQuestion(startsWith: nil)
         }
     }
 
@@ -570,7 +554,7 @@ struct BIOSListView: View {
                 .init(id: "cancel", title: settings.localized("Cancel")),
                 .init(
                     id: "restart",
-                    title: settings.localized("Restart"),
+                    title: settings.localized("Close and Start"),
                     isDestructive: true
                 ),
             ]

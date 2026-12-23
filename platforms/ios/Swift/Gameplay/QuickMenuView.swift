@@ -318,7 +318,7 @@ struct QuickMenuView: View {
             onCapture(.keep)
         } else if matches("Share") {
             onCapture(.share)
-        } else if matches("Reset ROM") {
+        } else if matches("Restart Game") {
             onOpen(.resetROM)
         } else if matches("Clear Current Game Cache") {
             onOpen(.clearCache)
@@ -760,7 +760,7 @@ struct QuickMenuView: View {
         if vmMenuAvailable {
             OverlayActionRow(
                 controllerNavigationID: ControllerTargetID.resetROM,
-                label: settings.localized("Reset ROM"),
+                label: settings.localized("Restart Game"),
                 systemImage: "arrow.counterclockwise.circle",
                 isDestructive: true
             ) {

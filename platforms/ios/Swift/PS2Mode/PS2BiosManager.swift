@@ -100,7 +100,7 @@ final class PS2BiosManager {
             return
         }
         guard running != "BIOS" else { return session.returnToGame() }
-        controller.ask("\(ps2Text("VM is currently running."))\n\(ps2Text("Shut down and start")) \(ps2Text("Boot BIOS"))?") {
+        controller.ask(session.replaceRunningQuestion(startsWith: nil)) {
             session.shutdownAndBootBIOS()
         }
     }

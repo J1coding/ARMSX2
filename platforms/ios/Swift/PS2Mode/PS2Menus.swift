@@ -217,7 +217,7 @@ final class PS2Menus {
                     session.bootGame(isoName: url.path)
                     return
                 }
-                self?.controller.ask("\(ps2Text("VM is currently running."))\n\(ps2Text("Shut down and start")) \(url.lastPathComponent)?") {
+                self?.controller.ask(session.replaceRunningQuestion(startsWith: url.lastPathComponent)) {
                     session.shutdownAndBoot(isoName: url.path)
                 }
             })
@@ -251,7 +251,7 @@ final class PS2Menus {
             }
             return
         }
-        controller.ask("\(ps2Text("VM is currently running."))\n\(ps2Text("Shut down and start")) \(game.displayName)?") {
+        controller.ask(session.replaceRunningQuestion(startsWith: game.name)) {
             session.prepareGameplayPadSelection(forSerial: game.metadata[.serial], crc: game.metadata[.crc])
             session.shutdownAndBoot(isoName: game.bootName, saveState: state.url.path)
         }

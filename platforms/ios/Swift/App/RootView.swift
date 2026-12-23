@@ -568,7 +568,7 @@ struct RootView: View {
         case .fileImport: settings.localized("File Import")
         case .copying: settings.localized("Copying…")
         case .bios: settings.localized(session.bootDisclaimerTitle)
-        case .restartVM: settings.localized("Restart game?")
+        case .restartVM: settings.localized("Close Running Game?")
 #if !ARMSX2_APP_STORE
         case .jitInitial, .jitFinal:
             "⚠️ \(settings.localized("JIT Access Not Detected"))"
@@ -595,7 +595,7 @@ struct RootView: View {
         case .bios:
             session.bootDisclaimerMessage ?? ""
         case .restartVM:
-            "\(settings.localized("VM is currently running."))\n\(settings.localized("Shut down and start")) \(GameDisplayNameStore.shared.displayName(for: session.pendingRestartGame ?? ""))?"
+            session.replaceRunningQuestion(startsWith: session.pendingRestartGame)
 #if !ARMSX2_APP_STORE
         case .jitInitial:
             settings.localized(
@@ -653,7 +653,7 @@ struct RootView: View {
                 .init(id: "cancel", title: settings.localized("Cancel")),
                 .init(
                     id: "restart",
-                    title: settings.localized("Restart"),
+                    title: settings.localized("Close and Start"),
                     isDestructive: true
                 ),
             ]

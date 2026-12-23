@@ -90,7 +90,7 @@ class TestLocalizationParity(unittest.TestCase):
         slice3_keys = [
             ("Removed about %@ of generated data.", ["%@"]),
             ("Some files could not be removed:", []),
-            ("VM is currently running.\nShut down and start %@?", ["%@"]),
+            ("%@ is running. Close it and start %@? Unsaved progress will be lost.", ["%@", "%@"]),
             ("The game database is setting this for %@.", ["%@"]),
             ("The game database is setting this for this game.", []),
             ("All games: %@", ["%@"]),

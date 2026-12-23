@@ -498,7 +498,7 @@ final class GameSession {
         return true
     }
 
-    /// Drops a queued reboot, so stopping mid Reset ROM quits instead of booting the game again.
+    /// Drops a queued reboot, so stopping mid Restart Game quits instead of booting the game again.
     func cancelPendingBoot() {
         pendingBootAction = nil
     }
@@ -690,7 +690,7 @@ final class GameSession {
         if runningGameName == "BIOS" {
             shutdownAndBootBIOS()
         } else {
-            // Reset ROM must remain a clean boot, not resume the old state.
+            // Restart Game must remain a clean boot, not resume the old state.
             shutdownAndBoot(isoName: runningGameName, automaticallyLoadLastState: false)
         }
     }
@@ -936,6 +936,15 @@ final class GameSession {
     /// The name the library shows.
     func currentRuntimeGameTitle(gameMenuAvailable: Bool) -> String? {
         currentRuntimeBootName(gameMenuAvailable: gameMenuAvailable).map { GameDisplayNameStore.shared.displayName(for: $0) }
+    }
+
+    /// Asked before a start that closes what runs now. Without a name the BIOS starts.
+    func replaceRunningQuestion(startsWith game: String?) -> String {
+        String(
+            format: SettingsStore.shared.localized("%@ is running. Close it and start %@? Unsaved progress will be lost."),
+            currentRuntimeGameTitle(gameMenuAvailable: false) ?? "BIOS",
+            game.map(GameDisplayNameStore.shared.displayName(for:)) ?? "BIOS"
+        )
     }
 
     private func currentRuntimeBootName(gameMenuAvailable: Bool) -> String? {

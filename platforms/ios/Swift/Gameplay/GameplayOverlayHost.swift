@@ -302,15 +302,24 @@ struct GameplayOverlayHost: View {
                             overlay.changeDisc(to: disc)
                             overlay.overlayRoute = .paused
                         },
-                        onRestart: overlay.restartWithDisc,
+                        onRestart: { disc in
+                            ControllerPrompt.shared.ask(
+                                String(format: settings.localized("Restart with %@?"), GameDisplayNameStore.shared.displayName(for: disc)),
+                                message: settings.localized("Unsaved progress will be lost."),
+                                actions: [
+                                    .cancel,
+                                    .init(title: settings.localized("Restart"), isDestructive: true) { overlay.restartWithDisc(disc) },
+                                ]
+                            )
+                        },
                         onClose: { overlay.overlayRoute = .paused }
                     )
                 }
             case .resetROM:
                 runtimeConfirmation(
-                    "Reset ROM?",
+                    "Restart Game?",
                     message: "Restart the current game? Unsaved progress will be lost.",
-                    confirm: "Reset ROM",
+                    confirm: "Restart Game",
                     scopeKey: "runtime.reset-rom-confirmation",
                     action: overlay.resetCurrentROM
                 )

@@ -44,7 +44,7 @@ struct PS2InGame {
             return [
                 item("resume", "Resume", resume), speed,
                 item("reset", "Restart") {
-                    controller.ask("\(ps2Text("Restart game?"))\n\(ps2Text("Restart the current game? Unsaved progress will be lost."))", onYes: reset)
+                    controller.ask("\(ps2Text("Restart Game?"))\n\(ps2Text("Restart the current game? Unsaved progress will be lost."))", onYes: reset)
                 },
                 toggle("transparent", ps2Text("Transparent"), PS2Choices.isTransparentInGame) { PS2Choices.isTransparentInGame = $0 },
                 toggle("icon", ps2Text("Icon"), PS2Choices.showsIconInGame) { PS2Choices.showsIconInGame = $0 },
