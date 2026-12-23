@@ -770,8 +770,11 @@ void ExpectSlicesEqual(const std::vector<SliceSnap>& got, const std::vector<Slic
 			EXPECT_EQ(gp.regupper, wp.regupper);
 			EXPECT_EQ(gp.reglower, wp.reglower);
 			EXPECT_EQ(gp.flagreg, wp.flagreg);
-			EXPECT_EQ(gp.xyzwupper, wp.xyzwupper);
-			EXPECT_EQ(gp.xyzwlower, wp.xyzwlower);
+			// Without a VF to write, the lanes are never set and never read.
+			if (wp.regupper)
+				EXPECT_EQ(gp.xyzwupper, wp.xyzwupper);
+			if (wp.reglower)
+				EXPECT_EQ(gp.xyzwlower, wp.xyzwlower);
 			EXPECT_EQ(gp.sCycle + gp.Cycle, wp.sCycle + wp.Cycle);
 			EXPECT_EQ(gp.macflag, wp.macflag);
 			EXPECT_EQ(gp.statusflag, wp.statusflag);
