@@ -20,6 +20,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstring>
 #include <ctime>
@@ -789,6 +790,38 @@ TEST(MemcardPrune, AutomaticSnapshotsPruneAsTheyGo)
 		ASSERT_EQ(f.store().SnapshotIfChanged("a.ps2", Reason::Session, ""), CardStatus::Snapshotted);
 	}
 	EXPECT_EQ(Count(f, "a.ps2"), 3u);
+}
+
+TEST(MemcardPrune, TryingSeveralBackupsInOneAfternoonKeepsTheCardThePlayerHad)
+{
+	// Backed up when a game last started, or changed since and only copied by the first restore.
+	for (const bool backed_up : {true, false})
+	{
+		Fixture f;
+		for (int day = 5; day <= 9; day++)
+			f.PutSnapshot("a.ps2", LocalMs(2026, 3, day, 12), true, CardImage(static_cast<char>('a' + day)));
+		s64 now = LocalMs(2026, 3, 10, 12);
+		f.store().SetClock([&now]() { return now += 60'000; });
+		const std::string current = CardImage('z');
+		f.PutCard("a.ps2", current);
+		if (backed_up)
+			ASSERT_EQ(f.store().SnapshotIfChanged("a.ps2", Reason::Session, ""), CardStatus::Snapshotted);
+
+		for (int day = 9; day >= 5; day--)
+		{
+			for (const Snapshot& snap : f.store().List("a.ps2"))
+			{
+				if (snap.taken_at_ms == LocalMs(2026, 3, day, 12))
+					ASSERT_TRUE(f.store().Restore(snap).ok);
+			}
+			ASSERT_EQ(f.store().SnapshotIfChanged("a.ps2", Reason::Session, ""), CardStatus::Snapshotted);
+
+			const auto list = f.store().List("a.ps2");
+			EXPECT_TRUE(std::any_of(list.begin(), list.end(), [&](const Snapshot& snap) {
+				return snap.hash == SHA256Digest::HashHex(current.data(), current.size());
+			})) << "lost after restoring the backup of day " << day;
+		}
+	}
 }
 
 TEST(MemcardPrune, ABrokenCardNeverReplacesTheLastGoodSnapshot)

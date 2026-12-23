@@ -808,6 +808,19 @@ namespace MemcardBackup
 			recent_days.insert(DayKey(all[i].taken_at_ms));
 		}
 
+		// The newest few whose contents no older snapshot has. Trying one backup after another adds
+		// copies of those backups, which must not push out the card the player had.
+		size_t originals = 0;
+		for (size_t i = 0; i < all.size() && originals < KEEP_RECENT; i++)
+		{
+			if (!all[i].hash.empty() && std::any_of(all.begin() + i + 1, all.end(),
+					[&](const Snapshot& older) { return older.hash == all[i].hash; }))
+				continue;
+			originals++;
+			keep.insert(all[i].path);
+			recent_days.insert(DayKey(all[i].taken_at_ms));
+		}
+
 		// The newest of each of the next few days. Three copies from one afternoon protect against one
 		// afternoon; corruption that goes unnoticed for days needs a history that spans days.
 		std::set<int> seen_days;

@@ -39,10 +39,11 @@ class Error;
 //   anything else (Store::BackUpBeforeReplacing).
 //
 // Which snapshots are kept (Store::Prune, run after every automatic or manual snapshot): the
-// newest 3; plus the newest of each of the next 4 distinct local calendar days; plus the newest
-// healthy one however old. The last rule is what makes the history safe: a card that breaks is
-// never snapshotted, and the last good copy is never pruned however many times the game is
-// launched.
+// newest 3; plus the newest 3 whose contents no older snapshot has, so that trying several backups
+// does not push out the card the player had; plus the newest of each of the next 4 distinct local
+// calendar days; plus the newest healthy one however old. The last rule is what makes the history
+// safe: a card that breaks is never snapshotted, and the last good copy is never pruned however
+// many times the game is launched.
 //
 // What "verify" can and cannot see: a card passes if its header says it is a formatted PS2 or PS1
 // card and it is at least 128 KiB, or, for a folder card, it contains _pcsx2_superblock. It cannot
