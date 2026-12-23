@@ -217,7 +217,7 @@ struct ControllerNavigationAlert: View {
                                     .fill(
                                         showsButtonShapes
                                             ? action.isDestructive ? AnyShapeStyle(OverlayTheme.stopRed)
-                                                : AnyShapeStyle(buttonTint.opacity(isSelected ? 0.30 : 0.14))
+                                                : AnyShapeStyle(isSelected ? .black.opacity(0.24) : buttonTint.opacity(0.14))
                                             : AnyShapeStyle(isSelected ? Color.black.opacity(0.24) : .clear)
                                     )
                             }
