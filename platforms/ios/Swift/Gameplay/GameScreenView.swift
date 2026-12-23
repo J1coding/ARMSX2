@@ -384,6 +384,7 @@ struct GameScreenView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .GCControllerDidDisconnect)) { _ in
             refreshExternalControllerConnectionState()
+            if overlay.overlayRoute == .hidden, !overlay.macroSession.isActive { overlay.overlayRoute = .paused }
         }
         .onReceive(NotificationCenter.default.publisher(for: gameplaySurfaceTapNotification)) { _ in
             revealMenuButtonBriefly()
