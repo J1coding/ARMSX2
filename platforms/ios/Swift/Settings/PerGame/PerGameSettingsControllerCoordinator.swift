@@ -276,7 +276,6 @@ final class PerGameSettingsControllerCoordinator {
                 "per-game.cpu.ee-cycle-skip",
                 "per-game.cpu.vu1-thread",
                 "per-game.cpu.vu1-fast-math",
-                "per-game.cpu.iop-thread",
                 "per-game.cpu.dynamic-pacing",
                 "per-game.cpu.ee-core",
                 "per-game.cpu.iop-recompiler",
