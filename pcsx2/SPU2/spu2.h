@@ -125,6 +125,9 @@ void SPU2writeDMA7Mem(u16* pMem, u32 size);
 extern u64 lClocks;
 
 extern void CounterUpdate(u32 DMAICounter);
-extern void TimeUpdate(u64 cClocks);
+// Brings the SPU2 up to the given IOP cycle. With can_owe, samples nothing can notice yet are only counted, for
+// spu2MixOwed() to mix in one go; everything that looks at or changes the SPU2 has to mix them first.
+extern void TimeUpdate(u64 cClocks, bool can_owe = false);
+extern void spu2MixOwed();
 extern void SPU2_FastWrite(u32 rmem, u16 value);
 

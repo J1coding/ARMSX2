@@ -41,6 +41,8 @@ struct SPU2Savestate::DataBlock
 
 s32 SPU2Savestate::FreezeIt(DataBlock& spud)
 {
+	spu2MixOwed();
+
 	spud.spu2id = SAVE_ID;
 	spud.version = SAVE_VERSION;
 
@@ -145,6 +147,7 @@ s32 SPU2Savestate::ThawIt(DataBlock& spud)
 	}
 	else
 	{
+		spu2MixOwed();
 		memcpy(spu2regs, spud.unkregs, sizeof(spud.unkregs));
 		memcpy(_spu2mem, spud.mem, sizeof(spud.mem));
 

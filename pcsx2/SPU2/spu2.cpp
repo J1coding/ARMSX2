@@ -340,6 +340,7 @@ void SPU2::InternalReset(bool psxmode)
 
 void SPU2::Reset(bool psxmode)
 {
+	spu2MixOwed();
 	InternalReset(psxmode);
 	UpdateSampleRate();
 }
@@ -400,6 +401,7 @@ void SPU2::Close()
 {
 	FileLog("[%10d] SPU2 Close\n", Cycles);
 
+	spu2MixOwed();
 	s_output_stream.reset();
 
 #ifdef PCSX2_DEVBUILD
@@ -470,7 +472,7 @@ void SPU2::CheckForConfigChanges(const Pcsx2Config& old_config)
 void SPU2async()
 {
 	IOP_SIDE_ASSERT();
-	TimeUpdate(psxRegs.cycle);
+	TimeUpdate(psxRegs.cycle, true);
 }
 
 u16 SPU2read(u32 rmem)
@@ -490,6 +492,7 @@ u16 SPU2read(u32 rmem)
 
 	if (omem == 0x1f9001AC)
 	{
+		spu2MixOwed();
 		Cores[core].ActiveTSA = Cores[core].TSA;
 		for (int i = 0; i < 2; i++)
 		{
