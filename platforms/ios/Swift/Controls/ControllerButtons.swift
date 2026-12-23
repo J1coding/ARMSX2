@@ -440,7 +440,8 @@ struct StickView: View {
             .onChanged { v in
                 let maxR = (sz - knob) / 2
                 let dist = hypot(v.translation.width, v.translation.height)
-                if dist > 4 {
+                // Once it moves, it follows the thumb back to the centre too.
+                if isDragging || dist > 4 {
                     isDragging = true
                     let d = min(dist, maxR)
                     let a = atan2(v.translation.height, v.translation.width)
