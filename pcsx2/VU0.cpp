@@ -189,6 +189,7 @@ void QMFC2() {
 #ifdef PCSX2_RECOMPILER_TESTS
 	if (g_cop2ReadHook && g_cop2StateHook) // diagnostic hooks (recompiler test harness); null in production
 	{
+		VuCachedInterp::SettleVu0();
 		g_cop2ReadHook(cpuRegs.pc, 0, _Fs_, VU0.VF[_Fs_].UL);
 		g_cop2StateHook(VU0.VI[REG_TPC].UL, VU0.VI[REG_Q].UL, VU0.VI[REG_MAC_FLAG].UL,
 			VU0.VI[REG_STATUS_FLAG].UL, VU0.VI[REG_CLIP_FLAG].UL);
@@ -221,11 +222,15 @@ void CFC2() {
 	else if (_Fs_ < REG_STATUS_FLAG)
 		vu0SyncFor(32 + _Fs_, false);
 	else
+	{
 		vu0Sync();
+		VuCachedInterp::SettleVu0();
+	}
 
 #ifdef PCSX2_RECOMPILER_TESTS
 	if (g_cop2ReadHook && g_cop2StateHook) // diagnostic hooks (recompiler test harness); null in production
 	{
+		VuCachedInterp::SettleVu0();
 		g_cop2ReadHook(cpuRegs.pc, 1, _Fs_, &VU0.VI[_Fs_].UL);
 		g_cop2StateHook(VU0.VI[REG_TPC].UL, VU0.VI[REG_Q].UL, VU0.VI[REG_MAC_FLAG].UL,
 			VU0.VI[REG_STATUS_FLAG].UL, VU0.VI[REG_CLIP_FLAG].UL);

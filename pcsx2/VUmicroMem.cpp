@@ -60,6 +60,7 @@ bool SaveStateBase::vuMicroFreeze()
 {
 	if(IsSaving())
 		vu1Thread.WaitVU();
+	VuCachedInterp::SettleVu0();
 
 	if (!FreezeTag("vuMicroRegs"))
 		return false;

@@ -63,6 +63,7 @@
 #include "USB/USB.h"
 #include "Vif_Dynarec.h"
 #include "VMManager.h"
+#include "VuCachedInterp.h"
 #include "ps2/BiosTools.h"
 #include "DEV9/ACATA.h"
 #include "DEV9/ACATAPI.h"
@@ -4523,6 +4524,7 @@ void VMManager::UpdateCPUImplementations()
 		return;
 	}
 
+	VuCachedInterp::SettleVu0();
 	Cpu = CHECK_EEREC ? &recCpu : &intCpu;
 	psxCpu = CHECK_IOPREC ? &psxRec : &psxInt;
 

@@ -263,6 +263,15 @@ struct alignas(16) VuExecCtx
 	bool prevTaken;
 };
 
+// VU0's last run, where the tape stopped. The next slice goes on from here.
+static struct
+{
+	VuExecCtx ctx;
+	u32 resetGen;
+	bool valid;
+	bool owed; // VURegs has yet to get its flags, Q and pipes, see SettleVu0
+} s_vu0Run;
+
 static bool g_enabled = true;
 
 // ---------------------------------------------------------------------------
@@ -2458,6 +2467,8 @@ public:
 
 	void Reset()
 	{
+		if (m_vuIndex == 0)
+			SettleVu0();
 		std::fill(m_buckets.begin(), m_buckets.end(), nullptr);
 		std::fill(m_retired.begin(), m_retired.end(), nullptr);
 		m_live.clear();
@@ -3052,7 +3063,7 @@ private:
 	Stats m_stats{};
 };
 
-VuCache& GetCache(u32 vuIndex)
+static __fi VuCache& GetCache(u32 vuIndex)
 {
 	static VuCache s_vu0(0);
 	static VuCache s_vu1(1);
@@ -3097,17 +3108,17 @@ static void InitCtxFromCleanVuRegs(VuExecCtx& ctx, const VURegs* vu, u32 vuIndex
 	ctx.nextPC = vu->VI[REG_TPC].UL & (vuIndex ? VU1_PROGMASK : VU0_PROGMASK);
 }
 
-static void SyncCtxToVuRegs(VURegs* vu, const VuExecCtx& ctx, const vuaot::PipeState& endState, const EndPipes& endPipes)
+static void SyncCtxToVuRegs(VURegs* vu, const VuExecCtx& ctx)
 {
-	vu->cycle = ctx.blockStartCycle;
-	vu->VI[REG_TPC].UL = ctx.nextPC;
+	const vuaot::PipeState& endState = ctx.curBlock->end;
+	const EndPipes& endPipes = ctx.curBlock->endPipes;
 
 	// Sync Q / FDIV pipe.
 	vu->VI[REG_Q].UL = ctx.qPipe[0];
 	if (endState.q > 0)
 	{
 		vu->fdiv.enable = 1;
-		vu->fdiv.sCycle = vu->cycle;
+		vu->fdiv.sCycle = ctx.blockStartCycle;
 		vu->fdiv.Cycle = endState.q;
 		vu->fdiv.reg.UL = ctx.qPipe[1];
 		vu->fdiv.statusflag = ctx.divFlag;
@@ -3124,7 +3135,7 @@ static void SyncCtxToVuRegs(VURegs* vu, const VuExecCtx& ctx, const vuaot::PipeS
 	if (ctx.vuIndex != 0u && endState.p > 0)
 	{
 		vu->efu.enable = 1;
-		vu->efu.sCycle = vu->cycle;
+		vu->efu.sCycle = ctx.blockStartCycle;
 		vu->efu.Cycle = endState.p;
 		vu->efu.reg.UL = ctx.pPipe[1];
 		vu->p.UL = ctx.pPipe[1];
@@ -3191,7 +3202,7 @@ static void SyncCtxToVuRegs(VURegs* vu, const VuExecCtx& ctx, const vuaot::PipeS
 			fp.xyzwupper = mask0;
 			fp.reglower = reg1;
 			fp.xyzwlower = mask1;
-			fp.sCycle = vu->cycle;
+			fp.sCycle = ctx.blockStartCycle;
 			fp.Cycle = d;
 			fp.macflag = mVal;
 			fp.statusflag = sVal;
@@ -3218,7 +3229,7 @@ static void SyncCtxToVuRegs(VURegs* vu, const VuExecCtx& ctx, const vuaot::PipeS
 		{
 			ialuPipe& ip = vu->ialu[vu->ialuwritepos];
 			ip.reg = static_cast<int>(regMask);
-			ip.sCycle = vu->cycle;
+			ip.sCycle = ctx.blockStartCycle;
 			ip.Cycle = d;
 			vu->ialuwritepos = (vu->ialuwritepos + 1u) & 3u;
 			vu->ialucount++;
@@ -3232,7 +3243,7 @@ static void SyncCtxToVuRegs(VURegs* vu, const VuExecCtx& ctx, const vuaot::PipeS
 		vu->VIRegNumber = endState.viBackUp;
 		vu->VIOldValue = ctx.viBackup;
 		std::memset(vu->VIWrites, 0, sizeof(vu->VIWrites));
-		vu->VIWrites[0] = VIWriteRec{ctx.viBackup, endState.viBackUp, static_cast<u8>(vu->cycle)};
+		vu->VIWrites[0] = VIWriteRec{ctx.viBackup, endState.viBackUp, static_cast<u8>(ctx.blockStartCycle)};
 	}
 	else
 	{
@@ -3249,6 +3260,14 @@ static void SyncCtxToVuRegs(VURegs* vu, const VuExecCtx& ctx, const vuaot::PipeS
 }
 
 } // namespace
+
+// Most slices that end in the middle of a program are followed by one that goes on from s_vu0Run, so what only VURegs'
+// readers need waits for one of them to call this. VF, VI1 to VI15, ACC, the cycle and TPC are always up to date.
+void SettleVu0()
+{
+	if (std::exchange(s_vu0Run.owed, false))
+		SyncCtxToVuRegs(&VU0, s_vu0Run.ctx);
+}
 
 void Reset(u32 vuIndex)
 {
@@ -3389,22 +3408,15 @@ static bool InitCtxFromVuRegs(VuExecCtx& ctx, vuaot::PipeState& entryState, cons
 	return true;
 }
 
-// VU0's last run, where the tape stopped. VURegs holds the same state, but rebuilding the rings and the pipe state from
-// that costs more than a short slice.
-static struct
-{
-	VuExecCtx ctx;
-	u32 resetGen;
-	bool valid;
-} s_vu0Run;
-
 // For a change to VU0's flags or Q, or a new program: the next run starts from VURegs.
 void ForgetVu0Run()
 {
+	SettleVu0();
 	s_vu0Run.valid = false;
 }
 
-void Execute(u32 vuIndex, u32 maxCycles, u64 startCycles, bool* mtvuRunning)
+template <u32 vuIndex>
+static void Run(u32 maxCycles, u64 startCycles, bool* mtvuRunning)
 {
 	if (!g_enabled)
 		return;
@@ -3447,12 +3459,15 @@ void Execute(u32 vuIndex, u32 maxCycles, u64 startCycles, bool* mtvuRunning)
 	else
 	{
 		if (vuIndex == 0)
-			s_vu0Run.valid = false;
+			ForgetVu0Run();
 		if (!InitCtxFromVuRegs(ctx, initState, vu, vuIndex, initialBudget))
 			return;
 		initState.xgkick = mtvu && vu1Thread.kickAddr >= 0;
-		stickySet = std::all_of(std::begin(ctx.statusRing), std::end(ctx.statusRing),
-			[](const StatusInst& s) { return (StatusValue(s) & 0xC0u) == 0xC0u; });
+		// StatusFromValue keeps the sticky bits in lane 0.
+		const auto& ring = ctx.statusRing;
+		const FlagLanes sticky = VuNeonInterp::AndLanes(VuNeonInterp::AndLanes(ring[0].sticky, ring[1].sticky),
+			VuNeonInterp::AndLanes(ring[2].sticky, ring[3].sticky));
+		stickySet = (std::bit_cast<std::array<u32, 4>>(sticky)[0] & 0xC0u) == 0xC0u;
 	}
 
 	const u32 dtMask = vuIndex ? 0xC00u : 0xCu;
@@ -3494,6 +3509,8 @@ void Execute(u32 vuIndex, u32 maxCycles, u64 startCycles, bool* mtvuRunning)
 		ctx.prevResetGen = cache.ResetGen();
 		ctx.stopReason = static_cast<u8>(StopReason::None);
 		executedAny = true;
+		if (vuIndex == 0)
+			s_vu0Run.owed = false;
 
 		VuVecs vec = {std::bit_cast<Vec>(vu->ACC), ctx.sticky, VuNeonInterp::SplatLanes(0x80000001u), VuNeonInterp::SplatLanes(0u)};
 		FtParts parts = {};
@@ -3525,12 +3542,20 @@ void Execute(u32 vuIndex, u32 maxCycles, u64 startCycles, bool* mtvuRunning)
 
 	if (!executedAny)
 		return;
-	SyncCtxToVuRegs(vu, ctx, *curState, ctx.curBlock->endPipes);
-	if (vuIndex == 0)
-	{
-		s_vu0Run.resetGen = ctx.prevResetGen;
-		s_vu0Run.valid = true;
-	}
+	vu->cycle = ctx.blockStartCycle;
+	vu->VI[REG_TPC].UL = ctx.nextPC;
+	if (vuIndex != 0)
+		return SyncCtxToVuRegs(vu, ctx);
+	s_vu0Run.resetGen = ctx.prevResetGen;
+	s_vu0Run.valid = true;
+	s_vu0Run.owed = true;
+	if (EmuConfig.Cpu.Recompiler.EnableEE) // its code reads VURegs without asking
+		SettleVu0();
+}
+
+void Execute(u32 vuIndex, u32 maxCycles, u64 startCycles, bool* mtvuRunning)
+{
+	vuIndex ? Run<1>(maxCycles, startCycles, mtvuRunning) : Run<0>(maxCycles, startCycles, mtvuRunning);
 }
 
 Stats GetStats(u32 vuIndex)

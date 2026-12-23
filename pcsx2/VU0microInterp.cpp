@@ -206,6 +206,7 @@ static void ForgetSegments()
 // pc is the pair VU0 is at. Does nothing in a state the lookahead does not follow.
 static void StartAhead(u32 pc)
 {
+	VuCachedInterp::SettleVu0();
 	if (VU0.ebit || VU0.takedelaybranch || VU0.branch)
 		return;
 	// A branch may still see the old value of this one.
@@ -281,6 +282,7 @@ static void WaitForVfResult(u32 vf)
 {
 	if (CpuVU0 != &CpuIntVU0 || EECycleRate::GetEffective() != 0)
 		return;
+	VuCachedInterp::SettleVu0();
 	for (u32 i = 0; i < VU0.fmaccount; i++)
 	{
 		const fmacPipe& pipe = VU0.fmac[(VU0.fmacreadpos + i) & 3];
@@ -505,6 +507,7 @@ static void _vu0Exec(VURegs* VU)
 
 void vu0Exec(VURegs* VU)
 {
+	VuCachedInterp::SettleVu0();
 	VU0.VI[REG_TPC].UL &= VU0_PROGMASK;
 	VU->cycle++;
 	_vu0Exec(VU);
@@ -536,6 +539,7 @@ InterpVU0::InterpVU0()
 void InterpVU0::Reset()
 {
 	DevCon.Warning("VU0 Int Reset");
+	VuCachedInterp::ForgetVu0Run();
 	VU0.fmacwritepos = 0;
 	VU0.fmacreadpos = 0;
 	VU0.fmaccount = 0;

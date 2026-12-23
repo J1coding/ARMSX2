@@ -672,6 +672,7 @@ struct SliceSnap
 
 SliceSnap TakeSliceSnap()
 {
+	VuCachedInterp::SettleVu0();
 	return {VU0, std::vector<u8>(VU0.Mem, VU0.Mem + VU0_MEMSIZE)};
 }
 
