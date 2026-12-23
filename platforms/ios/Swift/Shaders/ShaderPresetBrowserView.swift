@@ -109,6 +109,7 @@ struct ShaderPresetBrowserView: View {
                     .foregroundStyle(.secondary)
             }
         }
+        .contextMenuPanelTextAppearance(text: .white)
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -402,6 +403,7 @@ private struct ShaderDownloadManagerView: View {
                 }
             }
         }
+        .contextMenuPanelTextAppearance(text: .white)
         .navigationTitle(localized("Manage Downloaded Shaders"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
