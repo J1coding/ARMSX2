@@ -131,6 +131,16 @@ struct GameLibraryToolbar: ToolbarContent {
 #endif
                 Button {
                     coordinator.presentMenuPanel {
+                        coordinator.openSearch()
+                    }
+                } label: {
+                    Label(settings.localized("Search Games"), systemImage: "magnifyingglass")
+                }
+                .disabled(libraryIsEmpty)
+                Divider()
+
+                Button {
+                    coordinator.presentMenuPanel {
                         coordinator.pendingCoverGameName = nil
                         coordinator.showCoverImporter = true
                     }

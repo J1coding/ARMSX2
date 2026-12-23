@@ -147,6 +147,12 @@ struct ISOEntry: Identifiable, Equatable, Sendable {
         return libraryKey(name.hasPrefix("iso/") ? String(name.dropFirst(4)) : name, isExternal: false)
     }
 
+    /// Every word has to be in the name, the file name, the disc's own title or its serial.
+    func matches(_ text: String) -> Bool {
+        let names = [displayName, name, metadata[.title], metadata[.serial]].compactMap(\.self).joined(separator: "\n")
+        return text.split(whereSeparator: \.isWhitespace).allSatisfy { names.localizedStandardContains($0) }
+    }
+
     static func normalizedIdentifierKeys(
         for value: String
     ) -> Set<String> {

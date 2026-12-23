@@ -85,6 +85,11 @@ for (path, key) in [
     let made = ISOEntry.libraryKey(forPath: path, documents: apps + "FFFFFFFF-0000-4000-8000-00000000000B/Documents")
     if made != key { print("old key", path, made) }
 }
+
+let game = ISOEntry(name: "Action/SCES_501.33.iso", fileURL: nil, bootPath: nil, coverURL: nil, coverSignature: nil,
+                    metadata: [.title: "Pokémon War II", .serial: "SCES-50133"], size: 0, isFavorite: false)
+for text in ["pokemon", "war poke", "war\u3000poke", "sces-501", "action"] where !game.matches(text) { print("missed", text) }
+for text in ["war III", "racing war"] where game.matches(text) { print("wrong", text) }
 """
 
 
@@ -102,7 +107,7 @@ class LibraryLayoutTests(unittest.TestCase):
     def test_folders_and_order(self):
         self.run_driver("LibraryLayout.swift", DRIVER)
 
-    def test_saved_info_keeps_its_key(self):
+    def test_saved_key_and_search(self):
         self.run_driver("ISOEntry.swift", ENTRY_DRIVER)
 
 
