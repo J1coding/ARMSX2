@@ -688,7 +688,7 @@ struct BIOSListView: View {
                 activationFeedback: .destination,
                 action: openBIOSImporter
             )
-            Text(settings.localized("If one picker refuses to select your .bin/.rom file, try the other."))
+            Text(settings.localized("Can't choose your .bin or .rom file? Tap + and use the Compatibility Picker."))
                 .font(.caption)
                 .foregroundStyle(secondaryTextColour.opacity(0.78))
                 .multilineTextAlignment(.center)

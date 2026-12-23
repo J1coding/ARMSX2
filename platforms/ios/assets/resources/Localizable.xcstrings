@@ -33262,71 +33262,6 @@
         }
       }
     },
-    "If one picker refuses to select your .bin/.rom file, try the other." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "إذا رفض أحد المنتقيات اختيار ملف .bin/.rom، جرّب الآخر."
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ئەگەر یەکێک لە هەڵبژێرەکان فایلی .bin/.rom ـەکەت هەڵنەبژارد، ئەوی تر تاقی بکەرەوە."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wenn eine Auswahl deine .bin/.rom-Datei nicht akzeptiert, versuche die andere."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Si un selector no permite elegir tu .bin/.rom, prueba el otro."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se un selettore rifiuta il tuo file .bin/.rom, prova l'altro."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "如果一个选择器无法选择 .bin/.rom 文件，请尝试另一个。"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Si un sélecteur refuse votre fichier .bin/.rom, essayez l’autre."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se um seletor não aceitar seu arquivo .bin/.rom, tente o outro."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "一方のピッカーで.bin/.romファイルを選べないときは、もう一方を試してください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "한 선택기에서 .bin/.rom 파일을 고를 수 없으면 다른 선택기를 사용하세요."
-          }
-        }
-      }
-    },
     "Image" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -242344,6 +242279,201 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ناونیشانی وێبی داگرتنی بەرگەکان. ⁨${serial}⁩ واتە ژمارەی زنجیرەیی یاری، ⁨${title}⁩ ناوەکەی و ⁨${filetitle}⁩ ناوی پەڕگەکەی. بۆ سەرچاوەی ناوخۆ بە بەتاڵی جێی بهێڵە."
+          }
+        }
+      }
+    },
+    "Can't choose your .bin or .rom file? Tap + and use the Compatibility Picker." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine .bin- oder .rom-Datei lässt sich nicht auswählen? Tippe auf + und nimm die Kompatibilitätsauswahl."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de choisir votre fichier .bin ou .rom ? Touchez + et utilisez le sélecteur compatible."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non riesci a scegliere il file .bin o .rom? Tocca + e usa il selettore compatibilità."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿No puedes elegir tu archivo .bin o .rom? Toca + y usa el selector de compatibilidad."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não consegue escolher seu arquivo .bin ou .rom? Toque em + e use o seletor de compatibilidade."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法选择 .bin 或 .rom 文件？点按 + 并使用兼容选择器。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا يمكنك اختيار ملف ⁨.bin⁩ أو ⁨.rom⁩؟ اضغط + واستخدم منتقي التوافق."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : ".binや.romファイルを選べないときは、＋をタップして互換ピッカーを使ってください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : ".bin이나 .rom 파일을 고를 수 없나요? +를 탭하고 호환 선택기을 사용하세요."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ناتوانیت فایلی ⁨.bin⁩ یان ⁨.rom⁩ هەڵبژێریت؟ دەست لە + بدە و هەڵبژێری گونجان بەکاربهێنە."
+          }
+        }
+      }
+    },
+    "Open Settings" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einstellungen öffnen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrir les réglages"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apri Impostazioni"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir Ajustes"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir Ajustes"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开设置"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "فتح الإعدادات"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "設定を開く"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "설정 열기"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "کردنەوەی ڕێکخستنەکان"
+          }
+        }
+      }
+    },
+    "Turn on Photos for ARMSX2 in the iOS Settings. iOS can close ARMSX2 when you change it, so save your game first." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erlaube ARMSX2 in den iOS-Einstellungen den Zugriff auf Fotos. iOS kann ARMSX2 dabei schließen, also speichere vorher dein Spiel."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autorisez Photos pour ARMSX2 dans les réglages iOS. iOS peut fermer ARMSX2 à ce moment-là, sauvegardez donc d'abord votre partie."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Attiva Foto per ARMSX2 nelle Impostazioni di iOS. iOS può chiudere ARMSX2 quando lo cambi, quindi salva prima la partita."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activa Fotos para ARMSX2 en los Ajustes de iOS. iOS puede cerrar ARMSX2 al cambiarlo, así que guarda antes la partida."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ative Fotos para o ARMSX2 nos Ajustes do iOS. O iOS pode fechar o ARMSX2 quando você muda isso, então salve o jogo antes."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请在 iOS 设置中为 ARMSX2 打开照片权限。更改时 iOS 可能会关闭 ARMSX2，请先保存游戏。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "فعّل الصور لتطبيق ARMSX2 في إعدادات iOS. قد يغلق iOS تطبيق ARMSX2 عند تغييرها، فاحفظ لعبتك أولًا."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOSの設定でARMSX2に写真へのアクセスを許可してください。変更するとiOSがARMSX2を閉じることがあるので、先にゲームをセーブしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS 설정에서 ARMSX2의 사진 접근을 켜세요. 바꿀 때 iOS가 ARMSX2를 닫을 수 있으니 먼저 게임을 저장하세요."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لە ڕێکخستنەکانی iOS دەستگەیشتن بە وێنەکان بۆ ARMSX2 چالاک بکە. لەوانەیە iOS لەو کاتەدا ARMSX2 دابخات، بۆیە سەرەتا یارییەکەت پاشەکەوت بکە."
           }
         }
       }
