@@ -174,12 +174,14 @@ typedef void (^ARMSX2RetroAchievementsLeaderboardCompletion)(NSArray<NSDictionar
 + (void)setRuntimeHapticFeedback:(BOOL)enabled;
 
 // Gamepad button mapping
-+ (void)startButtonCapture;
++ (nonnull NSArray<NSString *> *)connectedGamepads;  // each kind once, the one used last first
++ (void)startButtonCaptureForController:(nonnull NSString *)controller NS_SWIFT_NAME(startButtonCapture(for:));
 + (void)stopButtonCapture;
 + (void)pollGamepadForCapture;  // call from main thread when VM is not running
 + (int)capturedButton;  // returns SDL_GamepadButton, GAMEPAD_LEFT_TRIGGER, GAMEPAD_RIGHT_TRIGGER or -1
-+ (void)setButtonMapping:(int)ps2Index toSDLButton:(int)sdlButton;
-+ (int)getButtonMapping:(int)ps2Index;
++ (void)setButtonMapping:(int)ps2Index toSDLButton:(int)sdlButton forController:(nonnull NSString *)controller NS_SWIFT_NAME(setButtonMapping(_:toSDLButton:for:));
++ (int)getButtonMapping:(int)ps2Index forController:(nonnull NSString *)controller NS_SWIFT_NAME(getButtonMapping(_:for:));
++ (void)resetButtonMappingForController:(nonnull NSString *)controller NS_SWIFT_NAME(resetButtonMapping(for:));
 + (void)resetButtonMappings;
 
 @end
