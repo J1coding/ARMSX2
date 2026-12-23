@@ -14,7 +14,7 @@ struct TextureCatalogCard: View {
     @State private var settings = SettingsStore.shared
 
     static func targets(prefix: String, model: TextureCatalogModel) -> [String] {
-        (model.packs == nil ? [] : ["\(prefix).covers"]) + ["\(prefix).download", "\(prefix).discord"]
+        (model.packs == nil ? (model.failed ? ["\(prefix).retry"] : []) : ["\(prefix).covers"]) + ["\(prefix).download", "\(prefix).discord"]
     }
 
     var body: some View {
@@ -31,6 +31,10 @@ struct TextureCatalogCard: View {
                 Text(settings.localized("Could not reach the texture catalog. Check your connection and try again."))
                     .font(.footnote)
                     .foregroundStyle(.red)
+                Button(settings.localized("Try Again"), systemImage: "arrow.clockwise", action: retry)
+                    .controllerAccessibilityActionTarget(
+                        id: "\(prefix).retry", label: settings.localized("Try Again"), action: retry
+                    )
             } else {
                 HStack(spacing: 8) {
                     ProgressView()
@@ -64,6 +68,10 @@ struct TextureCatalogCard: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
+    }
+
+    private func retry() {
+        Task { await model.load() }
     }
 
     private func counts(_ packs: Int, _ creators: Int) -> String {
