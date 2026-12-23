@@ -161,8 +161,8 @@ enum ControllerMacroAction: String, CaseIterable, Identifiable, Sendable {
     var title: String {
         switch self {
         case .quickMenu: "Quick Menu"
-        case .saveGameState: "Save Game State"
-        case .loadGameState: "Load Game State"
+        case .saveGameState: "Quick Save"
+        case .loadGameState: "Quick Load"
         case .increaseSpeed: "Increase Emulation Speed"
         case .decreaseSpeed: "Decrease Emulation Speed"
         case .enableFastForward: "Enable Fast Forward (1000%)"

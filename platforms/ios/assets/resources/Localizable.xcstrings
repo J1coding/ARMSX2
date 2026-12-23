@@ -5674,7 +5674,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hält Dreieck und Kreuz beim Spielstart gedrückt, was manche Spiele verlangen, bevor sie ein schärferes 480p-Bild anbieten. Andere Spiele ignorieren es. Nicht beim Laden eines Speicherstands."
+            "value" : "Hält Dreieck und Kreuz beim Spielstart gedrückt, was manche Spiele verlangen, bevor sie ein schärferes 480p-Bild anbieten. Andere Spiele ignorieren es. Nicht beim Laden eines Save States."
           }
         },
         "es" : {
@@ -6519,7 +6519,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Einen State beifügen"
+            "value" : "Einen Save State beifügen"
           }
         },
         "es" : {
@@ -11459,7 +11459,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "State"
+            "value" : "Save State"
           }
         },
         "es" : {
@@ -14774,7 +14774,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ohne den State wird sie kleiner."
+            "value" : "Ohne den Save State wird sie kleiner."
           }
         },
         "es" : {
@@ -15749,7 +15749,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Der State konnte nicht erstellt werden."
+            "value" : "Der Save State konnte nicht erstellt werden."
           }
         },
         "es" : {
@@ -40412,47 +40412,6 @@
         }
       }
     },
-    "OSD" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OSD"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OSD"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OSD"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OSD"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OSD"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "叠加层"
-          }
-        }
-      }
-    },
     "Other Games" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -46679,7 +46638,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "States speichern/laden"
+            "value" : "Save States speichern/laden"
           }
         },
         "es" : {
@@ -47069,7 +47028,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "States"
+            "value" : "Save States"
           }
         },
         "fr" : {
@@ -50838,7 +50797,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sicherheitsbackups für States"
+            "value" : "Sicherheitsbackups für Save States"
           }
         },
         "es" : {
@@ -53119,7 +53078,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dies löscht Speicherstände, PNACH-Dateien, spielebezogene Einstellungen, Kompatibilitäts-Overrides und den generierten Cache für dieses Spiel. Inhalte der Speicherkarten werden nicht gelöscht."
+            "value" : "Dies löscht Save States, PNACH-Dateien, spielebezogene Einstellungen, Kompatibilitäts-Overrides und den generierten Cache für dieses Spiel. Inhalte der Speicherkarten werden nicht gelöscht."
           }
         },
         "es" : {
@@ -62497,7 +62456,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lädt beim Spielstart den neuesten Spielstand. Im Hardcore-Modus von RetroAchievements übersprungen."
+            "value" : "Lädt beim Spielstart den neuesten Save State. Im Hardcore-Modus von RetroAchievements übersprungen."
           }
         },
         "es" : {
@@ -63537,7 +63496,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Setzt Start, Spielstände, Cheats und Patches, Speedhacks, Spiel-Fixes, CPU und den Nur-Emulation-Modus zurück. Außerdem Lautstärke, Time Stretch, Kanaltausch, Vorlauf, Bildbegrenzer, FPS-Ziel, Live-Vorschau und JIT-Skript."
+            "value" : "Setzt Start, Save States, Cheats und Patches, Speedhacks, Spiel-Fixes, CPU und den Nur-Emulation-Modus zurück. Außerdem Lautstärke, Time Stretch, Kanaltausch, Vorlauf, Bildbegrenzer, FPS-Ziel, Live-Vorschau und JIT-Skript."
           }
         },
         "es" : {
@@ -63602,7 +63561,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Setzt Start, Spielstände, Cheats und Patches, Speedhacks, Spiel-Fixes, CPU und den Nur-Emulation-Modus zurück. Außerdem Lautstärke, Time Stretch, Kanaltausch, Vorlauf, Bildbegrenzer, FPS-Ziel und Live-Vorschau."
+            "value" : "Setzt Start, Save States, Cheats und Patches, Speedhacks, Spiel-Fixes, CPU und den Nur-Emulation-Modus zurück. Außerdem Lautstärke, Time Stretch, Kanaltausch, Vorlauf, Bildbegrenzer, FPS-Ziel und Live-Vorschau."
           }
         },
         "es" : {
@@ -78682,7 +78641,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Keine Cheats und kein Laden von Spielständen."
+            "value" : "Keine Cheats und kein Laden von Save States."
           }
         },
         "es" : {
@@ -79657,7 +79616,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "schwerer Modus, Cheats, Spielstände"
+            "value" : "schwerer Modus, Cheats, Save States"
           }
         },
         "es" : {
@@ -82257,7 +82216,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kein Laden von Spielständen, keine Cheats, keine Zeitlupe."
+            "value" : "Kein Laden von Save States, keine Cheats, keine Zeitlupe."
           }
         },
         "es" : {
@@ -82452,7 +82411,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Entfernt von der App erzeugte Dateien dieses Spiels. Spielstände und Einstellungen bleiben."
+            "value" : "Entfernt von der App erzeugte Dateien dieses Spiels. Spielstände, Save States und Einstellungen bleiben."
           }
         },
         "es" : {
@@ -84597,7 +84556,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Löscht Cache, temporäre Dateien, Sicherungskopien von Spielständen, Textur-Dumps und Logs. Spiele, Speicherdaten, Speicherkarten, Cover, Einstellungen und Texturpakete bleiben."
+            "value" : "Löscht Cache, temporäre Dateien, Sicherungskopien von Save States, Textur-Dumps und Logs. Spiele, Speicherdaten, Speicherkarten, Cover, Einstellungen und Texturpakete bleiben."
           }
         },
         "es" : {
@@ -85897,7 +85856,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hardcore sperrt Cheat-Engines, PNACH-Cheat-Importe, Verlangsamung, Einzelbildschaltung und das Laden von Spielständen. Wird Hardcore während eines laufenden Spiels eingeschaltet, gilt es erst nach einem vollständigen Reset."
+            "value" : "Hardcore sperrt Cheat-Engines, PNACH-Cheat-Importe, Verlangsamung, Einzelbildschaltung und das Laden von Save States. Wird Hardcore während eines laufenden Spiels eingeschaltet, gilt es erst nach einem vollständigen Reset."
           }
         },
         "es" : {
@@ -86352,7 +86311,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wie lange die Taste Widerrufen bleibt, nachdem ein Spielstand geladen, überschrieben oder gelöscht wurde."
+            "value" : "Wie lange die Taste Widerrufen bleibt, nachdem ein Save State geladen, überschrieben oder gelöscht wurde."
           }
         },
         "es" : {
@@ -92397,7 +92356,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Schreibt die Bilder der GPU beim Schließen des Spiels in den PS2-Speicher zurück. Kann fehlende Grafik nach einem Spielstand verhindern, sie aber auch beschädigen."
+            "value" : "Schreibt die Bilder der GPU beim Schließen des Spiels in den PS2-Speicher zurück. Kann fehlende Grafik nach einem Save State verhindern, sie aber auch beschädigen."
           }
         },
         "es" : {
@@ -99872,7 +99831,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Löscht Cache, temporäre Dateien und Sicherungskopien von Spielständen. Spiele, Speicherdaten, Speicherkarten, Cover, Einstellungen und Texturpakete bleiben."
+            "value" : "Löscht Cache, temporäre Dateien und Sicherungskopien von Save States. Spiele, Speicherdaten, Speicherkarten, Cover, Einstellungen und Texturpakete bleiben."
           }
         },
         "es" : {
@@ -130599,71 +130558,6 @@
         }
       }
     },
-    "Load Game State" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Spiel-State laden"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Charger l'état du jeu"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Carica stato di gioco"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cargar estado del juego"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Carregar estado do jogo"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "读取游戏状态"
-          }
-        },
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تحميل حالة اللعبة"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ゲームのステートを読み込み"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "게임 상태 불러오기"
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "بارکردنی دۆخی یاری"
-          }
-        }
-      }
-    },
     "Loads Quick Save." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -146134,71 +146028,6 @@
         }
       }
     },
-    "Save Game State" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Spiel-State speichern"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sauvegarder l'état du jeu"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Salva stato di gioco"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Guardar estado del juego"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Salvar estado do jogo"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "保存游戏状态"
-          }
-        },
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "حفظ حالة اللعبة"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ゲームのステートを保存"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "게임 상태 저장"
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "پاشەکەوتکردنی دۆخی یاری"
-          }
-        }
-      }
-    },
     "Save Layout" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -146390,71 +146219,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "پاشەکەوتکردنی پالێت"
-          }
-        }
-      }
-    },
-    "Save State Unavailable" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Save State nicht verfügbar"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sauvegarde d'état indisponible"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Salvataggio stato non disponibile"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Estado guardado no disponible"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Estado salvo indisponível"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "即时存档不可用"
-          }
-        },
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "حالة الحفظ غير متاحة"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ステートセーブは利用できません"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "세이브 스테이트를 사용할 수 없음"
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "دۆخی پاشەکەوتکراو بەردەست نییە"
           }
         }
       }
@@ -146845,71 +146609,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "پالێتی تایبەتی پاشەکەوتکراو"
-          }
-        }
-      }
-    },
-    "Saved State Created" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "State erstellt"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "État sauvegardé créé"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Stato salvato creato"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Estado guardado creado"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Estado salvo criado"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已创建即时存档"
-          }
-        },
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تم إنشاء حالة حفظ"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ステートセーブを作成しました"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "세이브 스테이트를 만들었습니다"
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "دۆخی پاشەکەوتکراو دروست کرا"
           }
         }
       }
@@ -161285,7 +160984,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zuletzt gespeicherten State automatisch laden"
+            "value" : "Letzten Save State automatisch laden"
           }
         },
         "fr" : {
@@ -166550,7 +166249,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Stelle zuerst sicher, dass ein gespeicherter State vorhanden ist."
+            "value" : "Stelle zuerst sicher, dass ein Save State vorhanden ist."
           }
         },
         "fr" : {
@@ -168630,7 +168329,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zeigt kurze Meldungen im Spiel, etwa zur Shader-Kompilierung, zu States und zu angewendeten Einstellungen. Ausschalten, um sie auszublenden. Kritische Fehler und Warnungen bleiben davon unberührt."
+            "value" : "Zeigt kurze Meldungen im Spiel, etwa zur Shader-Kompilierung, zu Save States und zu angewendeten Einstellungen. Ausschalten, um sie auszublenden. Kritische Fehler und Warnungen bleiben davon unberührt."
           }
         },
         "fr" : {
@@ -173310,7 +173009,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "weniger als 2 Minuten Spielzeit seit Spielstart oder dem Laden eines States"
+            "value" : "weniger als 2 Minuten Spielzeit seit Spielstart oder dem Laden eines Save States"
           }
         },
         "fr" : {
@@ -185542,7 +185241,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Entfernt App-Cache, temporäre Dateien, Sicherheitskopien von Speicherständen, erzeugte Textur-Dumps und Diagnoseprotokolle. Spiele, BIOS, Spielstände, Speicherkarten, Cover, Einstellungen und Ersatz-Texturpakete bleiben erhalten."
+            "value" : "Entfernt App-Cache, temporäre Dateien, Sicherheitskopien von Save States, erzeugte Textur-Dumps und Diagnoseprotokolle. Spiele, BIOS, Spielstände, Speicherkarten, Cover, Einstellungen und Ersatz-Texturpakete bleiben erhalten."
           }
         },
         "es" : {
@@ -185607,7 +185306,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Entfernt Emulator-Cache, iOS-Cache, temporäre Dateien und Sicherheitskopien von Speicherständen. Spiele, BIOS, Spielstände, Speicherkarten, Cover, Einstellungen und Texturpakete bleiben erhalten."
+            "value" : "Entfernt Emulator-Cache, iOS-Cache, temporäre Dateien und Sicherheitskopien von Save States. Spiele, BIOS, Spielstände, Speicherkarten, Cover, Einstellungen und Texturpakete bleiben erhalten."
           }
         },
         "es" : {
@@ -198979,71 +198678,6 @@
         }
       }
     },
-    "Save the game state first." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Speichere zuerst den Spiel-State."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sauvegardez d’abord l’état du jeu."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Salva prima lo stato del gioco."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Guarda primero el estado del juego."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Salve primeiro o estado do jogo."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请先保存游戏状态。"
-          }
-        },
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "احفظ حالة اللعبة أولاً."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "先にゲームの状態を保存してください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "먼저 게임 상태를 저장하세요."
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "سەرەتا دۆخی یارییەکە پاشەکەوت بکە."
-          }
-        }
-      }
-    },
     "Nothing to undo." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -208205,6 +207839,71 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "یاری بکە"
+          }
+        }
+      }
+    },
+    "Quick Load" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schnellladen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chargement rapide"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Caricamento rapido"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Carga rápida"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Carregamento rápido"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "快速读档"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تحميل سريع"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "クイックロード"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "빠른 불러오기"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "بارکردنی خێرا"
           }
         }
       }
