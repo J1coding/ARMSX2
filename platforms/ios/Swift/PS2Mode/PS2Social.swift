@@ -14,15 +14,15 @@ enum PS2Friends {
         let folder = PS2Folder(.rows) { [unowned controller] in
             let notes = notice.map { [PS2Node.line("friends.notice", $0, .dim)] } ?? []
             switch discord.link {
-            case .unavailable:
-                return [.line("friends.unavailable", ps2Text("This copy of ARMSX2 was built without Discord's SDK, so it can't show your game on Discord."), .dim)]
+            // The folder is left out then.
+            case .unavailable: return []
             case .signedOut, .signingIn:
                 let about = discord.link == .signingIn ? ps2Text("Waiting for Discord...") : ps2Text("Show your Discord friends what you're playing.")
                 return [
                     .line("friends.about", about, .dim),
                     PS2Node(key: "friends.signIn", title: ps2Text("Sign In with Discord"), kind: .action { discord.signIn() },
                             details: ps2Text("Opens the Discord app, or the browser if it isn't installed. ARMSX2 keeps the sign-in on this device only.")),
-                ] + notes
+                ] + (discord.link == .signingIn ? [PS2Node(key: "friends.cancel", title: ps2Text("Cancel"), kind: .action { discord.cancelSignIn() })] : []) + notes
             case .connecting, .connected:
                 return account(controller) + notes + [friends()]
             }

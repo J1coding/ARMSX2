@@ -56,7 +56,8 @@ struct PS2InGame {
             ] + (ARMSX2Bridge.hasValidSaveStateGame() ? [states.list(saves: true, game), states.list(saves: false, game)] : []) + [
                 PS2Node(key: "ingame.overlay", title: ps2Text("Overlay (OSD)"), kind: PS2SettingsHost.kind(.overlay, controller)),
             ] + [.graphics, .fixes, .cpu, .framePacing, .gameController, .pad].map(settings.page) + [
-                menus.achievements.node(), PS2Friends.node(controller),
+                menus.achievements.node(),
+            ] + (DiscordPresence.shared.link == .unavailable ? [] : [PS2Friends.node(controller)]) + [
                 menus.patches.node(iso: ARMSX2Bridge.currentGameISOName() ?? "", .inGame), menus.textures.node(),
                 configuration(settings, menus, game?.metadata[.serial], name),
             ]

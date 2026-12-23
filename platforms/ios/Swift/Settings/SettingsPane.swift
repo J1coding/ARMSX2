@@ -56,17 +56,17 @@ enum SettingsPane: String, CaseIterable, Identifiable {
 #endif
 
     /// The cards of the main list, top to bottom.
-    static let rootGroups: [(title: String?, panes: [SettingsPane])] = [
+    @MainActor static let rootGroups: [(title: String?, panes: [SettingsPane])] = [
         (nil, [.language]),
         ("Playing", [.settingsPresets, .emulator, .graphics, .framePacing, .audio, .overlay]),
         ("Controls", [.virtualPad, .gameController]),
         ("Look", [.appearance, .shaders, .texturePacks]),
-        ("Games and Saves", [.memoryCards, .retroAchievements, .discord, .storage, .network]),
+        ("Games and Saves", [.memoryCards, .retroAchievements] + (DiscordPresence.shared.link == .unavailable ? [] : [.discord]) + [.storage, .network]),
         ("Help", helpPanes),
         ("App", [.appIcon, .licenses]),
     ]
 
-    static var rootCases: [SettingsPane] { rootGroups.flatMap(\.panes) }
+    @MainActor static var rootCases: [SettingsPane] { rootGroups.flatMap(\.panes) }
 
     /// The page with the link to this one, nil for a page in the main list.
     var parent: SettingsPane? {
