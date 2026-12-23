@@ -238,6 +238,8 @@ final class FileImportHandler {
             try ImportFileCopier.copy(from: url, to: destination)
             if category == "BIOS" {
                 BIOSLibraryState.shared.refresh()
+                // The question that sent the player to Files has its answer.
+                if GameSession.shared.bootDisclaimerOffersBIOS { GameSession.shared.bootDisclaimerMessage = nil }
             }
             NSLog("[ARMSX2 iOS Import] %@ imported: %@ -> %@", category, fileName, destination.path)
             let importedGame = category == "Game" ? ImportedGame(name: fileName, fileURL: destination) : nil

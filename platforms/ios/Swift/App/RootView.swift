@@ -583,9 +583,7 @@ struct RootView: View {
         case .fileImport:
             settings.localized(fileImporter.lastImportMessage ?? "")
         case .bios:
-            settings.localized(
-                session.bootDisclaimerMessage ?? "BIOS not yet imported."
-            )
+            session.bootDisclaimerMessage ?? ""
         case .restartVM:
             "\(settings.localized("VM is currently running."))\n\(settings.localized("Shut down and start")) \(((session.pendingRestartGame ?? "") as NSString).lastPathComponent)?"
 #if !ARMSX2_APP_STORE
@@ -631,6 +629,11 @@ struct RootView: View {
                     isDestructive: $0.element.isDestructive
                 )
             }
+        case .bios where session.bootDisclaimerOffersBIOS:
+            [
+                .init(id: "cancel", title: settings.localized("Cancel")),
+                .init(id: "import", title: settings.localized("Import BIOS")),
+            ]
         case .fileImport, .bios:
             [.init(id: "ok", title: settings.localized("OK"))]
         case .restartVM:
@@ -725,6 +728,11 @@ struct RootView: View {
         switch kind {
         case .fileImport, .bios:
             closeControllerAlert(kind, feedback: .activate)
+            // Only the BIOS offer has a second button.
+            if index == 1 {
+                selectedMenuTab = 1
+                restoreControllerFocusAfterModeHandoff()
+            }
         case .restartVM:
             if index == 0 {
                 session.pendingRestartGame = nil

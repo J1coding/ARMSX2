@@ -69,7 +69,8 @@ final class GameSession {
     /// The core has one disc reader. A game keeps it until its VM is gone, also while it closes.
     var holdsDiscReader: Bool { runningGameName != nil || vmShutdownPending }
     var bootDisclaimerMessage: String?
-    var bootDisclaimerTitle = "BIOS"
+    private(set) var bootDisclaimerTitle = ""
+    private(set) var bootDisclaimerOffersBIOS = false
     var pendingJITGameBoot: PendingJITGameBoot?
     var pendingRestartGame: String?
     private(set) var automaticGameStartupPending: Bool
@@ -216,8 +217,8 @@ final class GameSession {
         guard !game.isEmpty, ARMSX2Bridge.canResolveISO(game) else {
             automaticGameStartupPending = false
             if !game.isEmpty {
-                bootDisclaimerTitle = "Automatic Load Last Game"
-                bootDisclaimerMessage = "The last game is no longer available. Reconnect its storage or choose another game."
+                presentBootDisclaimer("Automatic Load Last Game",
+                    ["The last game is no longer available. Reconnect its storage or choose another game."])
             }
             return
         }
@@ -747,11 +748,22 @@ final class GameSession {
     @discardableResult
     private func requireBootableBIOS() -> Bool {
         guard ARMSX2Bridge.hasBIOS() else {
-            bootDisclaimerTitle = "BIOS"
-            bootDisclaimerMessage = "BIOS not yet imported."
+            presentMissingBIOS()
             return false
         }
         return true
+    }
+
+    private func presentMissingBIOS() {
+        presentBootDisclaimer("No BIOS Found",
+            ["Import a PS2 BIOS dump to enable booting.", "BIN, ROM (dumped from your own PS2)"],
+            offersBIOS: true)
+    }
+
+    private func presentBootDisclaimer(_ title: String, _ lines: [String], offersBIOS: Bool = false) {
+        bootDisclaimerTitle = title
+        bootDisclaimerOffersBIOS = offersBIOS
+        bootDisclaimerMessage = lines.filter { !$0.isEmpty }.map { settings.localized($0) }.joined(separator: "\n\n")
     }
 
     private func releaseMenuBackgroundResourcesForGameplay() {
