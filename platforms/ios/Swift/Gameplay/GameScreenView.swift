@@ -657,7 +657,8 @@ struct GameScreenView: View {
 
     @ViewBuilder
     private var saveStateUndoOverlay: some View {
-        Group {
+        // Not a Group: an empty one never runs the Auto-save clock below.
+        ZStack {
             if saveStateUndo.item != nil, !overlay.macroSession.isActive, overlay.overlayRoute != .pausedPresenting(.saveStates) {
                 SaveStateUndoToast(
                     undo: saveStateUndo,
