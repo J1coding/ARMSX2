@@ -105,7 +105,8 @@ struct LibraryFolderTile: View {
                 Label(folder.name, systemImage: folder.symbol)
                     .font(.system(size: (row ? 17 : 15) * style.resolvedGameNameTextScale, weight: .semibold))
                     .foregroundStyle(focused ? accentColour : titleColour)
-                    .lineLimit(style.gameNameLineLimit)
+                    .lineLimit(row ? style.rowNameLineLimit : style.gameNameLineLimit)
+                    .minimumScaleFactor(style.gameNameMinimumScale)
                     .multilineTextAlignment(row ? .leading : .center)
             }
             if !style.hideGameInfo {

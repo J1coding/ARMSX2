@@ -32,11 +32,13 @@ struct SettingsToggle: View {
 
     var body: some View {
         let changed = defaultValue.map { $0 != isOn } ?? false
-        HStack(spacing: 10) {
-            SettingsRowText(title: title, line: line, changed: changed)
-                .accessibilityHidden(true)
-            Spacer(minLength: 0)
-            SettingsInfoButton(title: title, text: info)
+        SettingsRowStack {
+            HStack(spacing: 10) {
+                SettingsRowText(title: title, line: line, changed: changed)
+                    .accessibilityHidden(true)
+                Spacer(minLength: 0)
+                SettingsInfoButton(title: title, text: info)
+            }
             if let value { SettingsRowValue(value) }
             Toggle(SettingsStore.shared.localized(title), isOn: $isOn)
                 .toggleStyle(.switch)
@@ -61,7 +63,6 @@ struct SettingsPicker<Value: Hashable>: View {
     private let line: String?
     private let info: String?
     private let defaultValue: Value?
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     init(
         _ title: String,
@@ -85,10 +86,7 @@ struct SettingsPicker<Value: Hashable>: View {
         let settings = SettingsStore.shared
         let changed = defaultValue.map { $0 != selection } ?? false
         let localizedOptions = options.map { (id: $0.id, title: settings.localized($0.title)) }
-        let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
-            : AnyLayout(HStackLayout(spacing: 10))
-        layout {
+        SettingsRowStack {
             HStack(spacing: 10) {
                 SettingsRowText(title: title, line: line, changed: changed)
                     .accessibilityHidden(true)
@@ -129,6 +127,7 @@ struct SettingsLink: View {
     private let icon: String?
     @Environment(\.openSettingsPane) private var openSettingsPane
     @Environment(\.uiAccentColour) private var accentColour
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     init(
         _ pane: SettingsPane,
@@ -151,15 +150,19 @@ struct SettingsLink: View {
     var body: some View {
         Button(action: open) {
             HStack(spacing: 10) {
-                if let icon {
+                if let icon, !dynamicTypeSize.isAccessibilitySize {
                     Image(systemName: icon)
                         .foregroundStyle(accentColour)
                         .frame(width: 28)
                         .accessibilityHidden(true)
                 }
-                SettingsRowText(title: title, line: line)
-                Spacer(minLength: 0)
-                if let value { SettingsRowValue(value) }
+                SettingsRowStack {
+                    HStack(spacing: 10) {
+                        SettingsRowText(title: title, line: line)
+                        Spacer(minLength: 0)
+                    }
+                    if let value { SettingsRowValue(value) }
+                }
                 Image(systemName: "chevron.forward")
                     .font(.footnote.weight(.semibold))
                     .opacity(0.6)
@@ -299,6 +302,20 @@ private struct SettingsRowText: View {
             if let line { SettingsRowLine(line) }
         }
         .multilineTextAlignment(.leading)
+    }
+}
+
+/// Puts what stands beside a title under it when the text is very large, so words don't break.
+struct SettingsRowStack<Content: View>: View {
+    var spacing: CGFloat = 10
+    @ViewBuilder let content: () -> Content
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(spacing: spacing))
+        layout(content)
     }
 }
 

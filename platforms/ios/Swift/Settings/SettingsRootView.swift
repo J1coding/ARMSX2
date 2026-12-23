@@ -409,10 +409,12 @@ struct SettingsRootView: View {
             Image(systemName: "info.circle")
                 .frame(width: 28)
                 .accessibilityHidden(true)
-            SettingsLabel("Version")
-            Text(SettingsStaticInfo.buildVersion)
-                .font(.caption)
-                .opacity(SettingsCardBackground.quietText)
+            SettingsRowStack {
+                SettingsLabel("Version")
+                Text(SettingsStaticInfo.buildVersion)
+                    .font(.caption)
+                    .opacity(SettingsCardBackground.quietText)
+            }
         }
         .accessibilityElement(children: .combine)
     }

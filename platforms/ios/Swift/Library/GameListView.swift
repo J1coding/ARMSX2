@@ -38,6 +38,7 @@ struct GameListView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     // Card text uses fixed point sizes, so this carries Larger Text into them.
     @ScaledMetric(relativeTo: .body) private var dynamicTypeTextScale: CGFloat = 1
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.menuTabBarContentMargin) private var tabBarMargin
@@ -73,13 +74,13 @@ struct GameListView: View {
     private var resolvedGameNameTextScale: CGFloat {
         CGFloat(
             min(max(appearance.activeGameNameTextScaleBinding(isLandscape: controller.usesLandscapeGameCardScale).wrappedValue, 0.75), 1.5)
-        ) * dynamicTypeTextScale
+        ) * min(dynamicTypeTextScale, 2.35)
     }
 
     private var resolvedGameInfoTextScale: CGFloat {
         CGFloat(
             min(max(appearance.activeGameInfoTextScaleBinding(isLandscape: controller.usesLandscapeGameCardScale).wrappedValue, 0.75), 1.5)
-        ) * dynamicTypeTextScale
+        ) * min(dynamicTypeTextScale, 2.35)
     }
 
     private var resolvedGameCoverCornerRadius: CGFloat {
@@ -130,6 +131,7 @@ struct GameListView: View {
             hideRegionFlag: controller.hideRegionFlag,
             hideRunningIndicator: controller.hideRunningIndicator,
             singleLineGameNames: controller.singleLineGameNames,
+            isVeryLargeText: dynamicTypeSize.isAccessibilitySize,
             runningLabel: settings.localized("Running"),
             externalLabel: settings.localized("External"),
             ownSettingsLabel: settings.localized("Has its own settings"),

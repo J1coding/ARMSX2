@@ -290,27 +290,31 @@ struct NumberRow: View {
     }
 
     private var header: some View {
-        HStack(spacing: rowStyle.horizontalSpacing) {
-            VStack(alignment: .leading, spacing: 2) {
-                label
-                if let line = details.line { SettingsRowLine(line) }
+        SettingsRowStack(spacing: rowStyle.horizontalSpacing) {
+            HStack(spacing: 0) {
+                VStack(alignment: .leading, spacing: 2) {
+                    label
+                    if let line = details.line { SettingsRowLine(line) }
+                }
+                Spacer(minLength: 0)
             }
-            Spacer(minLength: rowStyle.horizontalSpacing)
-            // In front, so the arrow's touch area stops where this one begins.
-            SettingsInfoButton(title: title, text: details.info ?? helpInfo)
-                .zIndex(1)
-            // Inboard of the number, so the number stays the last thing in every row and lines
-            // up with the track's upper bound underneath. Kept in the layout when hidden, or the
-            // value jumps as the reset arrow comes and goes while you drag past the default.
-            if let accessory {
-                accessoryButton(accessory)
-                    .opacity(accessory.isVisible ? 1 : 0)
-                    .disabled(!accessory.isVisible)
-                    .accessibilityHidden(!accessory.isVisible)
-                    .accessibilitySortPriority(0)
+            HStack(spacing: rowStyle.horizontalSpacing) {
+                // In front, so the arrow's touch area stops where this one begins.
+                SettingsInfoButton(title: title, text: details.info ?? helpInfo)
+                    .zIndex(1)
+                // Inboard of the number, so the number stays the last thing in every row and lines
+                // up with the track's upper bound underneath. Kept in the layout when hidden, or the
+                // value jumps as the reset arrow comes and goes while you drag past the default.
+                if let accessory {
+                    accessoryButton(accessory)
+                        .opacity(accessory.isVisible ? 1 : 0)
+                        .disabled(!accessory.isVisible)
+                        .accessibilityHidden(!accessory.isVisible)
+                        .accessibilitySortPriority(0)
+                }
+                readout
+                    .accessibilitySortPriority(1)
             }
-            readout
-                .accessibilitySortPriority(1)
         }
         .font(rowStyle.titleFont)
     }
