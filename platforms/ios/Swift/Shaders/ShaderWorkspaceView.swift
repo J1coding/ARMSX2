@@ -19,8 +19,6 @@ struct ShaderWorkspaceView: View, ShaderWorkspaceTargetIDs {
     let savesToRunningGame: Bool
     let onLivePreviewChange: (@MainActor (String) -> Void)?
 
-    @Binding var selectedCategoryID: String
-    @Binding var detailPresented: Bool
     @Binding var reportedControllerTargetOrder: [String]
 
     @StateObject private var passLibrary = ShaderPassLibrary()
@@ -34,7 +32,6 @@ struct ShaderWorkspaceView: View, ShaderWorkspaceTargetIDs {
     @AppStorage("shaderWorkspace.showFilenames")
     private var showsFilenames = false
 
-    private static let managementID = "shaders"
     /// Expansion/collapse changes the Form row immediately; only the following
     /// viewport movement animates, so UIKit cannot slide the whole section.
     private static let layerScrollAnimation = Animation.smooth(
@@ -57,29 +54,13 @@ struct ShaderWorkspaceView: View, ShaderWorkspaceTargetIDs {
     }
 
     var body: some View {
-        Group {
-            if detailPresented, let pass = selectedPass {
-                passContent(pass)
-            } else {
-                managementContent
-            }
-        }
+        managementContent
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .transition(.opacity)
-        .animation(.smooth(duration: 0.28), value: detailPresented)
         .task(id: activePresetToken) {
             await model.loadChain(token: activePresetToken, host: host)
-            normalizeSelection()
             publishControllerOrder()
         }
         .onChange(of: passLibrary.passes) { _, _ in
-            normalizeSelection()
-            publishControllerOrder()
-        }
-        .onChange(of: selectedCategoryID) { _, _ in
-            publishControllerOrder()
-        }
-        .onChange(of: detailPresented) { _, _ in
             publishControllerOrder()
         }
         .onChange(of: showsExtra) { _, _ in
@@ -92,6 +73,9 @@ struct ShaderWorkspaceView: View, ShaderWorkspaceTargetIDs {
             publishControllerOrder()
         }
         .onChange(of: params.params) { _, _ in
+            publishControllerOrder()
+        }
+        .onChange(of: params.hasOverrides) { _, _ in
             publishControllerOrder()
         }
         .onAppear { publishControllerOrder() }
@@ -145,6 +129,7 @@ struct ShaderWorkspaceView: View, ShaderWorkspaceTargetIDs {
         ScrollViewReader { proxy in
             Form {
                 activeShadersSection
+                parameterActionsSection
 
                 if let chain = perGameChain {
                     PerGameShaderSection(
@@ -200,7 +185,6 @@ struct ShaderWorkspaceView: View, ShaderWorkspaceTargetIDs {
                     controllerInput: controllerInput,
                     axes: .vertical,
                     priority: 230,
-                    isEnabled: !detailPresented,
                     searchesNearbyScrollViews: true
                 )
                 .allowsHitTesting(false)
@@ -340,90 +324,45 @@ struct ShaderWorkspaceView: View, ShaderWorkspaceTargetIDs {
         .animation(.smooth(duration: 0.3), value: model.workspaceLayers)
     }
 
-    private func passContent(_ pass: ShaderPassDescriptor) -> some View {
-        Form {
-            SettingsGroup("Parameters") {
-                if params.isLoading {
-                    HStack { Spacer(); ProgressView(); Spacer() }
-                } else if parameters(for: pass).isEmpty {
-                    Text(settings.localized(
-                        "This shader pass does not expose adjustable parameters."
-                    ))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                } else {
-                    ForEach(parameters(for: pass)) { param in
-                        ShaderParameterRow(
-                            param: param,
-                            pass: pass,
-                            params: params,
-                            settings: settings,
-                            onLivePreviewChange: onLivePreviewChange
-                        )
-                    }
-                }
-            }
-
-            if !params.params.isEmpty {
-                SettingsGroup {
-                    Button {
-                        saveRequest = ShaderPresetSaveRequest(
-                            token: activePresetToken,
-                            suggestedName: activePresetDisplayName
-                        )
-                    } label: {
-                        Label(
-                            settings.localized("Save as New Preset"),
-                            systemImage: "square.and.arrow.down"
-                        )
-                    }
+    @ViewBuilder
+    private var parameterActionsSection: some View {
+        if !params.params.isEmpty {
+            SettingsGroup(
+                note: "Changes show right away. Save as New Preset keeps them in My Presets. A saved preset stops working if you delete the shader it came from."
+            ) {
+                Button(settings.localized("Save as New Preset"), systemImage: "square.and.arrow.down", action: savePreset)
                     .controllerAccessibilityActionTarget(
-                        id: passSaveTargetID(pass),
-                        label: settings.localized("Save as New Preset")
+                        id: "shader-workspace.save-preset",
+                        label: settings.localized("Save as New Preset"),
+                        action: savePreset
+                    )
+                if params.hasOverrides {
+                    ConfirmedSettingsResetButton(
+                        settings.localized("Reset All Parameters"),
+                        confirmationTitle: settings.localized("Reset Shader Parameters?"),
+                        confirmationMessage: settings.localized("This restores every parameter exposed by the current shader preset."),
+                        completionMessage: settings.localized("Defaults Restored"),
+                        controllerTargetID: "shader-workspace.reset-parameters"
                     ) {
-                        saveRequest = ShaderPresetSaveRequest(
-                            token: activePresetToken,
-                            suggestedName: activePresetDisplayName
-                        )
+                        params.resetAll()
+                        onLivePreviewChange?(settings.localized("Defaults"))
                     }
-
-                    if params.hasOverrides {
-                        Button(role: .destructive) {
-                            params.resetAll()
-                            onLivePreviewChange?(settings.localized("Defaults"))
-                        } label: {
-                            Label(
-                                settings.localized("Reset All Parameters"),
-                                systemImage: "arrow.counterclockwise"
-                            )
-                        }
-                        .foregroundStyle(.red)
-                        .controllerAccessibilityActionTarget(
-                            id: passResetTargetID(pass),
-                            label: settings.localized("Reset All Parameters")
-                        ) {
-                            params.resetAll()
-                            onLivePreviewChange?(settings.localized("Defaults"))
-                        }
-                    }
+                    .uiCriticalForegroundStyle()
+                }
+                if let failure = params.errorText {
+                    Text(settings.localized(failure))
+                        .font(.caption)
+                        .foregroundStyle(.orange)
                 }
             }
-        }
-        .scrollContentBackground(.hidden)
-        .background {
-            ControllerRightStickScrollTarget(
-                controllerInput: controllerInput,
-                axes: .vertical,
-                priority: 230,
-                isEnabled: detailPresented,
-                searchesNearbyScrollViews: true
-            )
-            .allowsHitTesting(false)
         }
     }
 
-    private var selectedPass: ShaderPassDescriptor? {
-        passLibrary.passes.first { $0.id == selectedCategoryID }
+    private func savePreset() {
+        saveRequest = ShaderPresetSaveRequest(
+            token: activePresetToken,
+            suggestedName: model.displayName(for: activePresetToken)
+        )
     }
 
     private var activePresetToken: String {
@@ -436,10 +375,6 @@ struct ShaderWorkspaceView: View, ShaderWorkspaceTargetIDs {
             }
         }
         return presetRef
-    }
-
-    private var activePresetDisplayName: String {
-        model.displayName(for: activePresetToken)
     }
 
     private var shadersEnabledBinding: Binding<Bool> {
@@ -513,6 +448,8 @@ struct ShaderWorkspaceView: View, ShaderWorkspaceTargetIDs {
             }
         }
         result.append("shader-workspace.add-layer")
+        if !params.params.isEmpty { result.append("shader-workspace.save-preset") }
+        if params.hasOverrides { result.append("shader-workspace.reset-parameters") }
 
         if let chain = perGameChain {
             result += [
@@ -543,40 +480,10 @@ struct ShaderWorkspaceView: View, ShaderWorkspaceTargetIDs {
         return result
     }
 
-    private func passControllerOrder(
-        _ pass: ShaderPassDescriptor
-    ) -> [String] {
-        var result = parameters(for: pass).map {
-            parameterTargetID($0, pass: pass)
-        }
-        if !params.params.isEmpty { result.append(passSaveTargetID(pass)) }
-        if params.hasOverrides { result.append(passResetTargetID(pass)) }
-        return result
-    }
-
-    private var currentControllerOrder: [String] {
-        if !detailPresented {
-            return managementControllerOrder
-        }
-        guard let pass = selectedPass else { return managementControllerOrder }
-        return passControllerOrder(pass)
-    }
-
     private func publishControllerOrder() {
-        let order = currentControllerOrder
+        let order = managementControllerOrder
         guard reportedControllerTargetOrder != order else { return }
         reportedControllerTargetOrder = order
-    }
-
-    private func normalizeSelection() {
-        guard selectedCategoryID == Self.managementID
-                || passLibrary.passes.contains(where: {
-                    $0.id == selectedCategoryID
-                }) else {
-            selectedCategoryID = Self.managementID
-            detailPresented = false
-            return
-        }
     }
 
     private func performTouchAction(

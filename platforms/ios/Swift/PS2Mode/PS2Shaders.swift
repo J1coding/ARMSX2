@@ -155,7 +155,7 @@ final class PS2Shaders {
             if params.isLoading {
                 list.append(.line("shader.reading", ps2Text("Reading parameters..."), .dim))
             } else if params.loadFailure == nil, !params.params.contains(where: \.isAdjustable) {
-                list.append(.line("shader.empty", ps2Text("This shader pass does not expose adjustable parameters."), .dim))
+                list.append(.line("shader.empty", ps2Text("No adjustable parameters"), .dim))
             }
             return list + params.params.map(row)
         }

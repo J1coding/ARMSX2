@@ -58,7 +58,6 @@ struct PerGameSettingsPanel: View {
     @State private var shaderPresetRequest: ShaderPresetBrowserRequest?
     @State private var showCheatsManager = false
     @State private var saveFeedbackVisible = false
-    @State private var shaderWorkspaceCategoryID = "shaders"
 
     private let livePreviewDismissRequest: UInt64
 
@@ -381,19 +380,8 @@ struct PerGameSettingsPanel: View {
             controllerInput: controllerInput,
             savesToRunningGame: draft.savesToRunningGame,
             onLivePreviewChange: requestShaderLivePreview,
-            selectedCategoryID: $shaderWorkspaceCategoryID,
-            detailPresented: shaderWorkspaceDetailPresented,
             reportedControllerTargetOrder:
                 $controller.shaderWorkspaceControllerTargetOrder
-        )
-    }
-
-    private var shaderWorkspaceDetailPresented: Binding<Bool> {
-        Binding(
-            get: { controller.selectedControllerDetail != nil },
-            set: { presented in
-                controller.selectedControllerDetail = presented ? .graphics : nil
-            }
         )
     }
 

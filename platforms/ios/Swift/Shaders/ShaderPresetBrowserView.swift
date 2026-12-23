@@ -184,7 +184,7 @@ struct ShaderPresetBrowserView: View {
         if !searchText.isEmpty {
             return localized("Nothing here matches that search.")
         }
-        return localized("Nothing saved yet. Presets you save under Parameters show up here.")
+        return localized("Nothing saved yet. Presets you save show up here.")
     }
 
     private var controllerTargetOrder: [String] {
