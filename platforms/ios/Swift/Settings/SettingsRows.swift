@@ -32,18 +32,20 @@ struct SettingsToggle: View {
 
     var body: some View {
         let changed = defaultValue.map { $0 != isOn } ?? false
-        SettingsRowStack {
-            HStack(spacing: 10) {
-                SettingsRowText(title: title, line: line, changed: changed)
-                    .accessibilityHidden(true)
-                Spacer(minLength: 0)
-                SettingsInfoButton(title: title, text: info)
+        HStack(spacing: 10) {
+            SettingsRowStack {
+                HStack(spacing: 0) {
+                    SettingsRowText(title: title, line: line, changed: changed)
+                        .accessibilityHidden(true)
+                    Spacer(minLength: 0)
+                }
+                if let value { SettingsRowValue(value) }
+                Toggle(SettingsStore.shared.localized(title), isOn: $isOn)
+                    .toggleStyle(.switch)
+                    .labelsHidden()
+                    .accessibilityHint(SettingsRowText.hint(line: line, changed: changed))
             }
-            if let value { SettingsRowValue(value) }
-            Toggle(SettingsStore.shared.localized(title), isOn: $isOn)
-                .toggleStyle(.switch)
-                .labelsHidden()
-                .accessibilityHint(SettingsRowText.hint(line: line, changed: changed))
+            SettingsInfoButton(title: title, text: info)
         }
         .controllerAccessibilityToggleTarget(
             id: id, label: SettingsStore.shared.localized(title), isOn: $isOn
@@ -86,22 +88,36 @@ struct SettingsPicker<Value: Hashable>: View {
         let settings = SettingsStore.shared
         let changed = defaultValue.map { $0 != selection } ?? false
         let localizedOptions = options.map { (id: $0.id, title: settings.localized($0.title)) }
-        SettingsRowStack {
-            HStack(spacing: 10) {
-                SettingsRowText(title: title, line: line, changed: changed)
-                    .accessibilityHidden(true)
-                Spacer(minLength: 0)
-                SettingsInfoButton(title: title, text: info)
-            }
-            Picker(settings.localized(title), selection: $selection) {
-                ForEach(localizedOptions, id: \.id) { option in
-                    Text(option.title).tag(option.id)
+        HStack(spacing: 10) {
+            SettingsRowStack {
+                HStack(spacing: 0) {
+                    SettingsRowText(title: title, line: line, changed: changed)
+                        .accessibilityHidden(true)
+                    Spacer(minLength: 0)
                 }
+                Menu {
+                    Picker(settings.localized(title), selection: $selection) {
+                        ForEach(localizedOptions, id: \.id) { option in
+                            Text(option.title).tag(option.id)
+                        }
+                    }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(chosenTitle)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                        Image(systemName: "chevron.up.chevron.down").font(.footnote)
+                    }
+                    .contentShape(Rectangle().inset(by: SettingsRowText.tapMargin))
+                }
+                .settingsMenuTint()
+                .accessibilityLabel(settings.localized(title))
+                .accessibilityValue(chosenTitle)
+                .accessibilityHint(SettingsRowText.hint(line: line, changed: changed))
             }
-            .pickerStyle(.menu)
-            .settingsMenuTint()
-            .labelsHidden()
-            .accessibilityHint(SettingsRowText.hint(line: line, changed: changed))
+            SettingsInfoButton(title: title, text: info)
         }
         .controllerAccessibilityOptionsPickerTarget(
             id: id,
@@ -113,6 +129,14 @@ struct SettingsPicker<Value: Hashable>: View {
         .ps2Details(line, info)
 #endif
         .settingsRowBackground(rowID: id)
+    }
+
+    /// Only the menu says which choice is the default; the row has no room for it.
+    private var chosenTitle: String {
+        guard let title = options.first(where: { $0.id == selection })?.title else { return "" }
+        let text = SettingsStore.shared.localized(title)
+        guard title.hasSuffix("(Default)") else { return text }
+        return text.replacing(/\s*[(（][^(（]*[)）]$/, with: "")
     }
 }
 

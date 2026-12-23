@@ -66394,71 +66394,6 @@
         }
       }
     },
-    "Only works with the Software renderer." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "يعمل مع العارض البرمجي فقط."
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تەنها لەگەڵ ڕێندەرەری نەرمەکاڵا کار دەکات."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nur mit dem Software-Renderer."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Solo con el renderizador por software."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Seulement avec le rendu logiciel."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Solo con il renderer software."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ソフトウェアレンダラーでのみ有効。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "소프트웨어 렌더러에서만 작동합니다."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Só com o renderizador por software."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "仅适用于软件渲染器。"
-          }
-        }
-      }
-    },
     "Higher fixes see-through effects, but is slower." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -67040,71 +66975,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Skipdraw 1 请将起始和结束都设为 1。"
-          }
-        }
-      }
-    },
-    "Most games should use Automatic or Default." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "معظم الألعاب: تلقائي أو افتراضي."
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "زۆربەی یارییەکان دەبێت خۆکار یان بنەڕەت بەکاربهێنن."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Die meisten Spiele: Automatisch oder Standard."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La mayoría de juegos: Automático o Predeterminado."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La plupart des jeux : Automatique ou Par défaut."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Per la maggior parte: Automatico o Predefinito."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ほとんどのゲームは自動かデフォルトで。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "대부분의 게임은 자동이나 기본값을 쓰세요."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "A maioria dos jogos: Automático ou Padrão."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "多数游戏用“自动”或“默认”即可。"
           }
         }
       }
@@ -240915,6 +240785,71 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "دیسکۆرد، دۆخ، هاوڕێیان، یاری دەکات"
+          }
+        }
+      }
+    },
+    "Change these only when a game looks wrong." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ändere hier nur etwas, wenn ein Spiel falsch aussieht."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "À changer seulement si un jeu s’affiche mal."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambia queste voci solo se un gioco si vede male."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cámbialos solo si un juego se ve mal."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mude isto só quando um jogo aparecer errado."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅在游戏画面异常时更改这些设置。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "غيّر هذه الإعدادات فقط إذا ظهرت اللعبة بشكل خاطئ."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ゲームの表示がおかしいときだけ変更してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "게임 화면이 잘못 보일 때만 바꾸세요."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تەنها کاتێک بیانگۆڕە کە یارییەک بە هەڵە دەردەکەوێت."
           }
         }
       }

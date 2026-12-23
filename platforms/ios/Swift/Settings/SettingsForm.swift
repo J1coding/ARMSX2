@@ -115,14 +115,20 @@ struct SettingsNote: View {
     }
 
     var body: some View {
-        Text(SettingsStore.shared.localized(text))
-            .font(.footnote)
-            .foregroundStyle(warning ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.primary))
-            .opacity(warning ? 1 : SettingsCardBackground.quietText)
-            .fixedSize(horizontal: false, vertical: true)
-            .settingsRowBackground(isPlain: !warning)
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            if warning {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                    .accessibilityHidden(true)
+            }
+            Text(SettingsStore.shared.localized(text))
+                .opacity(warning ? 1 : SettingsCardBackground.quietText)
+        }
+        .font(.footnote)
+        .fixedSize(horizontal: false, vertical: true)
+        .settingsRowBackground(isPlain: !warning)
 #if !ARMSX2_APP_STORE
-            .ps2Line(SettingsStore.shared.localized(text), style: .dim)
+        .ps2Line(SettingsStore.shared.localized(text), style: .dim)
 #endif
     }
 }
