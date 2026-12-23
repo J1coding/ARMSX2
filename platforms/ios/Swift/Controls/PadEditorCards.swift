@@ -10,6 +10,7 @@ struct PadEditorSurface: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
         content
+            .contextMenuPanelTextAppearance(text: .white)
             .dynamicTypeSize(...DynamicTypeSize.accessibility3)
             .tint(accent)
             .background(
