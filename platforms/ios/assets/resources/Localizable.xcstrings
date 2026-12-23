@@ -63738,6 +63738,71 @@
         }
       }
     },
+    "Hold a game in the library to open its menu, with its settings, cover, saves and cheats." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اضغط مطوّلًا على لعبة في المكتبة لفتح قائمتها، وفيها إعداداتها وغلافها وحفظاتها ورموز الغش."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "پەنجە لەسەر یارییەک لە کتێبخانەدا ڕابگرە بۆ کردنەوەی مێنیوەکەی، کە ڕێکخستن و بەرگ و سەیڤ و فێڵەکانی تێدایە."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Halte ein Spiel in der Bibliothek gedrückt, um sein Menü mit Einstellungen, Cover, Spielständen und Cheats zu öffnen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mantén pulsado un juego en la biblioteca para abrir su menú, con sus ajustes, carátula, partidas y trucos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Maintenez un jeu dans la bibliothèque pour ouvrir son menu, avec ses réglages, sa jaquette, ses sauvegardes et ses codes."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tieni premuto un gioco nella libreria per aprire il suo menu, con impostazioni, copertina, salvataggi e trucchi."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ライブラリでゲームを長押しすると、設定、カバー、セーブデータ、チートのメニューが開きます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "라이브러리에서 게임을 길게 누르면 설정, 커버, 세이브, 치트가 있는 메뉴가 열립니다."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Segure um jogo na biblioteca para abrir o menu dele, com ajustes, capa, jogos salvos e cheats."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在游戏库中长按游戏可打开它的菜单，其中有设置、封面、存档和作弊码。"
+          }
+        }
+      }
+    },
     "For Experts" : {
       "extractionState" : "manual",
       "localizations" : {
