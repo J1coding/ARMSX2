@@ -1,4 +1,4 @@
-# test_ios_ps2_mode_app_store.py — PS2 Mode stays out of the App Store build
+# test_ios_ps2_mode_app_store.py — PS2 Mode in the App Store build, and what a build without it leaves out
 # SPDX-License-Identifier: GPL-3.0+
 
 import json
@@ -9,16 +9,19 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from ios_source import SWIFT, block, read, swift, without_comments
+from ios_source import IOS_ROOT, SWIFT, block, read, swift, without_comments
 
 
-def outside_gate(text, app_store=True):
-    """The lines of a Swift file which the App Store build compiles, or the other builds."""
+def built(text, ps2_mode=True, app_store=True):
+    """The lines of a Swift file which a build compiles."""
+    switches = {"ARMSX2_PS2_MODE": ps2_mode, "ARMSX2_APP_STORE": app_store}
     kept, stack = [], []
     for line in without_comments(text).split("\n"):
         word = line.strip()
         if word.startswith("#if"):
-            stack.append({"#if !ARMSX2_APP_STORE": not app_store, "#if ARMSX2_APP_STORE": app_store}.get(word))
+            gate = re.fullmatch(r"#if (!?)(\w+)", word)
+            on = switches.get(gate[2]) if gate else None
+            stack.append(on if on is None else on != bool(gate[1]))
         elif word.startswith("#else") and stack[-1] is not None:
             stack[-1] = not stack[-1]
         elif word.startswith("#endif"):
@@ -30,15 +33,16 @@ def outside_gate(text, app_store=True):
 
 class TestPS2ModeAppStore(unittest.TestCase):
     def test_gate_reader(self):
-        text = "a\n#if !ARMSX2_APP_STORE\nb\n#if os(iOS)\nc\n#endif\n#else\nd\n#endif\ne"
-        self.assertEqual(outside_gate(text).split(), ["a", "d", "e"])
-        self.assertNotIn("d", outside_gate(text, app_store=False).split())
+        text = "a\n#if ARMSX2_PS2_MODE\nb\n#if os(iOS)\nc\n#endif\n#if !ARMSX2_APP_STORE\nf\n#endif\n#else\nd\n#endif\ne"
+        self.assertEqual(built(text).split(), ["a", "b", "c", "e"])
+        self.assertEqual(built(text, app_store=False).split(), ["a", "b", "c", "f", "e"])
+        self.assertEqual(built(text, ps2_mode=False).split(), ["a", "d", "e"])
 
-    def test_sources_are_empty_in_the_app_store_build(self):
+    def test_sources_are_empty_without_ps2_mode(self):
         files = sorted((SWIFT / "PS2Mode").glob("*.swift"))
         self.assertGreater(len(files), 5)
         for path in files:
-            self.assertEqual(outside_gate(read(path)).strip(), "", path.name)
+            self.assertEqual(built(read(path), ps2_mode=False).strip(), "", path.name)
 
     def test_nothing_else_names_a_ps2_mode_type_outside_the_gate(self):
         sources = "\n".join(read(p) for p in (SWIFT / "PS2Mode").glob("*.swift"))
@@ -46,23 +50,59 @@ class TestPS2ModeAppStore(unittest.TestCase):
         self.assertIn("PS2Mode", types)
         named = re.compile(r"\b(%s)\b" % "|".join(sorted(types)))
         for path in SWIFT.rglob("*.swift"):
-            self.assertIsNone(named.search(outside_gate(read(path))), path.name)
+            self.assertIsNone(named.search(built(read(path), ps2_mode=False)), path.name)
 
-    def test_the_button_stands_where_the_app_store_build_has_the_layout_menu(self):
+    def test_the_app_store_build_loses_none_of_its_rows_and_hooks(self):
+        for path in SWIFT.rglob("*.swift"):
+            if "PS2Mode" not in path.parts:
+                hooks = [re.findall(r"\bps2[A-Z]\w+|\bPS2(?:Mode|Option|InGame)\w*", built(read(path), app_store=on)) for on in (True, False)]
+                self.assertEqual(*hooks, path.name)
+
+    def test_the_app_store_build_has_no_release_notes_and_counts_no_icons(self):
+        for path in (SWIFT / "PS2Mode").glob("*.swift"):
+            self.assertNotIn("PS2News", built(read(path)), path.name)
+        report = "private nonisolated static func report(_ hashes: [String]) async {"
+        icons = read(swift("PS2OnlineIcons.swift"))
+        self.assertEqual(block(built(icons), report).replace(report, "").strip(" \n}"), "")
+        self.assertNotIn("counts downloads", built(read(swift("PS2Icons.swift"))))
+        self.assertIn('"hit"', block(built(icons, app_store=False), report))
+
+    def test_the_app_store_build_downloads_no_saves(self):
+        self.assertEqual(built(read(swift("PS2SaveDatabase.swift"))).strip(), "")
+        for path in SWIFT.rglob("*.swift"):
+            self.assertNotIn("PS2SaveDatabase", built(read(path)), path.name)
+
+    def test_a_texture_pack_can_be_reported_and_hidden(self):
+        page = block(read(swift("PS2Textures.swift")), "private func page(_ pack: TextureCatalogPack) -> [PS2Node] {")
+        self.assertIn("ReportSheet.contact", page)
+        self.assertIn("catalog.hide(pack)", page)
+
+    def test_every_build_with_ffmpeg_shows_its_licence(self):
+        cmake = read(IOS_ROOT / "CMakeLists.txt")
+        linked = cmake[cmake.index("if(ARMSX2_HAVE_FFMPEG)"):]
+        self.assertIn('"${ARMSX2_FFMPEG_LICENSE}"', linked[:linked.index("endif()")])
+        for app_store in (True, False):
+            view = built(read(swift("LicenseView.swift")), app_store=app_store)
+            self.assertIn('name: "FFmpeg"', view)
+            self.assertIn("+ ps2ModeLicenses", view)
+            self.assertIn('forResource: "LGPL"', view)
+
+    def test_the_button_stands_where_a_build_without_ps2_mode_has_the_layout_menu(self):
         toolbar = read(swift("GameLibraryToolbar.swift"))
         actions = block(read(swift("GameLibraryControllerFocus.swift")), "enum GameLibraryControllerToolbarAction")
-        for app_store, item in ((True, "layout"), (False, "ps2Mode")):
-            built = outside_gate(toolbar, app_store)
-            self.assertEqual(re.findall(r'ToolbarItem\(id: "menu\.(\w+)"', built), ["gamesBrand", "import", item, "more"])
-            self.assertEqual(re.findall(r"case (\w+) = \d", outside_gate(actions, app_store)),
-                             ["bootBIOS", "importGames", item, "more"])
-            # The layout items are in one menu: their own, or More.
-            more = built[built.index('"menu.more"'):built.index("private var layoutItems")]
-            self.assertEqual("layoutItems" in more, not app_store)
-            self.assertEqual(len(re.findall(r"^\s*layoutItems$", built, re.M)), 1)
-            self.assertEqual(built.count("PS2Mode.shared.enter()"), 0 if app_store else 1)
+        for app_store in (True, False):
+            for ps2_mode, item in ((False, "layout"), (True, "ps2Mode")):
+                bar = built(toolbar, ps2_mode, app_store)
+                self.assertEqual(re.findall(r'ToolbarItem\(id: "menu\.(\w+)"', bar), ["gamesBrand", "import", item, "more"])
+                self.assertEqual(re.findall(r"case (\w+) = \d", built(actions, ps2_mode, app_store)),
+                                 ["bootBIOS", "importGames", item, "more"])
+                # The layout items are in one menu: their own, or More.
+                more = bar[bar.index('"menu.more"'):bar.index("private var layoutItems")]
+                self.assertEqual("layoutItems" in more, ps2_mode)
+                self.assertEqual(len(re.findall(r"^\s*layoutItems$", bar, re.M)), 1)
+                self.assertEqual(bar.count("PS2Mode.shared.enter()"), int(ps2_mode))
 
-    def test_the_app_store_catalogue_only_loses_ps2_modes_texts(self):
+    def test_the_catalogue_without_ps2_mode_only_loses_its_texts(self):
         source = SWIFT.parent / "assets/resources/Localizable.xcstrings"
         with tempfile.TemporaryDirectory() as folder:
             output = Path(folder) / "Localizable.xcstrings"

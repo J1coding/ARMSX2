@@ -1,7 +1,7 @@
 // PS2AchievementSets.swift — the whole achievement set of a library game, for PS2 Mode
 // SPDX-License-Identifier: GPL-3.0+
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 import Foundation
 import Security
 

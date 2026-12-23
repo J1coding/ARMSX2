@@ -1,7 +1,7 @@
 // PS2Session.swift — one run of PS2 Mode: its clock, rooms, frames and sounds
 // SPDX-License-Identifier: GPL-3.0+
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 import MetalKit
 
 /// Everything PS2 Mode holds from its boot until it is left. It outlives the view, so a game played

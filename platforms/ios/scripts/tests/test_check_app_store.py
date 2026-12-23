@@ -199,6 +199,15 @@ class CheckAppStoreTests(unittest.TestCase):
             self.assertEqual(rc, 0)
             self.assertEqual(out.getvalue().strip(), "App Store check: passed")
 
+    def test_a_build_with_ps2_mode_may_name_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app = _make_clean_bundle(tmp)
+            (app / "de.lproj").mkdir()
+            (app / "de.lproj" / "Localizable.strings").write_bytes(plistlib.dumps({"PS2 Mode": "PS2-Modus"}))
+            self.assertEqual(len(list(check_app_store.check_bundle(str(app), _clean_info()))), 1)
+            (app / "icon_shapes.txt").write_bytes(b"")
+            self.assertEqual(list(check_app_store.check_bundle(str(app), _clean_info())), [])
+
     def test_dirty_synthetic_bundle_fails_main(self):
         xml = plistlib.dumps({"com.apple.developer.kernel.extended-virtual-addressing": True})
         proc = subprocess.CompletedProcess(["codesign"], 0, stdout=xml, stderr=b"")
@@ -222,7 +231,7 @@ class CheckAppStoreTests(unittest.TestCase):
             self.assertEqual(rc, 1)
             text = out.getvalue()
             self.assertIn("error: App Store check: links _ptrace", text)
-            self.assertIn("error: App Store check: de.lproj/Localizable.strings names PS2 Mode", text)
+            self.assertIn("error: App Store check: de.lproj/Localizable.strings names PS2 Mode, which it doesn't have", text)
             self.assertIn("error: App Store check: holds the text 'livecontainer'", text)
             self.assertIn("error: App Store check: Info.plist asks for the scheme AltStore", text)
             self.assertIn(

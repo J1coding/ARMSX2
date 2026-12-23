@@ -60,7 +60,7 @@ struct MemoryCardSettingsView: View {
                 TextField(settings.localized("Card name"), text: $newCardName)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
                     .ps2TextField("settings.memory-cards.name", settings.localized("Card name"), text: $newCardName)
 #endif
 

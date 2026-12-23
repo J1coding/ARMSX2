@@ -1,7 +1,7 @@
 // PS2Scene.swift — the PS2's boot and main menu, drawn from the user's BIOS
 // SPDX-License-Identifier: GPL-3.0+
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 import Foundation
 import Metal
 import simd

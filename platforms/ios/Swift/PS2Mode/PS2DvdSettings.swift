@@ -1,7 +1,7 @@
 // PS2DvdSettings.swift — the DVD player's Setup, where each video was left, and how its picture is laid
 // SPDX-License-Identifier: GPL-3.0+
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 import Foundation
 import simd
 

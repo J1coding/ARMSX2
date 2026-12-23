@@ -6,7 +6,7 @@ import UIKit
 
 extension View {
     func gameplayLaunchChrome(visible: Bool) -> some View {
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
         let visible = visible && !PS2Mode.shared.isOverGame
 #endif
         return opacity(visible ? 1 : 0)

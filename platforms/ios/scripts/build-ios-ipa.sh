@@ -143,6 +143,10 @@ if ! grep -q "ARMSX2_HAS_LIBRASHADER" "$PROJECT/project.pbxproj"; then
 	echo "error: production project omitted librashader; refusing to package a shader-disabled IPA." >&2
 	exit 1
 fi
+if [[ "$APP_STORE_EXPORT" == 1 && "${PS2_MODE:-ON}" == ON ]] && ! grep -q "ARMSX2_HAS_FFMPEG" "$PROJECT/project.pbxproj"; then
+	echo "error: PS2 Mode's FFmpeg was not built; see the warning above." >&2
+	exit 1
+fi
 
 # An archive leaves the app here as a link into a folder Xcode then deletes, and a build cannot write through it.
 if [[ -L "$APP_PATH" ]]; then

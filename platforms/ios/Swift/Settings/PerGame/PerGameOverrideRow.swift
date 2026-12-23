@@ -107,7 +107,7 @@ struct PerGamePicker<Value: Hashable>: View {
             selection: $selection,
             options: choices
         )
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
         .ps2Details(nil, info)
 #endif
     }

@@ -1,7 +1,7 @@
 // PS2Dvd.swift — PS2 Mode's DVD player: the videos, the one playing with its panel, and Setup
 // SPDX-License-Identifier: GPL-3.0+
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 import Metal
 import simd
 import UIKit

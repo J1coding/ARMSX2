@@ -51,7 +51,7 @@ extension GameLibraryControllerCoordinator {
         case .activate:
             let action = controllerToolbarFocusState.selectedAction
             performControllerToolbarAction(action)
-#if ARMSX2_APP_STORE
+#if !ARMSX2_PS2_MODE
             controllerInput?.playFeedback(
                 action == .layout
                     ? .contextMenu
@@ -103,7 +103,7 @@ extension GameLibraryControllerCoordinator {
             performBootBIOSAction()
         case .importGames:
             openGameImporter()
-#if ARMSX2_APP_STORE
+#if !ARMSX2_PS2_MODE
         case .layout:
             presentControllerLayoutMenu()
 #else
@@ -179,7 +179,7 @@ extension GameLibraryControllerCoordinator {
                 at: 1
             )
         }
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
         let symbols = [
             "display-mode": appearance.libraryLayout == "grid" ? "list.bullet" : "square.grid.2x2",
             "landscape-cover-flow": "rectangle.landscape.rotate",

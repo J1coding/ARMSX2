@@ -3,8 +3,8 @@
 
 #import "ARMSX2BridgeInternal.h"
 
-// PS2 Mode's only, which the App Store build leaves out.
-#ifndef ARMSX2_APP_STORE
+// PS2 Mode's only.
+#ifdef ARMSX2_PS2_MODE
 #include "CDVD/IsoFileFormats.h"
 #include "common/Error.h"
 

@@ -6,8 +6,8 @@
 
 #import "ARMSX2Media.h"
 
-// PS2 Mode's only, which the App Store build leaves out.
-#ifndef ARMSX2_APP_STORE
+// PS2 Mode's only.
+#ifdef ARMSX2_PS2_MODE
 #ifdef ARMSX2_HAS_FFMPEG
 #import "ARMSX2FFmpeg.h"
 #import "ARMSX2FilmTimes.h"

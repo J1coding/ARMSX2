@@ -1,7 +1,7 @@
 // PS2Media.swift — the songs and videos the CD Player and DVD player play
 // SPDX-License-Identifier: GPL-3.0+
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 import AVFoundation
 import CryptoKit
 import ImageIO

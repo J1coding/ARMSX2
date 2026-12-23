@@ -1,7 +1,7 @@
 // PS2Bios.swift — the PS2 menu's own resources, read from the user's BIOS
 // SPDX-License-Identifier: GPL-3.0+
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 import Foundation
 
 /// What PS2 Mode reads, plays and draws, for checking it in the simulator.

@@ -1,7 +1,7 @@
 // PS2Boot.swift — the PS2's startup: fog, towers, lights and glass cubes
 // SPDX-License-Identifier: GPL-3.0+
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 import Foundation
 import simd
 

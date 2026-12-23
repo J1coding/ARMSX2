@@ -13,7 +13,7 @@ final class GameDisplayNameStore {
     /// Kept, as a game started by a link has a name before the library is read.
     private var titlesByIdentifier: [String: String]
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
     /// Off, every game goes by its own name; the given names are kept.
     static var showsCustomNames: Bool {
         get { UserDefaults.standard.object(forKey: "ps2.customNames") as? Bool ?? true }
@@ -30,7 +30,7 @@ final class GameDisplayNameStore {
 
     /// Takes a boot name: a local game's file name, an external game's path.
     func displayName(for identifier: String) -> String {
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
         guard Self.showsCustomNames else { return defaultName(for: identifier) }
 #endif
         return namesByIdentifier[identifier] ?? defaultName(for: identifier)

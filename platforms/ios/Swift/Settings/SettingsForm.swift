@@ -8,7 +8,7 @@ struct SettingsForm<Content: View>: View {
     private let content: () -> Content
     private var navigator: SettingsNavigator { .shared }
     @Environment(\.usesPerGamePanelRows) private var usesPanelRows
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
     @Environment(\.ps2Collector) private var ps2Collector
 #endif
 
@@ -20,7 +20,7 @@ struct SettingsForm<Content: View>: View {
     }
 
     var body: some View {
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
         if ps2Collector != nil {
             // A Form makes only the rows on screen; PS2 Mode needs every one.
             VStack(alignment: .leading) { content() }
@@ -99,7 +99,7 @@ struct SettingsGroupTitle: View {
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(colour)
             .textCase(nil)
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
             .ps2Line(SettingsStore.shared.localized(title), style: .heading)
 #endif
     }
@@ -127,7 +127,7 @@ struct SettingsNote: View {
         .font(.footnote)
         .fixedSize(horizontal: false, vertical: true)
         .settingsRowBackground(isPlain: !warning)
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
         .ps2Line(SettingsStore.shared.localized(text), style: .dim)
 #endif
     }

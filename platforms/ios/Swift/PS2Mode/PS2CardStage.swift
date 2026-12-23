@@ -1,7 +1,7 @@
 // PS2CardStage.swift — the Browser's room, its orb and its memory cards
 // SPDX-License-Identifier: GPL-3.0+
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 import Foundation
 import simd
 

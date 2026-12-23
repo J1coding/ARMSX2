@@ -247,7 +247,7 @@ struct NumberRow: View {
                 onIncrement: { controllerAdjust(by: 1) },
                 onDecrement: { controllerAdjust(by: -1) }
             )
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
             .ps2Row(nil, localizedTitle, value: displayText, options: ps2Options, ps2Kind)
             .ps2Details(details.line, details.info ?? helpInfo)
 #endif
@@ -660,7 +660,7 @@ struct NumberRow: View {
         return value
     }
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
     /// PS2 Mode moves along the same stops, or the same range in the steps a controller takes here.
     private func ps2Kind(_ controller: PS2Controller) -> PS2Node.Kind {
         let format = format, settings = settings

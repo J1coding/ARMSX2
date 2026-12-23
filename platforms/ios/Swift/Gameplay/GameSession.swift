@@ -399,7 +399,7 @@ final class GameSession {
         let disc = (goesOn ? playlist.first(where: laterDiscs.contains) : nil) ?? playlist.first ?? isoName
         ARMSX2Bridge.bootISO(disc, ofGame: isoName)
         ARMSX2Bridge.prepareGameRenderViewForCurrentRenderer()
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
         if let gameplayPadSerial { PS2History.record(serial: gameplayPadSerial) }
 #endif
         runningGameName = isoName

@@ -307,7 +307,7 @@ struct StorageSettingsView: View {
     @State private var externalActionMessage: String?
     @AppStorage(FileImportHandler.gamesInBackupKey) private var gamesInBackup = true
     @Environment(\.menuControllerInputRouter) private var controllerInput
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
     @Environment(\.ps2Collector) private var ps2Collector
 #endif
 
@@ -505,7 +505,7 @@ struct StorageSettingsView: View {
             await refreshReport()
         }
         .onChange(of: externalActionMessage) { _, _ in
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
             if let ps2Collector, let message = externalActionMessage {
                 // Out of sight here, so PS2 Mode says it.
                 externalActionMessage = nil
@@ -594,7 +594,7 @@ struct StorageSettingsView: View {
             settings.localized("External Games"),
             isPresented: Binding(
                 get: {
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
                     guard ps2Collector == nil else { return false }
 #endif
                     return externalActionMessage != nil
@@ -612,7 +612,7 @@ struct StorageSettingsView: View {
     }
 
     private var showsExternalGamesControllerAlert: Bool {
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
         guard ps2Collector == nil else { return false }
 #endif
         return externalActionMessage != nil
@@ -622,7 +622,7 @@ struct StorageSettingsView: View {
     private func usage(_ title: String, _ bytes: Int64) -> some View {
         let size = !hasReport ? "…" : bytes == 0 ? settings.localized("Empty") : formatBytes(bytes)
         return LabeledContent(settings.localized(title), value: size)
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
             .ps2Line(settings.localized(title), size)
 #endif
     }

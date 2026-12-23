@@ -54,7 +54,7 @@ enum MenuControllerNavigationCaptureOwner {
     static let themePresetShortcut = "menu.theme-preset-shortcut"
     static let perGameLivePreview = "per-game.live-preview"
     static let orbitKeysKeyboard = "orbit-keys.keyboard"
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
     static let ps2Mode = "ps2-mode"
 #endif
 }

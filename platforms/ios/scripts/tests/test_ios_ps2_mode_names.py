@@ -47,7 +47,7 @@ class TestCustomNames(unittest.TestCase):
             checks = Path(folder) / "Checks.swift"
             checks.write_text(CHECKS, encoding="utf-8")
             binary = Path(folder) / "ps2-names-checks"
-            built = subprocess.run(["xcrun", "swiftc", "-swift-version", "6", "-parse-as-library", "-o", str(binary),
+            built = subprocess.run(["xcrun", "swiftc", "-D", "ARMSX2_PS2_MODE", "-swift-version", "6", "-parse-as-library", "-o", str(binary),
                                     str(SWIFT / "Library" / "GameDisplayNameStore.swift"), str(checks)], capture_output=True, text=True)
             self.assertEqual(built.returncode, 0, built.stderr)
             ran = subprocess.run([str(binary)], capture_output=True, text=True)

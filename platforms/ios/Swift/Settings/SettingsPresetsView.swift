@@ -142,7 +142,7 @@ struct SettingsPresetsView: View {
                 .controllerAccessibilityActionTarget(label: settings.localized(preset.rawValue)) {
                     ask(preset)
                 }
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
                 .ps2Selected(isActive, preset.summary)
 #endif
                 .settingsRow(rowID(preset))

@@ -1,7 +1,7 @@
 // PS2SettingsHost.swift — the app's settings panes as PS2 Mode's lists
 // SPDX-License-Identifier: GPL-3.0+
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 import Observation
 import SwiftUI
 

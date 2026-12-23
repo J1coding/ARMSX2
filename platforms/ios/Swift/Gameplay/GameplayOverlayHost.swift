@@ -117,7 +117,7 @@ struct GameplayOverlayHost: View {
 
     /// PS2 Mode's own menu stands in place of the pause card.
     private var usesPS2Menu: Bool {
-#if ARMSX2_APP_STORE
+#if !ARMSX2_PS2_MODE
         false
 #else
         PS2Mode.shared.session != nil && controllerInput != nil
@@ -129,7 +129,7 @@ struct GameplayOverlayHost: View {
         pauseMenuOverlay.id(screenIsLandscape)
     }
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
     private var ps2Menu: PS2InGame {
         PS2InGame(
             title: session.currentRuntimeGameName(gameMenuAvailable: gameMenuAvailable),
@@ -169,7 +169,7 @@ struct GameplayOverlayHost: View {
         case .hidden:
             EmptyView()
         case .paused:
-#if ARMSX2_APP_STORE
+#if !ARMSX2_PS2_MODE
             pauseCard
 #else
             if let ps2Session = PS2Mode.shared.session, let controllerInput {

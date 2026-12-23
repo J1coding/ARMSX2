@@ -1,7 +1,7 @@
 // PS2Film.swift — FFmpeg for what iOS itself doesn't play, in the DVD player and the CD Player
 // SPDX-License-Identifier: GPL-3.0+
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 import AVFoundation
 import Metal
 

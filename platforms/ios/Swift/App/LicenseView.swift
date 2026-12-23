@@ -64,9 +64,11 @@ private let appStoreLicenses: [LicenseEntry] = [
 ]
 #endif
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 private let ps2ModeLicenses: [LicenseEntry] = ARMSX2Media.isAvailable
     ? [LicenseEntry(name: "FFmpeg", license: "LGPL v2.1 or later", copyright: "© the FFmpeg developers, github.com/FFmpeg/FFmpeg, version 8.1.1")] : []
+#else
+private let ps2ModeLicenses: [LicenseEntry] = []
 #endif
 
 struct LicenseView: View {
@@ -75,7 +77,7 @@ struct LicenseView: View {
 
     var body: some View {
 #if ARMSX2_APP_STORE
-        let licenses = licenses + appStoreLicenses
+        let licenses = licenses + appStoreLicenses + ps2ModeLicenses
 #else
         let licenses = licenses + ps2ModeLicenses
 #endif
@@ -99,7 +101,7 @@ struct LicenseView: View {
                         label: entry.name,
                         activationFeedback: .boundary
                     ) {}
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
                     .ps2Details(entry.copyright, value: entry.license)
 #endif
                     .settingsRow(Self.targetID(entry))
@@ -115,6 +117,9 @@ struct LicenseView: View {
                 Button("GPL v3") { licenseText = Bundle.main.url(forResource: "GPL", withExtension: "html") }
                 Button("Third-Party Licences") {
                     licenseText = Bundle.main.url(forResource: "ThirdPartyLicenses", withExtension: "html")
+                }
+                if let text = Bundle.main.url(forResource: "LGPL", withExtension: "txt") {
+                    Button("LGPL v2.1") { licenseText = text }
                 }
             }
         }

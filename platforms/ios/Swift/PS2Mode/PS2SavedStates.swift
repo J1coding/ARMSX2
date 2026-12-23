@@ -1,7 +1,7 @@
 // PS2SavedStates.swift — every game's save states in PS2 Mode, whether the game is running or not
 // SPDX-License-Identifier: GPL-3.0+
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 import UIKit
 import UniformTypeIdentifiers
 

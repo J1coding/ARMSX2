@@ -1,7 +1,7 @@
 // PS2Model.swift — PS2 Mode's lists, and where the player is in them
 // SPDX-License-Identifier: GPL-3.0+
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 import UIKit
 
 /// A choice offered on an item (what Triangle brings up), or a dialog's button. A `direct` one that is

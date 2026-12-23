@@ -1,7 +1,7 @@
 // PS2MemoryCard.swift — the saves on a PS2 memory card, read only
 // SPDX-License-Identifier: GPL-3.0+
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 import Foundation
 
 /// A card image (.ps2, of any size, with or without the 16 bytes of ECC after each 512-byte page) or a

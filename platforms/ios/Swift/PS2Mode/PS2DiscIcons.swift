@@ -1,7 +1,7 @@
 // PS2DiscIcons.swift — a game's save icon from its own disc, for a game with no save yet
 // SPDX-License-Identifier: GPL-3.0+
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 import Foundation
 import zlib
 

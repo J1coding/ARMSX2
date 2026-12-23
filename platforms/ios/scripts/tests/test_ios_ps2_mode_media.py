@@ -82,7 +82,7 @@ class PS2ModeMedia(unittest.TestCase):
             checks = Path(folder) / "Checks.swift"
             news = read(SWIFT / "PS2Mode/PS2News.swift")
             checks.write_text("import simd\n" + CHECKS % body(news, "nonisolated static func credited(_ notes: String) -> [String] {"), encoding="utf-8")
-            ran = subprocess.run(["xcrun", "swiftc", "-O", "-assert-config", "Debug", "-enable-bare-slash-regex", "-o", folder + "/checks", str(checks),
+            ran = subprocess.run(["xcrun", "swiftc", "-D", "ARMSX2_PS2_MODE", "-O", "-assert-config", "Debug", "-enable-bare-slash-regex", "-o", folder + "/checks", str(checks),
                                   str(SWIFT / "PS2Mode/PS2DvdSettings.swift")], capture_output=True, text=True)
             self.assertEqual(ran.returncode, 0, ran.stderr)
             ran = subprocess.run([folder + "/checks"], capture_output=True, text=True)

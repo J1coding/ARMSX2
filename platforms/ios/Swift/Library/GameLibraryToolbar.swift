@@ -1,4 +1,4 @@
-// GameLibraryToolbar.swift — the library's Boot BIOS, Import, PS2 Mode (App Store: Layout) and More toolbar items
+// GameLibraryToolbar.swift — the library's Boot BIOS, Import, PS2 Mode (without it: Layout) and More toolbar items
 // SPDX-License-Identifier: GPL-3.0+
 
 import SwiftUI
@@ -98,7 +98,7 @@ struct GameLibraryToolbar: ToolbarContent {
             .accessibilityLabel(settings.localized("Add"))
         }
         .prefersVerticalBar()
-#if ARMSX2_APP_STORE
+#if !ARMSX2_PS2_MODE
         ToolbarItem(id: "menu.layout", placement: .topBarTrailing) {
             Menu {
                 layoutItems
@@ -134,7 +134,7 @@ struct GameLibraryToolbar: ToolbarContent {
 #endif
         ToolbarItem(id: "menu.more", placement: .topBarTrailing) {
             Menu {
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
                 layoutItems
                 Divider()
 #endif

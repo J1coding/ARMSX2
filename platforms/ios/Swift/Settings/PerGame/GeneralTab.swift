@@ -33,7 +33,7 @@ struct GeneralTab: View {
             Text(draft.displayName)
                 .font(.headline)
                 .lineLimit(2)
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
                 .ps2Line(draft.displayName, style: .heading)
 #endif
             if let serial = draft.game.metadata[.serial], !serial.isEmpty {
@@ -41,7 +41,7 @@ struct GeneralTab: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
                     .ps2Line("\(serial)  CRC \(PadLayoutGameIdentity.normalizedCRC(draft.game.metadata[.crc] ?? ""))", style: .dim)
 #endif
             }

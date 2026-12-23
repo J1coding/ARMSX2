@@ -1,7 +1,7 @@
 // PS2PatchFinder.swift — a game's patches and cheats in the public collections, each one by itself
 // SPDX-License-Identifier: GPL-3.0+
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 import Foundation
 
 /// One patch or cheat of a found file: its lines as they are in there, from its `[Name]` on.

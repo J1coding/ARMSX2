@@ -495,7 +495,7 @@ class TestPS2ModeSaves(unittest.TestCase):
             checks.write_text(CHECKS, encoding="utf-8")
             conversion.write_text(CONVERSION, encoding="utf-8")
             binary, home = Path(folder) / "checks", Path(folder) / "home"
-            built = subprocess.run(["xcrun", "swiftc", "-O", "-assert-config", "Debug", "-swift-version", "6", "-parse-as-library", "-o", str(binary),
+            built = subprocess.run(["xcrun", "swiftc", "-D", "ARMSX2_PS2_MODE", "-O", "-assert-config", "Debug", "-swift-version", "6", "-parse-as-library", "-o", str(binary),
                                     *(str(SWIFT / "PS2Mode" / name) for name in names), str(checks), str(conversion)],
                                    capture_output=True, text=True)
             self.assertEqual(built.returncode, 0, built.stderr)

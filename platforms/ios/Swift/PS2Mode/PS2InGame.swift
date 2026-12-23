@@ -1,7 +1,7 @@
 // PS2InGame.swift — PS2 Mode's menu over a paused game, with its save states
 // SPDX-License-Identifier: GPL-3.0+
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 import SwiftUI
 import UIKit
 

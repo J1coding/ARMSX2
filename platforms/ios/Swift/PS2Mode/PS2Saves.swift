@@ -1,7 +1,7 @@
 // PS2Saves.swift — saves copied and deleted, and cards formatted, as the PS2's Browser does it
 // SPDX-License-Identifier: GPL-3.0+
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 import Foundation
 
 /// A folder card's saves are folders, changed as such. An 8 MB file card is made into a folder card by

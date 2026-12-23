@@ -108,7 +108,7 @@ struct RootView: View {
     @State private var settings = SettingsStore.shared
     @State private var frameRates = UIFrameRateSettings.shared
     @State private var fileImporter = FileImportHandler.shared
-#if ARMSX2_APP_STORE
+#if !ARMSX2_PS2_MODE
     @State private var showBootSplash = !GameSession.shared.automaticGameStartupPending
 #else
     @State private var ps2Mode = PS2Mode.shared
@@ -143,7 +143,7 @@ struct RootView: View {
 
     /// PS2 Mode stands in place of the library.
     private var libraryIsReplaced: Bool {
-#if ARMSX2_APP_STORE
+#if !ARMSX2_PS2_MODE
         false
 #else
         ps2Mode.isActive
@@ -269,7 +269,7 @@ struct RootView: View {
                 .zIndex(100)
             }
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
             if menuScreenActive, !session.automaticGameStartupPending,
                let ps2Session = ps2Mode.session {
                 PS2ModeView(
@@ -450,7 +450,7 @@ struct RootView: View {
         }
     }
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
     /// Leaving PS2 Mode plays the app's intro, as opening the app does.
     @MainActor
     private func showBootSplashAgain() {

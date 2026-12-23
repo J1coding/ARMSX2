@@ -1,7 +1,7 @@
 // PS2RendererShaders.swift — the PS2 menu's GS drawing as Metal shaders
 // SPDX-License-Identifier: GPL-3.0+
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 enum PS2RendererShaders {
     /// Colours arrive with 128 = 1.0, so a vertex colour above 128 brightens, as GS MODULATE does.
     /// `mode` is PS2Renderer.Source. The GS works in whole steps, each product cut down rather than

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # FFmpeg for PS2 Mode's CD Player and DVD player, and nothing else: it plays what iOS itself does
 # not (MKV, WebM, AVI, DivX, Xvid, WMV, VOB, films with DTS or TrueHD sound; WMA and Ogg songs).
-# The core links none of it, and the App Store build carries none of it.
+# The core links none of it, and a build without PS2 Mode carries none of it.
 #
 # The same release as Android's build (platforms/android/app/src/main/cpp/3rdparty/ffmpeg), with
 # only the demuxers, decoders and parsers the players use: Android's, and the pictures of MKV and

@@ -1,7 +1,7 @@
 // PS2ModeView.swift — PS2 Mode on the screen, with touch and the controller
 // SPDX-License-Identifier: GPL-3.0+
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 import MetalKit
 import SwiftUI
 

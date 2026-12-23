@@ -1,7 +1,7 @@
 // PS2Audio.swift — plays the PS2 menu's own sounds and music
 // SPDX-License-Identifier: GPL-3.0+
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 import AVFoundation
 
 /// The BIOS's menu effects (SNDOSDD), its startup music (SNDBOOTS) and its themes, all from the BIOS

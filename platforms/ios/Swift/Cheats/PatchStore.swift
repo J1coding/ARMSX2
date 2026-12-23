@@ -750,7 +750,7 @@ final class PatchStore {
     }
 }
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 // MARK: - Whole files, for PS2 Mode
 
 extension PatchStore {

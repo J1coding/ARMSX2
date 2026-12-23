@@ -1,7 +1,7 @@
 // PS2Skins.swift — the skins of the on-screen controller in PS2 Mode: the ones installed and the catalog
 // SPDX-License-Identifier: GPL-3.0+
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 import UIKit
 import UniformTypeIdentifiers
 

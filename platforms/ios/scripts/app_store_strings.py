@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Copy the string catalogue without PS2 Mode's texts: those that name it, and those only its code uses.
+"""Copy the string catalogue for an App Store build without PS2 Mode: no texts that name it or that only its code uses.
 
     python3 app_store_strings.py <Localizable.xcstrings> <output>
 """

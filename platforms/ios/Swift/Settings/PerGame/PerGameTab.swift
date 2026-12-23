@@ -7,12 +7,12 @@ struct PerGameTab<Content: View>: View {
     let page: PerGameSettingsCategory
     let draft: PerGameSettingsDraft
     @ViewBuilder let content: () -> Content
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
     @Environment(\.ps2Collector) private var ps2Collector
 #endif
 
     var body: some View {
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
         if ps2Collector != nil {
             // A Form makes only the rows on screen; PS2 Mode needs every one.
             VStack(alignment: .leading) {
@@ -79,7 +79,7 @@ struct PerGameGroup<Content: View>: View {
         } header: {
             if let title {
                 Text(SettingsStore.shared.localized(title))
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
                     .ps2Line(SettingsStore.shared.localized(title), style: .heading)
 #endif
             }
@@ -100,7 +100,7 @@ struct PerGameNote: View {
         Text(SettingsStore.shared.localized(text))
             .font(.caption)
             .foregroundStyle(warning ? AnyShapeStyle(OverlayTheme.warm) : AnyShapeStyle(.secondary))
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
             .ps2Line(SettingsStore.shared.localized(text), style: .dim)
 #endif
     }
@@ -155,7 +155,7 @@ struct PerGameToggle: View {
             SettingsInfoButton(title: title, text: info)
         }
         .controllerAccessibilityToggleTarget(id: id, label: label, isOn: $isOn)
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
         .ps2Details(nil, info)
 #endif
     }

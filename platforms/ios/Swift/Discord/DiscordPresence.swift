@@ -290,7 +290,7 @@ struct DiscordAccount: Equatable {
             let me = DiscordActivityPlan.me(bridge.me).map { DiscordAccount(name: $0.name, avatarURL: $0.avatarURL) }
             if me != account { account = me }
             let current = DiscordActivityPlan.friends(bridge.friends)
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
             if notifyInGame, knowsFriends {
                 for friend in DiscordActivityPlan.arrivals(in: current, since: friends) {
                     NotificationCenter.default.post(name: Self.friendArrived, object: friend)

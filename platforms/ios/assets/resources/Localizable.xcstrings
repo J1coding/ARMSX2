@@ -9881,6 +9881,71 @@
         }
       }
     },
+    "Online Icons counts downloads anonymously for Popular Today." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تُحصي الأيقونات عبر الإنترنت التنزيلات دون كشف الهوية لقائمة الأكثر رواجًا اليوم."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ئایکۆنە ئۆنلاینەکان داگرتنەکان بە نەناسراوی دەژمێرن بۆ باوی ئەمڕۆ."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Online-Icons zählen Downloads anonym für „Heute beliebt“."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los iconos en línea cuentan las descargas de forma anónima para lo popular de hoy."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les icônes en ligne comptent les téléchargements anonymement pour les plus populaires du jour."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le icone online contano i download in forma anonima per i più popolari di oggi."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "オンラインアイコンは「今日の人気」のためにダウンロード数を匿名で集計します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "온라인 아이콘은 오늘의 인기를 위해 다운로드 수를 익명으로 집계합니다."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Os ícones online contam os downloads anonimamente para os populares de hoje."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在线图标会匿名统计下载次数，用于“今日热门”。"
+          }
+        }
+      }
+    },
     "Only crash reports from ARMSX2 are accepted. Their file names start with ARMSX2iOS-." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -217778,67 +217843,67 @@
         }
       }
     },
-    "Games show their PS2 save icon instead of box art, from your memory cards, the game's disc or Online Icons. Online Icons counts downloads anonymously for Popular Today.\n\nIcon Museum shows every icon you have. Bookmark one to open there next time.\n\nIcons: PS2 Icon Open Database (ps2iodb.com), by Issun and its contributors." : {
+    "Games show their PS2 save icon instead of box art, from your memory cards, the game's disc or Online Icons.\n\nIcon Museum shows every icon you have. Bookmark one to open there next time.\n\nIcons: PS2 Icon Open Database (ps2iodb.com), by Issun and its contributors." : {
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "تعرض الألعاب أيقونة حفظ PS2 بدلًا من صورة الغلاف، من بطاقات الذاكرة أو قرص اللعبة أو الأيقونات عبر الإنترنت. تُحصي الأيقونات عبر الإنترنت التنزيلات دون كشف الهوية لقائمة الأكثر رواجًا اليوم.\n\nيعرض متحف الأيقونات كل أيقونة لديك. ضع إشارة على واحدة ليفتح عندها في المرة القادمة.\n\nالأيقونات: PS2 Icon Open Database (ps2iodb.com)، من Issun والمساهمين."
+            "value" : "تعرض الألعاب أيقونة حفظ PS2 بدلًا من صورة الغلاف، من بطاقات الذاكرة أو قرص اللعبة أو الأيقونات عبر الإنترنت.\n\nيعرض متحف الأيقونات كل أيقونة لديك. ضع إشارة على واحدة ليفتح عندها في المرة القادمة.\n\nالأيقونات: PS2 Icon Open Database (ps2iodb.com)، من Issun والمساهمين."
           }
         },
         "ckb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "یارییەکان لەجیاتی وێنەی بەرگ ئایکۆنی پاشەکەوتی PS2 پیشان دەدەن، لە کارتەکانی بیرگە، دیسکی یارییەکە یان ئایکۆنە ئۆنلاینەکانەوە. ئایکۆنە ئۆنلاینەکان داگرتنەکان بە نەناسراوی دەژمێرن بۆ باوی ئەمڕۆ.\n\nمۆزەخانەی ئایکۆن هەموو ئایکۆنەکانت پیشان دەدات. یەکێک نیشانە بکە بۆ ئەوەی جاری داهاتوو لەوێدا بکرێتەوە.\n\nئایکۆنەکان: PS2 Icon Open Database (ps2iodb.com)، لەلایەن Issun و بەشداربووانی."
+            "value" : "یارییەکان لەجیاتی وێنەی بەرگ ئایکۆنی پاشەکەوتی PS2 پیشان دەدەن، لە کارتەکانی بیرگە، دیسکی یارییەکە یان ئایکۆنە ئۆنلاینەکانەوە.\n\nمۆزەخانەی ئایکۆن هەموو ئایکۆنەکانت پیشان دەدات. یەکێک نیشانە بکە بۆ ئەوەی جاری داهاتوو لەوێدا بکرێتەوە.\n\nئایکۆنەکان: PS2 Icon Open Database (ps2iodb.com)، لەلایەن Issun و بەشداربووانی."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Spiele zeigen ihr PS2-Speicher-Icon statt des Covers, von deinen Memory Cards, der Spiel-Disc oder den Online-Icons. Die Online-Icons zählen Downloads anonym für „Heute beliebt“.\n\nDas Icon-Museum zeigt alle deine Icons. Setze ein Lesezeichen, um beim nächsten Mal dort zu öffnen.\n\nIcons: PS2 Icon Open Database (ps2iodb.com), von Issun und den Mitwirkenden."
+            "value" : "Spiele zeigen ihr PS2-Speicher-Icon statt des Covers, von deinen Memory Cards, der Spiel-Disc oder den Online-Icons.\n\nDas Icon-Museum zeigt alle deine Icons. Setze ein Lesezeichen, um beim nächsten Mal dort zu öffnen.\n\nIcons: PS2 Icon Open Database (ps2iodb.com), von Issun und den Mitwirkenden."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Los juegos muestran su icono de guardado de PS2 en lugar de la carátula, desde tus tarjetas de memoria, el disco del juego o los iconos en línea. Los iconos en línea cuentan las descargas de forma anónima para lo popular de hoy.\n\nEl museo de iconos muestra todos los que tienes. Marca uno para abrirlo ahí la próxima vez.\n\nIconos: PS2 Icon Open Database (ps2iodb.com), de Issun y sus colaboradores."
+            "value" : "Los juegos muestran su icono de guardado de PS2 en lugar de la carátula, desde tus tarjetas de memoria, el disco del juego o los iconos en línea.\n\nEl museo de iconos muestra todos los que tienes. Marca uno para abrirlo ahí la próxima vez.\n\nIconos: PS2 Icon Open Database (ps2iodb.com), de Issun y sus colaboradores."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Les jeux affichent leur icône de sauvegarde PS2 au lieu de la jaquette, depuis vos cartes mémoire, le disque du jeu ou les icônes en ligne. Les icônes en ligne comptent les téléchargements anonymement pour les plus populaires du jour.\n\nLe musée des icônes montre toutes celles que vous avez. Marquez-en une pour y revenir la prochaine fois.\n\nIcônes : PS2 Icon Open Database (ps2iodb.com), par Issun et ses contributeurs."
+            "value" : "Les jeux affichent leur icône de sauvegarde PS2 au lieu de la jaquette, depuis vos cartes mémoire, le disque du jeu ou les icônes en ligne.\n\nLe musée des icônes montre toutes celles que vous avez. Marquez-en une pour y revenir la prochaine fois.\n\nIcônes : PS2 Icon Open Database (ps2iodb.com), par Issun et ses contributeurs."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "I giochi mostrano la loro icona di salvataggio PS2 al posto della copertina, dalle tue memory card, dal disco del gioco o dalle icone online. Le icone online contano i download in forma anonima per i più popolari di oggi.\n\nIl museo delle icone mostra tutte quelle che hai. Aggiungi un segnalibro per riaprirlo lì la prossima volta.\n\nIcone: PS2 Icon Open Database (ps2iodb.com), di Issun e collaboratori."
+            "value" : "I giochi mostrano la loro icona di salvataggio PS2 al posto della copertina, dalle tue memory card, dal disco del gioco o dalle icone online.\n\nIl museo delle icone mostra tutte quelle che hai. Aggiungi un segnalibro per riaprirlo lì la prossima volta.\n\nIcone: PS2 Icon Open Database (ps2iodb.com), di Issun e collaboratori."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ゲームはパッケージ画像の代わりに、メモリーカード、ゲームのディスク、オンラインアイコンから取得したPS2のセーブアイコンで表示されます。オンラインアイコンは「今日の人気」のためにダウンロード数を匿名で集計します。\n\nアイコン博物館には、お持ちのすべてのアイコンが表示されます。ブックマークすると、次回はそこから開きます。\n\nアイコン: PS2 Icon Open Database (ps2iodb.com)、Issun と協力者の皆さん。"
+            "value" : "ゲームはパッケージ画像の代わりに、メモリーカード、ゲームのディスク、オンラインアイコンから取得したPS2のセーブアイコンで表示されます。\n\nアイコン博物館には、お持ちのすべてのアイコンが表示されます。ブックマークすると、次回はそこから開きます。\n\nアイコン: PS2 Icon Open Database (ps2iodb.com)、Issun と協力者の皆さん。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "게임은 박스 아트 대신 메모리 카드, 게임 디스크 또는 온라인 아이콘에서 가져온 PS2 저장 아이콘으로 표시됩니다. 온라인 아이콘은 오늘의 인기를 위해 다운로드 수를 익명으로 집계합니다.\n\n아이콘 박물관은 보유한 모든 아이콘을 보여 줍니다. 북마크하면 다음에 그곳에서 열립니다.\n\n아이콘: PS2 Icon Open Database (ps2iodb.com), Issun 및 기여자 제공."
+            "value" : "게임은 박스 아트 대신 메모리 카드, 게임 디스크 또는 온라인 아이콘에서 가져온 PS2 저장 아이콘으로 표시됩니다.\n\n아이콘 박물관은 보유한 모든 아이콘을 보여 줍니다. 북마크하면 다음에 그곳에서 열립니다.\n\n아이콘: PS2 Icon Open Database (ps2iodb.com), Issun 및 기여자 제공."
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Os jogos mostram o ícone de save do PS2 em vez da capa, a partir dos seus cartões de memória, do disco do jogo ou dos ícones online. Os ícones online contam os downloads anonimamente para os populares de hoje.\n\nO museu de ícones mostra todos os que você tem. Marque um para abrir nele da próxima vez.\n\nÍcones: PS2 Icon Open Database (ps2iodb.com), por Issun e colaboradores."
+            "value" : "Os jogos mostram o ícone de save do PS2 em vez da capa, a partir dos seus cartões de memória, do disco do jogo ou dos ícones online.\n\nO museu de ícones mostra todos os que você tem. Marque um para abrir nele da próxima vez.\n\nÍcones: PS2 Icon Open Database (ps2iodb.com), por Issun e colaboradores."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "游戏会显示其 PS2 存档图标而不是封面图，图标来自你的记忆卡、游戏光盘或在线图标。在线图标会匿名统计下载次数，用于“今日热门”。\n\n图标博物馆展示你拥有的所有图标。为某个图标添加书签，下次就会从那里打开。\n\n图标：PS2 Icon Open Database (ps2iodb.com)，由 Issun 及贡献者提供。"
+            "value" : "游戏会显示其 PS2 存档图标而不是封面图，图标来自你的记忆卡、游戏光盘或在线图标。\n\n图标博物馆展示你拥有的所有图标。为某个图标添加书签，下次就会从那里打开。\n\n图标：PS2 Icon Open Database (ps2iodb.com)，由 Issun 及贡献者提供。"
           }
         }
       }

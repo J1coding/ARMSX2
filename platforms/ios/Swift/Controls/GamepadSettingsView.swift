@@ -373,7 +373,7 @@ struct GamepadSettingsView: View {
         ) {
             toggleCapture(for: btn.id)
         }
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
         .ps2Details("Tap a row, then press a button.",
                     value: isCapturing ? "Press a button..." : sdlButtonName(currentSDL))
 #endif

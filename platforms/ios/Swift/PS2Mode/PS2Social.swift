@@ -1,7 +1,7 @@
 // PS2Social.swift — Discord friends as PS2 Mode's lists
 // SPDX-License-Identifier: GPL-3.0+
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 import Foundation
 
 /// Friends: the Discord sign-in, what the player's own status shows, and who has ARMSX2 open now, each

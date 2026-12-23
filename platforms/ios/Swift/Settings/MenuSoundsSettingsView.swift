@@ -101,7 +101,7 @@ struct MenuSoundsSettingsView: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
                 .ps2Line(settings.localized("Installed"), installedPackName)
 #endif
 

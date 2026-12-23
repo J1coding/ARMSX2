@@ -1,7 +1,7 @@
 // PS2CardPages.swift — a memory card's saves, and a save's Copy, Delete and Information
 // SPDX-License-Identifier: GPL-3.0+
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 import Foundation
 
 /// The Browser's pages inside a memory card. A card is read off the main thread as it opens, and again
