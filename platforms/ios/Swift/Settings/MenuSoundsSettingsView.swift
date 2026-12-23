@@ -118,12 +118,8 @@ struct MenuSoundsSettingsView: View {
     private var interfaceAudioSection: some View {
         SettingsGroup("Interface Audio") {
             VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    SettingsLabel("Menu Sound Volume", changed: audioPack.uiAudioVolume != 1)
-                    Text(volumeDescription(audioPack.uiAudioVolume))
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                }
+                SettingsLabel("Menu Sound Volume", changed: audioPack.uiAudioVolume != 1,
+                              value: volumeDescription(audioPack.uiAudioVolume))
                 Slider(
                     value: Binding(
                         get: { audioPack.uiAudioVolume },

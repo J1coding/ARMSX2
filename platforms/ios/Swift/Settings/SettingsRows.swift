@@ -285,18 +285,21 @@ struct SettingsLabel: View {
     private let line: String?
     private let info: String?
     private let changed: Bool
+    private let value: String?
 
-    init(_ title: String, line: String? = nil, info: String? = nil, changed: Bool = false) {
+    init(_ title: String, line: String? = nil, info: String? = nil, changed: Bool = false, value: String? = nil) {
         self.title = title
         self.line = line
         self.info = info ?? SettingsHelp.info(title)
         self.changed = changed
+        self.value = value
     }
 
     var body: some View {
         HStack(spacing: 10) {
             SettingsRowText(title: title, line: line, changed: changed)
             Spacer(minLength: 0)
+            if let value { Text(value).foregroundStyle(.secondary).monospacedDigit() }
             SettingsInfoButton(title: title, text: info)
         }
 #if !ARMSX2_APP_STORE
