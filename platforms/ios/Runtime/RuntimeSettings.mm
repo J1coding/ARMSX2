@@ -46,6 +46,11 @@ void ARMSX2EnsureIOSSpeedhackDefaults(SettingsInterface* si)
         si->SetBoolValue("EmuCore/Speedhacks", "vu1Instant", true);
         changed = true;
     }
+    // Without JIT, VU1 with exact math is too slow for most games.
+    if (DarwinMisc::iPSX2_FORCE_EE_INTERP && !si->ContainsValue("EmuCore/Speedhacks", "vu1FastMath")) {
+        si->SetBoolValue("EmuCore/Speedhacks", "vu1FastMath", true);
+        changed = true;
+    }
 
     // The core's one-time moves of settings whose meaning changed. Among them, the VU1 thread, the
     // IOP thread and the GS split became Auto/On/Off choices, and the on/off keys they replaced go.

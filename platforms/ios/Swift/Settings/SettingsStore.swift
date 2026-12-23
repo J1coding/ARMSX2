@@ -204,7 +204,7 @@ final class SettingsStore {
     var intcStat: Bool = true { didSet { commit(Self._intcStatConfig, intcStat) } }
     var eeCycleSkip: Int = 0 { didSet { commit(Self._eeCycleSkipConfig, eeCycleSkip) } }
     var vuFlagHack: Bool = true { didSet { commit(Self._vuFlagHackConfig, vuFlagHack) } }
-    var vu1FastMath: Bool = false { didSet { commit(Self._vu1FastMathConfig, vu1FastMath) } }
+    var vu1FastMath: Bool = true { didSet { commit(Self._vu1FastMathConfig, vu1FastMath) } }
     var enableCheats: Bool = false { didSet { commit(Self._enableCheatsConfig, enableCheats) } }
     var enablePatches: Bool = true { didSet { commit(Self._enablePatchesConfig, enablePatches) } }
     var enableGameFixes: Bool = true { didSet { commit(Self._enableGameFixesConfig, enableGameFixes) } }

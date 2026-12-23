@@ -48,7 +48,7 @@ struct SpeedhacksSettingsView: View {
                     SettingsToggle("Fast VU1 Math", id: "settings.emulator.vu1-fast-math", isOn: $settings.vu1FastMath,
                                    line: "Faster in 3D-heavy games, less exact.",
                                    info: "Without JIT, VU1 normally does its math exactly as a PS2 does. This uses the phone's own float math instead, as the JIT does. Game logic stays exact, but some models or effects can look slightly off.",
-                                   default: false)
+                                   default: true)
                 }
                 SettingsToggle("Wait Loop Detection", id: "settings.emulator.wait-loop-detection",
                                isOn: $settings.waitLoop, line: "Safe, saves a little power.",
