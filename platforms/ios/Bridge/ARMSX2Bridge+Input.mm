@@ -360,9 +360,7 @@ void ARMSX2ApplyKeyboard(PadBase* pad)
         s_buttonMap[ps2Index] = sdlButton;
         // Persist to INI
         if (ARMSX2HasBaseSettings()) {
-            char key[32];
-            snprintf(key, sizeof(key), "Button%d", ps2Index);
-            Host::SetBaseIntSettingValue("ARMSX2iOS/GamepadMapping", key, sdlButton);
+            Host::SetBaseIntSettingValue("ARMSX2iOS/GamepadMapping", GamepadMappingKey(ps2Index).c_str(), sdlButton);
             Host::CommitBaseSettingChanges();
         }
     }

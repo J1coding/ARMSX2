@@ -3,9 +3,17 @@
 
 #pragma once
 
+#include <string>
+
 /// SDL numbers only the buttons. The settings file holds these too.
 inline constexpr int GAMEPAD_LEFT_TRIGGER = 100;
 inline constexpr int GAMEPAD_RIGHT_TRIGGER = 101;
+
+/// Build 270 could save Button10 and Button11, L2 and R2, but never obeyed them: what they hold may be a stray press.
+inline std::string GamepadMappingKey(int button)
+{
+	return (button == 10 || button == 11 ? "Trigger" : "Button") + std::to_string(button);
+}
 
 class GamepadTrigger
 {
