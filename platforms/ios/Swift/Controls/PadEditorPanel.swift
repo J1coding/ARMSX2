@@ -15,6 +15,14 @@ import SwiftUI
     return SettingsStore.shared.localized(names[id] ?? PadShortcut(rawValue: id)?.title ?? id)
 }
 
+/// Builds a part of the panel in a body of its own. Built in one go, the panel needs more than the 1 MB of stack
+/// that iOS gives the main thread, and the app crashes.
+private struct PadPanelPart<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View { content() }
+}
+
 struct PadPiecePanel: View {
     let editor: PadEditor
     let id: String
@@ -32,8 +40,8 @@ struct PadPiecePanel: View {
     var body: some View {
         PadEditorHeightCap(cap: maxHeight) {
             ViewThatFits(in: .vertical) {
-                stack
-                ScrollView { stack }
+                PadPanelPart { stack }
+                ScrollView { PadPanelPart { stack } }
             }
         }
         .buttonStyle(.plain)
@@ -72,12 +80,12 @@ struct PadPiecePanel: View {
             // Two stepper columns, or at the larger text sizes one, with the tiles under it in a row or a column.
             // The tiles stay out of the one-column grid: a ViewThatFits in a grid cell is measured short.
             ViewThatFits(in: .horizontal) {
-                grid(p, hidden: hidden, wide: true)
+                PadPanelPart { grid(p, hidden: hidden, wide: true) }
                 VStack(alignment: .leading, spacing: 4) {
-                    grid(p, hidden: hidden, wide: false)
+                    PadPanelPart { grid(p, hidden: hidden, wide: false) }
                     ViewThatFits(in: .horizontal) {
-                        tiles(hidden: hidden)
-                        tiles(hidden: hidden, AnyLayout(VStackLayout(alignment: .leading, spacing: 4)))
+                        PadPanelPart { tiles(hidden: hidden) }
+                        PadPanelPart { tiles(hidden: hidden, AnyLayout(VStackLayout(alignment: .leading, spacing: 4))) }
                     }
                 }
             }
@@ -114,7 +122,7 @@ struct PadPiecePanel: View {
                     pair(wide, zoneStepper("Width", spoken: "Zone width", zone.width, .x),
                          zoneStepper("Height", spoken: "Zone height", zone.height, .y))
                 }
-                if wide { GridRow { tiles(hidden: hidden).gridCellColumns(2) } }
+                if wide { GridRow { PadPanelPart { tiles(hidden: hidden) }.gridCellColumns(2) } }
             } else {
                 caption("Size")
                 pair(wide, sizeStepper("Width", spoken: "Size width", p.scaleX, .visible, .x),
@@ -127,9 +135,9 @@ struct PadPiecePanel: View {
                 if wide {
                     GridRow {
                         opacityStepper(p.opacity)
-                        if !ownRow { tiles(hidden: hidden) }
+                        if !ownRow { PadPanelPart { tiles(hidden: hidden) } }
                     }
-                    if ownRow { GridRow { tiles(hidden: hidden).gridCellColumns(2) } }
+                    if ownRow { GridRow { PadPanelPart { tiles(hidden: hidden) }.gridCellColumns(2) } }
                 } else {
                     GridRow { opacityStepper(p.opacity) }
                 }
@@ -184,36 +192,38 @@ struct PadPiecePanel: View {
         step: @escaping (CGFloat) -> Void
     ) -> some View {
         let percent = "\(Int((value * 100).rounded()))%"
-        return VStack(alignment: .leading, spacing: 0) {
-            Text(settings.localized(label))
-                .font(.caption)
-                .foregroundStyle(OverlayTheme.textSecondary)
-                .lineLimit(1)
-                .padding(.leading, 4)
-            HStack(spacing: 4) {
-                Text(verbatim: percent)
-                    .foregroundStyle(OverlayTheme.textPrimary)
-                    .monospacedDigit()
-                    .frame(minWidth: 52, alignment: .leading)
+        return PadPanelPart {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(settings.localized(label))
+                    .font(.caption)
+                    .foregroundStyle(OverlayTheme.textSecondary)
+                    .lineLimit(1)
                     .padding(.leading, 4)
-                glyph("minus.circle.fill", enabled: value > range.lowerBound + 0.001) { step(-0.1) }
-                glyph("plus.circle.fill", enabled: value < range.upperBound - 0.001) { step(0.1) }
+                HStack(spacing: 4) {
+                    Text(verbatim: percent)
+                        .foregroundStyle(OverlayTheme.textPrimary)
+                        .monospacedDigit()
+                        .frame(minWidth: 52, alignment: .leading)
+                        .padding(.leading, 4)
+                    glyph("minus.circle.fill", enabled: value > range.lowerBound + 0.001) { step(-0.1) }
+                    glyph("plus.circle.fill", enabled: value < range.upperBound - 0.001) { step(0.1) }
+                }
             }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(settings.localized(spoken)))
-        .accessibilityValue(Text(verbatim: percent))
-        .accessibilityAdjustableAction { direction in
-            switch direction {
-            case .increment: step(0.1)
-            case .decrement: step(-0.1)
-            @unknown default: break
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(settings.localized(spoken)))
+            .accessibilityValue(Text(verbatim: percent))
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: step(0.1)
+                case .decrement: step(-0.1)
+                @unknown default: break
+                }
             }
+            .controllerAccessibilityAdjustableTarget(
+                label: settings.localized(spoken), value: percent, onActivate: {},
+                onIncrement: { step(0.1) }, onDecrement: { step(-0.1) }
+            )
         }
-        .controllerAccessibilityAdjustableTarget(
-            label: settings.localized(spoken), value: percent, onActivate: {},
-            onIncrement: { step(0.1) }, onDecrement: { step(-0.1) }
-        )
     }
 
     private func glyph(_ symbol: String, enabled: Bool, _ action: @escaping () -> Void) -> some View {
@@ -267,18 +277,20 @@ struct PadPiecePanel: View {
 
     /// An icon over a short word; `on` gives the accent look of a lit toggle.
     private func tile(_ label: String, spoken: String, _ symbol: String, on: Bool = false, run: @escaping () -> Void) -> some View {
-        Button(action: run) {
-            VStack(spacing: 2) {
-                Image(systemName: symbol).font(.body).frame(height: 22)
-                Text(settings.localized(label)).font(.caption).lineLimit(1)
+        PadPanelPart {
+            Button(action: run) {
+                VStack(spacing: 2) {
+                    Image(systemName: symbol).font(.body).frame(height: 22)
+                    Text(settings.localized(label)).font(.caption).lineLimit(1)
+                }
+                .foregroundStyle(on ? accent : OverlayTheme.textPrimary)
+                .frame(minWidth: 52, minHeight: 48)
+                .background(on ? accent.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .contentShape(Rectangle())
             }
-            .foregroundStyle(on ? accent : OverlayTheme.textPrimary)
-            .frame(minWidth: 52, minHeight: 48)
-            .background(on ? accent.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .contentShape(Rectangle())
+            .accessibilityLabel(Text(settings.localized(spoken)))
+            .controllerAccessibilityActionTarget(label: settings.localized(spoken), action: run)
         }
-        .accessibilityLabel(Text(settings.localized(spoken)))
-        .controllerAccessibilityActionTarget(label: settings.localized(spoken), action: run)
     }
 
     private func note(_ text: String, warning: Bool = false) -> some View {
