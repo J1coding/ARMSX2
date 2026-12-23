@@ -29,8 +29,8 @@
     return g_gameRenderView;
 }
 
-+ (void)setOverlayTopInset:(CGFloat)inset {
-    g_gameRenderView.overlayTopInset = inset;
++ (void)setOverlayTopInset:(CGFloat)top sideInset:(CGFloat)side {
+    g_gameRenderView.overlayInset = UIOffsetMake(side, top);
 }
 
 + (void)prepareGameRenderViewForCurrentRenderer {
