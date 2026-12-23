@@ -93,6 +93,7 @@ final class GameSession {
         didSet {
             userVirtualPadVisible = true
             runtimeShortcutSpeedPercent = nil
+            SaveStateAutoSave.shared.restart()
         }
     }
     /// The pad toggle and the speed shortcut outlive GameScreenView, which the menu unmounts.
@@ -741,7 +742,7 @@ final class GameSession {
             FrameTimeDynamicResolutionController.shared.suspendForEmulationOnlyMode()
         }
 
-        ARMSX2Bridge.setVMPaused(false)
+        if UIApplication.shared.applicationState == .active { ARMSX2Bridge.setVMPaused(false) }
         enterEmulationOnlyMode(presentation: presentation)
     }
 

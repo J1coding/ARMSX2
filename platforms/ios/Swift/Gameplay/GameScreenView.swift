@@ -269,6 +269,8 @@ struct GameScreenView: View {
             refreshExternalControllerConnectionState()
             refreshRuntimeMenuState()
             feedback.consumePendingRetroAchievementsToast()
+            // A start that had to wait can get here after the app was left.
+            overlay.appIsAway = UIApplication.shared.applicationState != .active
             enterEmulationOnlyModeIfReady()
         }
         .onDisappear {
@@ -281,7 +283,7 @@ struct GameScreenView: View {
             cancelMenuButtonReveal()
             leaveGameplaySystemChromeMode()
         }
-        // VM pause follows `overlayRoute` alone: any route but `.hidden` keeps it paused.
+        // Any route but `.hidden` keeps the VM paused.
         .onChange(of: overlay.overlayRoute) { _, route in
             if route == .hidden { (overlay.pauseMenuChild, overlay.pauseCardFoldMemory) = (nil, nil) }
             if route == .paused {
@@ -295,6 +297,10 @@ struct GameScreenView: View {
         .onChange(of: shortcuts.operationActive) { _, _ in
             overlay.updateRuntimeOverlayPause()
             updateRuntimeControllerMenuOwnership()
+        }
+        .onChange(of: overlay.runtimeOverlayPauseActive) { _, isPaused in
+            // Entering Emulation-Only Mode resumes the game, so its delay starts again after a pause.
+            if isPaused { session.cancelEmulationOnlyTransition() } else { enterEmulationOnlyModeIfReady() }
         }
         .onChange(of: controllerInput?.latestQuickPauseRequest) { _, request in
             // On a controller, the way to stop a recording.
@@ -313,6 +319,9 @@ struct GameScreenView: View {
             shortcuts.handleEmulationControllerShortcut(request.shortcut)
         }
         // Not scenePhase: this view lives in SDL's UIKit scene, where it stays .background.
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+            SaveStateAutoSave.shared.appLeaves { overlay.appIsAway = true }
+        }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
             wasBackgrounded = true
         }
@@ -326,6 +335,9 @@ struct GameScreenView: View {
                 overlay.overlayRoute = .paused
             }
             wasBackgrounded = false
+            // After the route, so the game never runs for a moment before the pause menu.
+            SaveStateAutoSave.shared.appReturns()
+            overlay.appIsAway = false
         }
         .onChange(of: fullScreen) { _, isEnabled in
             applyFullscreenState(isEnabled)
@@ -523,6 +535,7 @@ struct GameScreenView: View {
     }
 
     private func enterEmulationOnlyModeIfReady() {
+        guard !overlay.runtimeOverlayPauseActive else { return }
         session.enterEmulationOnlyModeIfReady(presentation: makeEmulationOnlyPresentation)
     }
 
@@ -765,14 +778,9 @@ struct GameScreenView: View {
             shortcuts.undoSaveStateAction()
         }
         .task(id: session.emulationSessionID) {
-            SaveStateAutoSave.shared.restart()
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(5))
-                // Only play counts: not the pause card, the live preview, or time in the library.
-                if overlay.overlayRoute == .hidden, !overlay.runtimeOverlayPauseActive, appState.currentScreen == .playing,
-                   UIApplication.shared.applicationState == .active, ARMSX2Bridge.isVMRunning() {
-                    SaveStateAutoSave.shared.tick(5)
-                }
+            // Only play counts: not the pause card, the live preview, or time in the library.
+            await SaveStateAutoSave.shared.runClock {
+                overlay.overlayRoute == .hidden && !overlay.runtimeOverlayPauseActive && appState.currentScreen == .playing
             }
         }
     }

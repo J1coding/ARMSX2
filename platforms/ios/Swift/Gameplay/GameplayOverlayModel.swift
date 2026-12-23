@@ -47,6 +47,8 @@ final class GameplayOverlayModel {
     private var quickMenuResourceReleaseTask: Task<Void, Never>?
     var runtimePadLayoutIdentity: PadLayoutGameIdentity?
     private(set) var runtimeOverlayPauseActive = false
+    /// The app is not in front: a call, Control Center, another app.
+    var appIsAway = false { didSet { updateRuntimeOverlayPause() } }
     /// Runs the game for a graphics capture; the pause rule below lets it.
     let gsCapture = GSCaptureController()
     /// The pause menu's own capture, until it is reported, kept or the menu closes.
@@ -89,7 +91,7 @@ final class GameplayOverlayModel {
         let previewRunsGame = perGameEditorIsVisible
             && runtimePerGameLivePreviewPresentation.runsGame
         let shouldPause = (overlayRoute != .hidden && !previewRunsGame && !gsCapture.runsGame)
-            || shortcuts.operationActive || macroSession.holdsGame
+            || (appIsAway && !macroSession.isActive) || shortcuts.operationActive || macroSession.holdsGame
         guard runtimeOverlayPauseActive != shouldPause else { return }
 
         runtimeOverlayPauseActive = shouldPause

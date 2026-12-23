@@ -457,6 +457,8 @@ extern NSString *_Nonnull const ARMSX2ChdErrorDomain;
 
 // Save states
 + (BOOL)hasValidSaveStateGame;
+/// Stays YES while the game is paused: the countdown after a write only runs while the game does.
++ (BOOL)isWritingMemoryCard;
 + (nonnull NSArray<ARMSX2SaveStateSlotInfo *> *)saveStateSlots;
 /// Every game's state files are in it, named "SERIAL (CRC).NN.p2s".
 + (nonnull NSString *)saveStateDirectory;
