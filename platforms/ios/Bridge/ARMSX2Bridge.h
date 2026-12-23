@@ -243,6 +243,7 @@ typedef void (^ARMSX2RetroAchievementsLeaderboardCompletion)(NSArray<NSDictionar
 + (int)limiterMode;
 + (void)setRuntimeFastForwardEnabled:(BOOL)enabled speedPercent:(int)percent
     NS_SWIFT_NAME(setRuntimeFastForward(enabled:speedPercent:));
++ (int)runtimeFastForwardPercent;
 + (void)setRuntimeEmulationSpeedPercent:(int)percent
     NS_SWIFT_NAME(setRuntimeEmulationSpeedPercent(_:));
 + (void)setPresentFPSCap:(float)fps NS_SWIFT_NAME(setPresentFPSCap(_:));

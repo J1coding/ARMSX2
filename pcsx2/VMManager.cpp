@@ -5157,8 +5157,8 @@ void VMManager::CheckForMiscConfigChanges(const Pcsx2Config& old_config)
 void VMManager::CheckForConfigChanges(const Pcsx2Config& old_config)
 {
 	PineDebug::CheckPolicy();
-#ifdef __ANDROID__
-	// Android's live Turbo multiplier comes from the slider. Neither a settings
+#if defined(__ANDROID__) || (defined(__APPLE__) && TARGET_OS_IPHONE)
+	// The live Turbo multiplier comes from the slider or a shortcut. Neither a settings
 	// reload nor an ELF change should replace it with the INI default.
 	if (HasValidVM() && s_limiter_mode == LimiterModeType::Turbo)
 		EmuConfig.EmulationSpeed.TurboScalar = old_config.EmulationSpeed.TurboScalar;

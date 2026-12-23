@@ -263,6 +263,11 @@
     }, false);
 }
 
++ (int)runtimeFastForwardPercent
+{
+    return static_cast<int>(std::lround(EmuConfig.EmulationSpeed.TurboScalar * 100.0f));
+}
+
 + (void)setRuntimeEmulationSpeedPercent:(int)percent
 {
     int normalizedPercent = std::clamp(percent, 25, 1000);
