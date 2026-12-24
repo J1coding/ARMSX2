@@ -674,11 +674,25 @@ IOP_COLD static IOP_RET Op_Generic(IOP_ARGS)
 	IOP_NEXT();
 }
 
+static __fi bool IsExceptionWord(u32 code)
+{
+	return (code >> 26) == 0 && ((code & 0x3F) == 0x0C || (code & 0x3F) == 0x0D);
+}
+
+// After an instruction that ends the tape or runs without it: as intRunBlock does, but only for a slot that looks at it,
+// because the tape does not clear the flag behind any other.
+static __fi void UpdateUntakenSlot()
+{
+	iopIsDelaySlot = !branch2 && IOPHasDelaySlot(psxRegs.code) && (psxRegs.code >> 26) != 2 &&
+					 IsExceptionWord(iopMemRead32(psxRegs.pc));
+}
+
 // SYSCALL, BREAK, and branches whose delay slot only the legacy loop can run.
 IOP_COLD static IOP_RET Op_CallAndStop(IOP_ARGS)
 {
 	SyncForCall(ctx, op->meta);
 	psxBSC[psxRegs.code >> 26]();
+	UpdateUntakenSlot();
 	IOP_STOP();
 }
 
@@ -1163,11 +1177,6 @@ static IopTapeFn BranchHandler(IopBr kind, bool folded, bool idle)
 	return BranchFn<IopBr::BEQ>(folded, false);
 }
 
-static __fi bool IsExceptionWord(u32 code)
-{
-	return (code >> 26) == 0 && ((code & 0x3F) == 0x0C || (code & 0x3F) == 0x0D);
-}
-
 // The delay op may run ahead of its branch when the branch never sees the difference: it writes
 // nothing the branch reads, keeps off the link register and the a0 the IOPBOOT hook sets, and only
 // a plain branch takes one that can call out or touch CP0.
@@ -1474,7 +1483,10 @@ static s32 intExecuteBlock(s32 eeCycles)
 			if (IopBlockHeader* const b = LookupOrBuildIopBlock(psxRegs.pc))
 				RunIopTape(*b, ctx);
 			else
+			{
 				execI();
+				UpdateUntakenSlot();
+			}
 		} while (!branch2 && !ctx.sliceDone);
 
 		// The tape has already charged the slice it ended.

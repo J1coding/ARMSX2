@@ -529,6 +529,47 @@ TEST(IopInterpBlockCache, IrxImportSyscallRfeInterruptHooksAndPs1ModeCycleExact)
 	EXPECT_GT(psxIntGetTapeOpCountForTest(), 0u);
 }
 
+// The word behind a branch is its delay slot whether or not the branch is taken.
+TEST(IopInterpBlockCache, SyscallAndBreakBehindAnUntakenBranchNameTheBranch)
+{
+	const ScopedIopTapeEnv env;
+	constexpr s32 kBudget = 8 * 100;
+	using namespace reg;
+
+	Load(kVector, {MFC0(k0, kCp0Epc), MFC0(s5, kCp0Cause), ADDIU(s6, s6, 1), JR(s7), RFE});
+	// The second start puts the slot at the head of the next page, outside the branch's block.
+	for (const u32 pc : {kProg, 0x12FFCu})
+	{
+		for (const u32 trap : {SYSCALL_(), BREAK})
+		{
+			const std::string label = (trap == BREAK ? "BREAK at " : "SYSCALL at ") + std::to_string(pc);
+			const u32 cause = trap == BREAK ? 0x24 : 0x20;
+
+			Seed(pc);
+			psxRegs.GPR.n.s7 = pc + 8;
+			Load(pc, {BNE(zero, zero, 5), trap, ADDIU(v0, zero, 1), JR(ra), NOP});
+			const Pass slot = RunAndCompare(label + ", in the slot", {}, kBudget);
+			EXPECT_EQ(slot.snap.regs.GPR.n.s6, 1u);
+			EXPECT_EQ(slot.snap.regs.GPR.n.s5, 0x80000000u | cause);
+			EXPECT_EQ(slot.snap.regs.CP0.r[kCp0Epc], pc);
+			EXPECT_EQ(slot.snap.regs.GPR.n.v0, 1u);
+			EXPECT_EQ(slot.snap.regs.pc, kPark);
+
+			Seed(pc);
+			psxRegs.GPR.n.s7 = pc + 12;
+			Load(pc, {BNE(zero, zero, 5), NOP, trap, ADDIU(v0, zero, 1), JR(ra), NOP});
+			const Pass behind = RunAndCompare(label + ", behind the slot", {}, kBudget);
+			EXPECT_EQ(behind.snap.regs.GPR.n.s6, 1u);
+			EXPECT_EQ(behind.snap.regs.GPR.n.s5, cause);
+			EXPECT_EQ(behind.snap.regs.CP0.r[kCp0Epc], pc + 8);
+			EXPECT_EQ(behind.snap.regs.GPR.n.v0, 1u);
+			EXPECT_EQ(behind.snap.regs.pc, kPark);
+		}
+	}
+
+	EXPECT_GT(psxIntGetTapeOpCountForTest(), 0u);
+}
+
 TEST(IopInterpBlockCache, IdleSpinSkipsWholeTripsAndLandsWhereTheLoopWould)
 {
 	const ScopedIopTapeEnv env;
