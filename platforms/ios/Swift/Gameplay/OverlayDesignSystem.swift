@@ -354,14 +354,8 @@ struct OverlayActionRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .frame(minHeight: 44)
-            // Red text needs a dark row to be readable over every game.
-            .background {
-                if isDestructive {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(OverlayTheme.scrimBase.opacity(0.78))
-                        .padding(.horizontal, -8)
-                }
-            }
+            // Red text fades over a bright game without it.
+            .shadow(color: .black.opacity(isDestructive ? 0.7 : 0), radius: 3)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
