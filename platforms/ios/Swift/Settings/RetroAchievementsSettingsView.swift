@@ -138,7 +138,7 @@ struct RetroAchievementsSettingsView: View {
                             statusRow("Session", value: settings.localized("Not connected — log in again"))
                         }
 
-                        SettingsButton("Log Out", id: "settings.achievements.logout", role: .destructive) {
+                        SettingsButton("Log Out", id: "settings.achievements.logout", icon: "rectangle.portrait.and.arrow.right", role: .destructive) {
                             showingLogoutConfirm = true
                         }
                         .controllerPrompt(

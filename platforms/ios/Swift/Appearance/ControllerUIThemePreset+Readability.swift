@@ -4,6 +4,14 @@
 import SwiftUI
 
 extension ControllerUIThemePreset {
+    /// Bright colours that move over a dark background, where no single red reads everywhere.
+    var hasBrightColoursOnDark: Bool {
+        switch self {
+        case .classicPS1, .rainbow, .comet, .lightSpeedNebula, .particleWave, .oceanWave, .aurora, .darkAero: true
+        default: false
+        }
+    }
+
     /// Preset-specific contrast for surfaces that do not share the same
     /// luminance. Presets explicitly approved by the user are intentionally
     /// absent so their existing appearance remains unchanged.

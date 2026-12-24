@@ -52,7 +52,7 @@ struct DiscordSettingsView: View {
             } else {
                 SettingsGroup("Account", note: noticeMessage) {
                     accountRow
-                    SettingsButton("Sign Out", id: "settings.discord.sign-out",
+                    SettingsButton("Sign Out", id: "settings.discord.sign-out", icon: "rectangle.portrait.and.arrow.right",
                                    info: "Clears your status and forgets the Discord sign-in on this device.",
                                    role: .destructive) {
                         confirmingSignOut = true

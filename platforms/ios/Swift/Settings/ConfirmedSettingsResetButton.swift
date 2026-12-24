@@ -39,7 +39,10 @@ struct ConfirmedSettingsResetButton: View {
 
     var body: some View {
         Button(role: .destructive, action: confirm) {
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
+                Image(systemName: "arrow.counterclockwise")
+                    .criticalRowIcon()
+                    .frame(width: 26)
                 Text(title)
                     .criticalRowText()
                 Spacer(minLength: 8)

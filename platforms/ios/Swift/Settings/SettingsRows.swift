@@ -266,7 +266,7 @@ struct SettingsButton: View {
                     if let icon {
                         Group {
                             if isDestructive {
-                                Image(systemName: icon).criticalRowText()
+                                Image(systemName: icon).criticalRowIcon()
                             } else {
                                 Image(systemName: icon).foregroundStyle(accentColour)
                             }

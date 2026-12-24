@@ -224,19 +224,29 @@ extension View {
 }
 
 private struct CriticalRowText: ViewModifier {
+    let isIcon: Bool
     @Environment(\.uiContentTextColour) private var text
+    @Environment(\.usesPerGamePanelRows) private var isInPanel
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     func body(content: Content) -> some View {
         let appearance = SettingsStore.shared.appearance
         let isAmongDarkText = onAccent(text) == .white
+        // Red words are lost on bright glass: panels, a light theme's sheets, and themes with bright colours on dark.
+        let isReadable = !isInPanel && (reduceTransparency || appearance.darkSettingsRows
+            || !appearance.controllerEffectiveThemePreset.hasBrightColoursOnDark && (isAmongDarkText || !appearance.usesDarkText))
+        let isRed = isIcon || isReadable
         content
-            .foregroundStyle(isAmongDarkText ? appearance.controllerCriticalTextColor : appearance.criticalRowColor)
-            .brightness(isAmongDarkText ? -0.25 : 0)
-            .shadow(color: .black.opacity(isAmongDarkText ? 0 : 0.7), radius: 3)
+            .foregroundStyle(!isRed ? text : isAmongDarkText ? appearance.controllerCriticalTextColor : appearance.criticalRowColor)
+            .brightness(isRed && isAmongDarkText ? -0.25 : 0)
+            .shadow(color: .black.opacity(isRed && !isAmongDarkText ? 0.7 : 0), radius: 3)
     }
 }
 
 extension View {
-    /// Red that reads on the same row as its neighbours: deep among dark text, bright with a soft shadow among light text.
-    func criticalRowText() -> some View { modifier(CriticalRowText()) }
+    /// For the words of a row that resets or deletes: red where that reads, or else like the rows around it.
+    func criticalRowText() -> some View { modifier(CriticalRowText(isIcon: false)) }
+
+    /// The icon of such a row is always red.
+    func criticalRowIcon() -> some View { modifier(CriticalRowText(isIcon: true)) }
 }

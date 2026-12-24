@@ -323,6 +323,8 @@ struct ControllerGameContextMenu: View {
                     .foregroundStyle(
                         item.isDestructive ? criticalRowColour : accentColour
                     )
+                    // Red fades over a bright cover without it.
+                    .shadow(color: .black.opacity(item.isDestructive ? 0.7 : 0), radius: 3)
                 Text(item.title)
                     .font((isCompact ? Font.callout : .body).weight(isSelected ? .semibold : .regular))
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -333,13 +335,7 @@ struct ControllerGameContextMenu: View {
                         .accessibilityHidden(true)
                 }
             }
-            .foregroundStyle(
-                item.isDestructive
-                    ? criticalRowColour
-                    : (isSelected ? .white : contentTextColour)
-            )
-            // Red text fades over a bright cover without it.
-            .shadow(color: .black.opacity(item.isDestructive ? 0.7 : 0), radius: 3)
+            .foregroundStyle(isSelected ? .white : contentTextColour)
             .padding(.horizontal, isCompact ? 10 : 14)
             .frame(minHeight: isCompact ? 42 : 46)
             .contentShape(Rectangle())

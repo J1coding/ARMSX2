@@ -112,6 +112,7 @@ struct PerGameButton: View {
     private let icon: String?
     private let role: ButtonRole?
     private let action: () -> Void
+    @Environment(\.isEnabled) private var isEnabled
 
     init(_ title: String, id: String, icon: String? = nil, role: ButtonRole? = nil, action: @escaping () -> Void) {
         self.title = title
@@ -124,7 +125,14 @@ struct PerGameButton: View {
     var body: some View {
         let label = SettingsStore.shared.localized(title)
         Button(role: role, action: action) {
-            if let icon {
+            if let icon, role == .destructive {
+                Label {
+                    Text(label).criticalRowText()
+                } icon: {
+                    Image(systemName: icon).criticalRowIcon()
+                }
+                .opacity(isEnabled ? 1 : 0.5)
+            } else if let icon {
                 Label(label, systemImage: icon)
             } else {
                 Text(label)
