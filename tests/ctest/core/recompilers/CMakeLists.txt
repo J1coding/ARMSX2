@@ -29,6 +29,7 @@ add_pcsx2_test(recompiler_tests
 	iop_load_fastpath_tests.cpp
 	iop_cycle_accounting_tests.cpp
 	iop_frame_tests.cpp
+	iop_gte_tests.cpp
 	iop_jump_tests.cpp
 	iop_jump_target_tests.cpp
 	rec_error_exit_tests.cpp
@@ -40,6 +41,7 @@ add_pcsx2_test(recompiler_tests
 	iop_regalloc_pressure_tests.cpp
 	iop_multiblock_tests.cpp
 	iop_smc_tests.cpp
+	iop_smc_device_tests.cpp
 	iop_cop0_exception_tests.cpp
 	iop_irx_hle_tests.cpp
 	iop_interp_block_cache_tests.cpp

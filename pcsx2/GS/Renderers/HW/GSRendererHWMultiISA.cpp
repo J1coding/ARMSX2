@@ -38,6 +38,9 @@ public:
 class CURRENT_ISA::GSSwPrimRenderFunctions
 {
 public:
+	// Runs the current draw through the software scanline core, writing native-resolution PS2 bytes into the
+	// renderer's GSLocalMemory. Returns false when the draw writes nothing (24-bit DATE, or neither colour nor depth
+	// survives the masks); the caller then owes no bookkeeping. Which bytes landed is the caller's to note.
 	static bool Run(GSRenderer& renderer, GSSwPrimRenderState& sw, const GSVector4i& bbox);
 	static bool ContinuePaletteBlocks(GSRenderer& hw, GSSwPrimRenderState& sw, const GSVector4i& bbox);
 
@@ -60,11 +63,6 @@ MULTI_ISA_UNSHARED_IMPL;
 void CURRENT_ISA::GSRendererHWPopulateFunctions(GSRendererHW& renderer)
 {
 	GSRendererHWFunctions::Populate(renderer);
-}
-
-bool CURRENT_ISA::GSSwPrimRenderRun(GSRenderer& renderer, GSSwPrimRenderState& sw, const GSVector4i& bbox)
-{
-	return GSSwPrimRenderFunctions::Run(renderer, sw, bbox);
 }
 
 // since there's no overlapping draws, we can just keep this intact
@@ -418,7 +416,6 @@ bool GSSwPrimRenderFunctions::Run(GSRenderer& hw, GSSwPrimRenderState& sw, const
 
 	data.scissor = context->scissor.in;
 	data.bbox = bbox;
-	data.frame = g_perfmon.GetFrame();
 
 	gd.vm = hw.m_mem.m_vm8;
 

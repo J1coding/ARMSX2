@@ -107,8 +107,7 @@ fun TouchControlsOverlay() {
     // known). Placed before the early-returns below so it fires regardless of
     // overlay visibility; keyed on the serial so it only re-applies on a change.
     // Prefer the launch-time serial (MainActivityRuntime.currentGame is set in launchGame BEFORE
-    // the VM starts) so the per-game profile applies from the first frame, not only
-    // after the pause overlay opens (which is what populated InGameOverlay.currentSerial).
+    // the VM starts) so the per-game profile applies from the first frame.
     // Re-key on eState so it re-applies on the STOPPED->RUNNING transition.
     val gameSerial = MainActivityRuntime.currentGame.value?.serial?.takeIf { it.isNotEmpty() }
         ?: InGameOverlay.currentSerial.value
@@ -3058,6 +3057,18 @@ private fun ProfilePicker(onDismiss: () -> Unit) {
         )
     }
     var newName by remember { mutableStateOf("") }
+    val replaceRequested = remember { mutableStateOf<String?>(null) }
+    fun save(name: String) {
+        TouchControls.saveAsNewProfile(name)
+        newName = ""
+    }
+    replaceRequested.value?.let { name ->
+        com.armsx2.ui.common.ReplaceProfileOverlay(
+            name, "touch-profile-replace",
+            onConfirm = { replaceRequested.value = null; save(name) },
+            onDismiss = { replaceRequested.value = null },
+        )
+    }
     Box(
         Modifier
             .fillMaxSize()
@@ -3155,8 +3166,8 @@ private fun ProfilePicker(onDismiss: () -> Unit) {
                         .clip(RoundedCornerShape(6.dp))
                         .background(Colors.pasx2_blue)
                         .clickable(enabled = newName.isNotBlank()) {
-                            TouchControls.saveAsNewProfile(newName)
-                            newName = ""
+                            if (TouchControls.isProfileNameTaken(newName)) replaceRequested.value = newName.trim()
+                            else save(newName)
                         }
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                 ) {

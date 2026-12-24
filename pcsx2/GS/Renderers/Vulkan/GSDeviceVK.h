@@ -101,7 +101,6 @@ public:
 		bool vk_swapchain_maintenance1_is_khr : 1;
 		bool vk_khr_push_descriptor : 1;
 		bool vk_khr_driver_properties : 1;
-		bool vk_khr_shader_non_semantic_info : 1;
 		bool vk_ext_attachment_feedback_loop_layout : 1;
 		/// VK_EXT_attachment_feedback_loop_dynamic_state — the per-draw spelling of the
 		/// feedback-loop declaration, and Turnip's default one since 2026-09-22. Requested on
@@ -133,6 +132,8 @@ public:
 		/// bindings: the run program (GSRunEmitterVK) samples each merged row's own texture from one array. Requested
 		/// wherever the driver has all three features.
 		bool vk_ext_descriptor_indexing : 1;
+		/// VK_EXT_host_query_reset: the GPU timer resets its queries from the CPU (StartGPUTiming).
+		bool vk_ext_host_query_reset : 1;
 	};
 
 	/// The extensions a window needs: VK_KHR_surface and the platform's surface extension on the
@@ -159,6 +160,7 @@ public:
 	__fi const VkPhysicalDeviceProperties& GetDeviceProperties() const { return m_device_properties; }
 	__fi const VkPhysicalDeviceDriverPropertiesKHR& GetDeviceDriverProperties() const { return m_device_driver_properties; }
 	__fi const OptionalExtensions& GetOptionalExtensions() const { return m_optional_extensions; }
+	__fi const VulkanDeviceRules& GetDeviceRules() const { return m_device_rules; }
 
 	/// Which memory the six stream rings are allocated from, decided once in CheckFeatures from the
 	/// device's memory-type table and the driver database. VKStreamBuffer::Create reads it; nothing
@@ -194,13 +196,11 @@ public:
 
 	// Whether the TFX render-target and depth bindings are INPUT_ATTACHMENT descriptors. The shader
 	// reads them with subpassLoad whenever the layout spelling is off, so the descriptor type has to
-	// match. Mali, PowerVR and V3DV get real input-attachment descriptors; Adreno keeps the sampled-image
-	// descriptor it has always had (it flickers with input-attachment descriptors, EmuCoreX
-	// 30b09c8). Used by the set layout and by every write, which must agree.
+	// match. Adreno alone keeps a sampled-image descriptor: it flickers with input-attachment
+	// descriptors (EmuCoreX 30b09c8). Used by the set layout and by every write, which must agree.
 	__fi bool UseInputAttachmentDescriptors() const
 	{
-		return m_features.texture_barrier && !UseFeedbackLoopLayout() &&
-		       (IsDeviceMali() || IsDevicePowerVR() || m_device_rules.ordered_input_attachment_read);
+		return m_features.texture_barrier && !UseFeedbackLoopLayout() && !IsDeviceAdreno();
 	}
 
 	// Helpers for getting constants
@@ -331,6 +331,15 @@ public:
 
 	void WaitForGPUIdle();
 
+	/// The present of a frame's own image, and what follows from the driver's answer: a swap chain that is out of date,
+	/// or whose surface has turned, is made again at the next present, and a lost surface is recreated there. False when
+	/// the image was not presented; the next one must not be acquired from this swap chain then.
+	bool QueuePresent(VKSwapChain* swap_chain, const VkPresentInfoKHR& present_info);
+
+	/// Has the swap chain made again at the next present. That is how the window gets back an image that was acquired
+	/// and will not be presented.
+	void RequestSwapChainRebuild() { m_resize_requested = true; }
+
 	void EndPacingChain() override;
 	bool HasPendingPacingChain() const override { return m_chain_pending && !m_last_submit_failed; }
 	void SubmitPacingChain() override;
@@ -424,9 +433,9 @@ private:
 	static bool SelectInstanceExtensions(ExtensionList* extension_list, const WindowInfo& wi, OptionalExtensions* oe,
 		bool enable_debug_utils);
 	bool SelectDeviceExtensions(ExtensionList* extension_list);
-	bool SelectDeviceFeatures();
-	bool CreateDevice(VkSurfaceKHR surface, bool enable_validation_layer);
-	bool ProcessDeviceExtensions();
+	void SelectDeviceFeatures();
+	bool CreateDevice(VkSurfaceKHR surface);
+	void ProcessDeviceExtensions();
 	void ResolveDeviceIdentity(u32 max_push_descriptors);
 
 	bool CreateAllocator();
@@ -969,7 +978,6 @@ private:
 		GSTexture* sTex, GSTexture* dTex, bool easu_pass, const std::array<u32, NUM_FSR1_CONSTANTS>& constants);
 
 	VkSampler GetSampler(GSHWDrawConfig::SamplerSelector ss);
-	void ClearSamplerCache() final;
 
 	VkShaderModule GetTFXVertexShader(GSHWDrawConfig::VSSelector sel);
 	VkShaderModule GetTFXFragmentShader(const GSHWDrawConfig::PSSelector& sel);
@@ -1036,8 +1044,6 @@ protected:
 	using GSDevice::DoStretchRect; // Suppress overloaded virtual function warning
 	virtual void DoStretchRect(GSTexture* sTex, const GSVector4& sRect, GSTexture* dTex, const GSVector4& dRect,
 		ShaderConvertSelector shader, Filter filter) override;
-	virtual void DoStretchRect(GSTexture* sTex, const GSVector4& sRect, const GSVector4& dRect,
-		PresentShader shader, Filter filter) override;
 public:
 	GSDeviceVK();
 	~GSDeviceVK() override;
@@ -1133,8 +1139,8 @@ public:
 
 	void DoCopyRect(GSTexture* sTex, GSTexture* dTex, const GSVector4i& r, u32 destX, u32 destY) override;
 
-	void PresentRect(GSTexture* sTex, const GSVector4& sRect, GSTexture* dTex, const GSVector4& dRect,
-		PresentShader shader, float shaderTime, Filter filter) override;
+	void PresentRect(GSTexture* sTex, const GSVector4& sRect, const GSVector4& dRect,
+		PresentShader shader, Filter filter) override;
 	void DoDrawMultiStretchRects(
 		const MultiStretchRect* rects, u32 num_rects, GSTexture* dTex, ShaderConvertSelector shader) override;
 	void DoMultiStretchRects(const MultiStretchRect* rects, u32 num_rects, GSTextureVK* dTex, ShaderConvertSelector shader);

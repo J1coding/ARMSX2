@@ -13,6 +13,7 @@
 #include "fmt/format.h"
 #include "lz4.h"
 
+#include <algorithm>
 #include <zlib.h>
 
 // Implementation of CSO compressed ISO reading, based on:
@@ -142,15 +143,10 @@ bool CsoFileReader::InitializeBuffers(Error* error)
 	// Round up, since part of a frame requires a full frame.
 	u32 numFrames = (u32)((m_totalSize + m_frameSize - 1) / m_frameSize);
 
+	// A frame that does not get smaller grows by no more than this with either codec.
 	// We might read a bit of alignment too, so be prepared.
-	if (m_frameSize + (1 << m_indexShift) < CSO_READ_BUFFER_SIZE)
-	{
-		m_readBuffer = std::make_unique<u8[]>(CSO_READ_BUFFER_SIZE);
-	}
-	else
-	{
-		m_readBuffer = std::make_unique<u8[]>(m_frameSize + (1 << m_indexShift));
-	}
+	m_readBufferSize = std::max<u32>(LZ4_COMPRESSBOUND(m_frameSize) + (1 << m_indexShift), CSO_READ_BUFFER_SIZE);
+	m_readBuffer = std::make_unique<u8[]>(m_readBufferSize);
 
 	const u32 indexSize = numFrames + 1;
 	m_index = std::make_unique<u32[]>(indexSize);
@@ -196,6 +192,11 @@ u32 CsoFileReader::GetBlockCount() const
 	return static_cast<u32>((m_totalSize - m_dataoffset) / m_blocksize);
 }
 
+u32 CsoFileReader::GetFrameLength(u64 frame) const
+{
+	return static_cast<u32>(std::min<u64>(m_totalSize - (frame << m_frameShift), m_frameSize));
+}
+
 ThreadedFileReader::Chunk CsoFileReader::ChunkForOffset(u64 offset)
 {
 	Chunk chunk = {0};
@@ -206,7 +207,7 @@ ThreadedFileReader::Chunk CsoFileReader::ChunkForOffset(u64 offset)
 	else
 	{
 		chunk.chunkID = offset >> m_frameShift;
-		chunk.length = m_frameSize;
+		chunk.length = GetFrameLength(chunk.chunkID);
 		chunk.offset = chunk.chunkID << m_frameShift;
 	}
 	return chunk;
@@ -218,6 +219,7 @@ int CsoFileReader::ReadChunk(void* dst, s64 chunkID)
 		return -1;
 
 	const u32 frame = chunkID;
+	const u32 frameLength = GetFrameLength(frame);
 
 	// Grab the index data for the frame we're about to read.
 	const bool compressed = (m_index[frame + 0] & 0x80000000) == 0;
@@ -226,7 +228,8 @@ int CsoFileReader::ReadChunk(void* dst, s64 chunkID)
 
 	// Calculate where the compressed payload is (if compressed.)
 	const u64 frameRawPos = (u64)index0 << m_indexShift;
-	const u64 frameRawSize = (u64)(index1 - index0) << m_indexShift;
+	// A damaged index can give any length. No frame needs more than the buffer holds.
+	const u64 frameRawSize = std::min<u64>((u64)(index1 - index0) << m_indexShift, m_readBufferSize);
 
 	if (!compressed)
 	{
@@ -235,7 +238,7 @@ int CsoFileReader::ReadChunk(void* dst, s64 chunkID)
 			if (frameRawPos >= m_file_cache_size)
 				return 0;
 
-			const size_t read_count = std::min<size_t>(m_file_cache_size - frameRawPos, frameRawSize);
+			const size_t read_count = std::min<size_t>(m_file_cache_size - frameRawPos, frameLength);
 			std::memcpy(dst, &m_file_cache[frameRawPos], read_count);
 			return static_cast<int>(read_count);
 		}
@@ -247,7 +250,7 @@ int CsoFileReader::ReadChunk(void* dst, s64 chunkID)
 				Console.Error("Unable to seek to uncompressed CSO data.");
 			return 0;
 		}
-		return fread(dst, 1, m_frameSize, m_src);
+		return fread(dst, 1, frameLength, m_src);
 	}
 	else
 	{
@@ -280,22 +283,24 @@ int CsoFileReader::ReadChunk(void* dst, s64 chunkID)
 		if (m_uselz4)
 		{
 			const int src_size = static_cast<int>(readRawBytes);
-			const int dst_size = static_cast<int>(m_frameSize);
+			const int dst_size = static_cast<int>(frameLength);
 			const char* src_buf = reinterpret_cast<const char*>(readBuffer);
 			char* dst_buf = static_cast<char*>(dst);
 			
 			const int res = LZ4_decompress_safe_partial(src_buf, dst_buf, src_size, dst_size, dst_size);
-			success = (res > 0);
+			success = (res == dst_size);
 		}
 		else
 		{
 			m_z_stream.next_in = readBuffer;
 			m_z_stream.avail_in = readRawBytes;
 			m_z_stream.next_out = static_cast<Bytef*>(dst);
-			m_z_stream.avail_out = m_frameSize;
+			m_z_stream.avail_out = frameLength;
 
+			// A last frame that was filled up to a whole one has more to give when the image ends: Z_BUF_ERROR.
 			const int status = inflate(&m_z_stream, Z_FINISH);
-			success = (status == Z_STREAM_END && m_z_stream.total_out == m_frameSize);
+			success = (status == Z_STREAM_END || (status == Z_BUF_ERROR && frameLength < m_frameSize)) &&
+					  m_z_stream.total_out == frameLength;
 		}
 
 		if (!success && IsNewFailure(chunkID))
@@ -304,6 +309,6 @@ int CsoFileReader::ReadChunk(void* dst, s64 chunkID)
 		if (!m_uselz4)
 			inflateReset(&m_z_stream);
 
-		return success ? m_frameSize : 0;
+		return success ? frameLength : 0;
 	}
 }

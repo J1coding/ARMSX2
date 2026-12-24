@@ -626,7 +626,6 @@ static bool ARMSX2SaveTemporaryState(NSString* path)
     const u32 crc = VMManager::GetDiscCRC();
     dispatch_async(ARMSX2SaveStateQueue(), ^{
         bool result = false;
-        VMManager::WaitForSaveStateFlush();
         if (FileSystem::FileExists(path.fileSystemRepresentation)) {
             // No memory card backup here: undoing a load doubled them and pruned older ones away.
             Host::RunOnCPUThread([serial, crc, path, &result]() {
