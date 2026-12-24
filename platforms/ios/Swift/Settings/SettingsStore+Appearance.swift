@@ -295,7 +295,7 @@ extension SettingsStore.Appearance {
     var controllerCriticalTextColor: Color {
         customRoleColor("critical-text-colour") ?? controllerCriticalTextPalette.semanticAccentColor
     }
-    /// The critical colour on the dark row of a destructive button, where a palette's first stop is too dark.
+    /// The critical colour among light text, where a palette's first stop is too dark.
     var criticalRowColor: Color {
         customRoleColor("critical-text-colour") ?? controllerCriticalTextPalette.brightestColor
     }

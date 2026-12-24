@@ -260,14 +260,20 @@ struct SettingsButton: View {
 
     var body: some View {
         let isDestructive = role == .destructive
-        let colour = isDestructive ? SettingsStore.shared.appearance.criticalRowColor : accentColour
         HStack(spacing: 10) {
             Button(role: role, action: action) {
                 HStack(spacing: 10) {
                     if let icon {
-                        Image(systemName: icon).foregroundStyle(colour).frame(width: 26)
+                        Group {
+                            if isDestructive {
+                                Image(systemName: icon).criticalRowText()
+                            } else {
+                                Image(systemName: icon).foregroundStyle(accentColour)
+                            }
+                        }
+                        .frame(width: 26)
                     }
-                    SettingsRowText(title: title, line: line, titleColour: isDestructive ? colour : nil)
+                    SettingsRowText(title: title, line: line, isDestructive: isDestructive)
                     Spacer(minLength: 0)
                 }
                 .contentShape(Rectangle().inset(by: SettingsRowText.tapMargin))
@@ -281,7 +287,7 @@ struct SettingsButton: View {
 #if ARMSX2_PS2_MODE
         .ps2Details(line, info)
 #endif
-        .settingsRowBackground(rowID: id, isDestructive: isDestructive)
+        .settingsRowBackground(rowID: id)
     }
 }
 
@@ -321,7 +327,7 @@ private struct SettingsRowText: View {
     let title: String
     let line: String?
     var changed = false
-    var titleColour: Color?
+    var isDestructive = false
     @Environment(\.uiAccentColour) private var accentColour
     @Environment(\.isEnabled) private var isEnabled
 
@@ -334,8 +340,8 @@ private struct SettingsRowText: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
-                if let titleColour {
-                    Text(SettingsStore.shared.localized(title)).foregroundStyle(titleColour)
+                if isDestructive {
+                    Text(SettingsStore.shared.localized(title)).criticalRowText()
                 } else {
                     Text(SettingsStore.shared.localized(title)).opacity(isEnabled ? 1 : 0.5)
                 }

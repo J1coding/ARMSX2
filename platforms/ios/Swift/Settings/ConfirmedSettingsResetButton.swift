@@ -41,7 +41,7 @@ struct ConfirmedSettingsResetButton: View {
         Button(role: .destructive, action: confirm) {
             HStack(spacing: 12) {
                 Text(title)
-                    .foregroundStyle(settings.appearance.criticalRowColor)
+                    .criticalRowText()
                 Spacer(minLength: 8)
                 if showsCompletion {
                     Label(completionMessage, systemImage: "checkmark.circle.fill")
@@ -60,7 +60,7 @@ struct ConfirmedSettingsResetButton: View {
             label: title,
             action: confirm
         )
-        .settingsRowBackground(rowID: controllerTargetID ?? title, isDestructive: true)
+        .settingsRowBackground(rowID: controllerTargetID ?? title)
         .onDisappear {
             completionTask?.cancel()
             completionTask = nil

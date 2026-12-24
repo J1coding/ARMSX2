@@ -222,3 +222,21 @@ extension View {
     /// For the words and icon of a button filled with the accent.
     func onAccentText() -> some View { modifier(OnAccentText()) }
 }
+
+private struct CriticalRowText: ViewModifier {
+    @Environment(\.uiContentTextColour) private var text
+
+    func body(content: Content) -> some View {
+        let appearance = SettingsStore.shared.appearance
+        let isAmongDarkText = onAccent(text) == .white
+        content
+            .foregroundStyle(isAmongDarkText ? appearance.controllerCriticalTextColor : appearance.criticalRowColor)
+            .brightness(isAmongDarkText ? -0.25 : 0)
+            .shadow(color: .black.opacity(isAmongDarkText ? 0 : 0.7), radius: 3)
+    }
+}
+
+extension View {
+    /// Red that reads on the same row as its neighbours: deep among dark text, bright with a soft shadow among light text.
+    func criticalRowText() -> some View { modifier(CriticalRowText()) }
+}
