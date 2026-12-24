@@ -300,8 +300,8 @@ extension ControllerUIThemePreset {
         primary: Color,
         secondary: Color
     ) -> ControllerUIThemeReadabilityOverrides {
-        // Its palette would give dark text.
-        let text = self == .classicPS1 ? primary : nil
+        // The palettes of these would give dark text. Rainbow is as often bright as dark, and keeps it.
+        let text = hasBrightColoursOnDark && self != .rainbow ? primary : nil
         return ControllerUIThemeReadabilityOverrides(
             normal: text,
             secondary: secondary,
