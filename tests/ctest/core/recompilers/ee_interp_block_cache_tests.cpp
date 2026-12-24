@@ -4384,15 +4384,6 @@ TEST(EeInterpBlockCache, CountdownLoopSkipsNothingElse)
 	likely[6] = BNEL(reg::t0, reg::zero, Off(6, 4));
 	no_skip("a likely branch", likely);
 
-	for (const s8 rate : {static_cast<s8>(-1), static_cast<s8>(1)})
-	{
-		EmuConfig.Speedhacks.EECycleRate = rate;
-		EECycleRate::SyncToConfigured();
-		no_skip("another EE cycle rate", base);
-	}
-	EmuConfig.Speedhacks.EECycleRate = 0;
-	EECycleRate::SyncToConfigured();
-
 	const IopThreadMode saved = IopThread::s_mode;
 	IopThread::s_mode = IopThreadMode::Threaded;
 	no_skip("IOP thread mode Threaded", base);
@@ -4785,12 +4776,12 @@ TEST(EeInterpBlockCache, ChargeUnderCycleRateCycleExact)
 		// The countdown, the spin and a loop of short blocks keep to the step interpreter's clock at every event test.
 		for (const u64 period : {u64{1}, u64{7}, u64{1} << 30})
 		{
-			RunSpin(label.c_str(), {ADDIU(reg::s0, reg::zero, 400), ADDIU(reg::s0, reg::s0, -1), BNE(reg::s0, reg::zero, -2), NOP,
-				JR(reg::ra), NOP}, u64{1} << 20, period, true);
-			RunSpin(label.c_str(), SpinProgram(), 3000, period, true);
+			const u64 countdown = RunSpin(label.c_str(), {ADDIU(reg::s0, reg::zero, 400), ADDIU(reg::s0, reg::s0, -1),
+				BNE(reg::s0, reg::zero, -2), NOP, JR(reg::ra), NOP}, u64{1} << 20, period, true).skips;
+			const u64 spin = RunSpin(label.c_str(), SpinProgram(), 3000, period, true).skips;
+			if (period > 7 && rate < 2) // from 2 up a lap leaves cycles for the next one
+				EXPECT_TRUE(countdown > 0 && spin > 0) << label << ": no laps skipped";
 		}
-		if (rate != 0) // at 100% the spin skip takes most laps
-			EXPECT_GT(NoJITImprovements::GetTapeChainCountForTest(), 400u) << label << ": taken exits leave the tape";
 	}
 }
 
@@ -5708,4 +5699,61 @@ TEST(EeInterpBlockCache, TapeSqc2BesideCodeWhileVu0RunsExact)
 	g_vu0MemUsesHandler = saved_uses_handler;
 	CpuVU0 = saved_cpu;
 	vuRegs[0] = *saved;
+}
+
+// BLTZALL and BGEZALL link when they are not taken too. A break in the delay slot keeps it off the tape.
+TEST(EeInterpBlockCache, LikelyBranchNotTakenOverABreakLinks)
+{
+	const ScopedInterpCacheEnv env;
+	for (const bool gez : {false, true})
+	{
+		RunAndCompare(kProgPc, {DADDU(reg::k1, reg::ra, reg::zero), ADDIU(reg::t0, reg::zero, gez ? -1 : 1),
+			ADDIU(reg::ra, reg::zero, 0x1234), gez ? BGEZALL(reg::t0, 4) : BLTZALL(reg::t0, 4), BREAK,
+			DADDU(reg::v0, reg::ra, reg::zero), JR(reg::k1), NOP});
+	}
+}
+
+// The event a branch not taken runs writes the branch's delay slot, which is on the next page.
+TEST(EeInterpBlockCache, EventWritesTheDelaySlotOnTheNextPage)
+{
+	const ScopedInterpCacheEnv env;
+	static constexpr u32 kBranch = 1023;
+	static constexpr u32 kSlotPc = kProgPc + (kBranch + 1) * 4;
+	static u32 s_tests_at_slot;
+	std::vector<u32> prog(kBranch, NOP);
+	prog[0] = DADDU(reg::k1, reg::ra, reg::zero);
+	prog[1] = ADDIU(reg::s0, reg::zero, 5);
+	prog[2] = J(kProgPc + (kBranch - 1) * 4);
+	prog.insert(prog.end(), {BNE(reg::zero, reg::zero, 10), ADDIU(reg::v0, reg::v0, 1), ADDIU(reg::s0, reg::s0, -1),
+		BNE(reg::s0, reg::zero, Off(kBranch + 3, kBranch - 1)), NOP, JR(reg::k1), NOP});
+
+	const CpuEventTestFn saved = g_eventTestShared;
+	g_eventTestShared = [] {
+		if (cpuRegs.pc == kSlotPc && ++s_tests_at_slot == 2)
+			memWrite32(kSlotPc, ADDIU(reg::v0, reg::v0, 0x100));
+		cpuRegs.nextEventCycle = cpuRegs.cycle;
+	};
+	const RunResult res = RunAndCompare(kProgPc, prog, {}, [&] {
+		s_tests_at_slot = 0;
+		memWrite32(kSlotPc, prog[kBranch + 1]);
+	});
+	g_eventTestShared = saved;
+	EXPECT_EQ(res.cached_warm.regs.GPR.n.v0.UL[0], 0x401u);
+}
+
+// A return on a page's last word, with a delay slot that is on another page in RAM than the one behind it, and changes.
+TEST(EeInterpBlockCache, DelaySlotOnANextPageMappedElsewhere)
+{
+	const ScopedInterpCacheEnv env;
+	static constexpr u32 kNext = 0x00081000;
+	const u32 old_word = ADDIU(reg::v0, reg::v0, 1), new_word = ADDIU(reg::v0, reg::v0, 0x100);
+	vtlb_VMap(kNext, 0x00090000, 0x1000);
+	RunAndCompare(kProgPc, {DADDU(reg::k1, reg::ra, reg::zero), LUI(reg::a0, kNext >> 16), ORI(reg::a0, reg::a0, kNext & 0xFFFF),
+		LUI(reg::a1, new_word >> 16), ORI(reg::a1, reg::a1, new_word & 0xFFFF), JAL(kNext - 4), NOP, JAL(kNext - 4), NOP,
+		SW(reg::a1, 0, reg::a0), JAL(kNext - 4), NOP, JR(reg::k1), NOP}, {}, [&] {
+			memWrite32(kNext - 4, JR(reg::ra));
+			std::memcpy(&eeMem->Main[kNext], &old_word, sizeof(old_word));
+			memWrite32(kNext, old_word);
+		});
+	vtlb_VMap(kNext, kNext, 0x1000);
 }

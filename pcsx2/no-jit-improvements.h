@@ -51,11 +51,11 @@ namespace NoJITImprovements
 
 #if EE_TAPE_DIRECT_THREADED
 #define EE_ARGS \
-	const EeTapeOp *op, GPR_reg *gpr, uptr ram, EeExecCtx *ctx, EEBlockHeader *blk, u64 br, s64 rem, u64 cycle, u64 v, u64 arg
+	const EeTapeOp *op, GPR_reg *gpr, uptr ram, EeExecCtx *ctx, EEBlockHeader *blk, u64 br, s64 rem, s64 late, u64 v, u64 arg
 	using EeTapeFn = void EE_TAPE_CC (*)(EE_ARGS);
 #else
 #define EE_ARGS \
-	const EeTapeOp *op, GPR_reg *gpr, uptr ram, EeExecCtx *ctx, EEBlockHeader *&blk, u64 &br, s64 &rem, u64 &cycle, u64 &v, u64 arg
+	const EeTapeOp *op, GPR_reg *gpr, uptr ram, EeExecCtx *ctx, EEBlockHeader *&blk, u64 &br, s64 &rem, s64 &late, u64 &v, u64 arg
 	using EeTapeFn = const EeTapeOp* (*)(EE_ARGS);
 #endif
 
@@ -97,7 +97,7 @@ namespace NoJITImprovements
 		const EeTapeOp* tape = nullptr; // where the tape enters the block: at its own ops, or at one that stops
 		u32 page_next = 0; // the next block of the page's list, or 0 when this one is in none
 		u32 pool_offset = 0;
-		u16 taken_cost = 0; // the whole block in cycles, and kCostScaled
+		u16 taken_cost = 0; // the whole block in cycles
 		u16 not_taken_cost = 0; // in a block without a branch: the fall-through's
 		u32 hash_next = 0;
 		u8 instruction_count = 0;
@@ -106,13 +106,14 @@ namespace NoJITImprovements
 		u8 goes_on : 1 = 0; // stops at the capacity with its issue path open, which fallthrough_link carries on
 		u8 skip_mpeg : 1 = 0;
 		u8 state : 2 = 0; // BLOCK_NONE, or whether its page was written since it was built
+		u16 taken_charge = 0; // the costs at the EE cycle rate, for a path that owes nothing yet
+		u16 not_taken_charge = 0;
 		EEBlockHeader* taken_link = nullptr;
 		EEBlockHeader* fallthrough_link = nullptr;
 		u32 taken_pc = 0;
 		u32 fallthrough_pc = 0;
 
-		static constexpr u16 kCostScaled = 0x8000; // another EE cycle rate: the interpreter scales the cost
-		static u32 Eighths(u16 cost) { return (cost & ~kCostScaled) * 8u; }
+		static u32 Eighths(u16 cost) { return cost * 8u; }
 	};
 	static_assert(sizeof(EEBlockHeader) == 64);
 
@@ -143,7 +144,7 @@ namespace NoJITImprovements
 
 	struct EeExecCtx
 	{
-		uptr eeMemBase = 0;
+		const vtlb_private::VTLBVirtual* vmap = nullptr;
 		const u8* codePages = nullptr;
 		u32* cpuBlockCycles = nullptr;
 		u32* lastBranchToPtr = nullptr;
