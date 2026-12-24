@@ -60,6 +60,12 @@ bool CsoFileReader::ValidateHeader(const CsoHeader& hdr, Error* error)
 		Error::SetString(error, "CSO frame size must be at least one sector.");
 		return false;
 	}
+	// Far above any real disc or CSO tool. A damaged header can ask for gigabytes of memory.
+	if (hdr.frame_size > 16 * 1024 * 1024 || hdr.align > 11 || hdr.total_bytes > 16ull * 1024 * 1024 * 1024)
+	{
+		Error::SetString(error, "CSO header is damaged.");
+		return false;
+	}
 
 	// All checks passed, this is a good CSO header.
 	return true;
@@ -140,19 +146,17 @@ bool CsoFileReader::ReadFileHeader(Error* error)
 bool CsoFileReader::InitializeBuffers(Error* error)
 {
 	// Round up, since part of a frame requires a full frame.
-	u32 numFrames = (u32)((m_totalSize + m_frameSize - 1) / m_frameSize);
+	const u64 indexSize = m_totalSize / m_frameSize + (m_totalSize % m_frameSize != 0) + 1;
+	if (indexSize > static_cast<u64>(FileSystem::FSize64(m_src)) / sizeof(u32))
+	{
+		Error::SetString(error, "CSO index is larger than the file.");
+		return false;
+	}
 
 	// We might read a bit of alignment too, so be prepared.
-	if (m_frameSize + (1 << m_indexShift) < CSO_READ_BUFFER_SIZE)
-	{
-		m_readBuffer = std::make_unique<u8[]>(CSO_READ_BUFFER_SIZE);
-	}
-	else
-	{
-		m_readBuffer = std::make_unique<u8[]>(m_frameSize + (1 << m_indexShift));
-	}
+	m_readBufferSize = std::max(m_frameSize + (1u << m_indexShift), CSO_READ_BUFFER_SIZE);
+	m_readBuffer = std::make_unique<u8[]>(m_readBufferSize);
 
-	const u32 indexSize = numFrames + 1;
 	m_index = std::make_unique<u32[]>(indexSize);
 	if (fread(m_index.get(), sizeof(u32), indexSize, m_src) != indexSize)
 	{
@@ -227,6 +231,12 @@ int CsoFileReader::ReadChunk(void* dst, s64 chunkID)
 	// Calculate where the compressed payload is (if compressed.)
 	const u64 frameRawPos = (u64)index0 << m_indexShift;
 	const u64 frameRawSize = (u64)(index1 - index0) << m_indexShift;
+	if (index1 < index0 || frameRawSize > m_readBufferSize)
+	{
+		if (IsNewFailure(chunkID))
+			Console.Error("CSO index is damaged.");
+		return 0;
+	}
 
 	if (!compressed)
 	{
@@ -235,7 +245,7 @@ int CsoFileReader::ReadChunk(void* dst, s64 chunkID)
 			if (frameRawPos >= m_file_cache_size)
 				return 0;
 
-			const size_t read_count = std::min<size_t>(m_file_cache_size - frameRawPos, frameRawSize);
+			const size_t read_count = std::min<size_t>(m_file_cache_size - frameRawPos, m_frameSize);
 			std::memcpy(dst, &m_file_cache[frameRawPos], read_count);
 			return static_cast<int>(read_count);
 		}
