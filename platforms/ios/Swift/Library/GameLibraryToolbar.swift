@@ -19,8 +19,18 @@ struct GameLibraryToolbar: ToolbarContent {
     // The bar drops a button that does not fit, so the logo and the text give way on a narrow screen.
     private var logoWidth: CGFloat {
         let width = coordinator.libraryContainerSize.width
-        return width > 0 ? min(154, max(80, width - 257)) : 154
+        return width > 0 ? min(154, max(80, width - 264)) : 154
     }
+
+#if ARMSX2_PS2_MODE
+    /// Neighbours share one piece of glass; this gives PS2 Mode its own.
+    @ToolbarContentBuilder
+    private var glassGap: some ToolbarContent {
+        if #available(iOS 26.0, *) {
+            ToolbarSpacer(.fixed, placement: .topBarTrailing)
+        }
+    }
+#endif
 
     var body: some ToolbarContent {
         ToolbarItem(id: "menu.gamesBrand", placement: .topBarLeading) {
@@ -114,6 +124,7 @@ struct GameLibraryToolbar: ToolbarContent {
             .accessibilityLabel(settings.localized("Library Layout"))
         }
 #else
+        glassGap
         ToolbarItem(id: "menu.ps2Mode", placement: .topBarTrailing) {
             Button {
                 PS2Mode.shared.enter()
@@ -124,13 +135,12 @@ struct GameLibraryToolbar: ToolbarContent {
                         controllerInput: controllerInput,
                         menuTabIsActive: menuTabIsActive
                     ))
-                    .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(settings.localized("PS2 Mode"))
         }
-        .withoutSharedGlass()
+        glassGap
 #endif
         ToolbarItem(id: "menu.more", placement: .topBarTrailing) {
             Menu {

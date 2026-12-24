@@ -533,16 +533,6 @@ func usesLargeLayout(windowSize: CGSize? = nil) -> Bool {
 }
 
 extension ToolbarContent {
-    /// For an item that draws its own shape: the system's glass stays off it.
-    @ToolbarContentBuilder
-    func withoutSharedGlass() -> some ToolbarContent {
-        if #available(iOS 26.0, *) {
-            sharedBackgroundVisibility(.hidden)
-        } else {
-            self
-        }
-    }
-
     /// Moves the item into the vertical bar when one is shown.
     @ToolbarContentBuilder
     func prefersVerticalBar() -> some ToolbarContent {
