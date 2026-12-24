@@ -323,7 +323,7 @@ final class PS2CardManager {
     private func replace(_ old: Card, with made: URL) async {
         let isReplaced = await controller.work(ps2Text("Replace")) {
             // Refused with a game open, or when the card there can't be kept first.
-            guard ARMSX2Bridge.backUpMemoryCard(atPath: old.file.path) else { return false }
+            guard PS2Saves.keep(old.file) else { return false }
             return (try? FileManager.default.replaceItemAt(old.file, withItemAt: made)) != nil
         }
         refresh()

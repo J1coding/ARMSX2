@@ -169,6 +169,12 @@ enum PS2Saves {
         return .ok
     }
 
+    /// Before another card takes its place.
+    static func keep(_ card: URL) -> Bool {
+        ARMSX2Bridge.areMemoryCardsClosed() && (ARMSX2Bridge.backUpMemoryCard(atPath: card.path)
+            || !PS2MemoryCard.isFormatted(card) && (try? keepUnformatted(card, of: card)) != nil)
+    }
+
     /// The core backs up formatted cards only, and one that lost its superblock may still hold saves:
     /// it is kept as it is beside those backups. One never written to has nothing to keep.
     private static func keepUnformatted(_ file: URL, of card: URL) throws {
