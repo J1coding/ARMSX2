@@ -73,6 +73,7 @@ struct DynamicBackgroundAppearanceSections: View {
     }
 
     private func saveDynamicAppearance() {
+        guard settings.appearance.dynamicAppearancePreferences != preferences else { return }
         settings.appearance.beginCustomThemeEditing()
         settings.appearance.dynamicAppearancePreferences = preferences
     }
