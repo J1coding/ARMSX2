@@ -28,7 +28,11 @@ class TestPcsx2PgoWiring(unittest.TestCase):
         self.assertIn('CMAKE_CXX_COMPILER_ID MATCHES "Clang"', cmake_text)
 
         # Instrumentation flags scoped cleanly to PCSX2_FLAGS / PCSX2
-        self.assertIn("target_compile_options(PCSX2_FLAGS INTERFACE -fprofile-generate)", cmake_text)
+        self.assertIn("target_compile_options(PCSX2_FLAGS INTERFACE -fprofile-generate ${PCSX2_PGO_NAMES})", cmake_text)
+        # Training and use must name file-local functions alike, or clang drops their profile without a word.
+        self.assertIn("set(PCSX2_PGO_NAMES -mllvm -static-func-full-module-prefix=false)", cmake_text)
+        use = cmake_text[cmake_text.index("set(PCSX2_PGO_USE_OPTIONS"):]
+        self.assertIn("${PCSX2_PGO_NAMES}", use[:use.index(")\n")])
         self.assertIn("target_link_options(PCSX2 PUBLIC -fprofile-generate)", cmake_text)
 
         # Profile-use flags: must pass -mllvm -disable-icp and preserve -mno-outline

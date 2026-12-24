@@ -77,8 +77,11 @@ if((PCSX2_PGO_GENERATE OR PCSX2_PGO_PROFILE) AND NOT CMAKE_CXX_COMPILER_ID MATCH
 	message(FATAL_ERROR "PCSX2_PGO_GENERATE / PCSX2_PGO_PROFILE require Clang or AppleClang.")
 endif()
 
+# File-local functions are keyed by source path. Without the folder, a profile also fits a checkout elsewhere;
+# with it, clang drops them all and says nothing. Training and use need the same setting.
+set(PCSX2_PGO_NAMES -mllvm -static-func-full-module-prefix=false)
 if(PCSX2_PGO_GENERATE)
-	target_compile_options(PCSX2_FLAGS INTERFACE -fprofile-generate)
+	target_compile_options(PCSX2_FLAGS INTERFACE -fprofile-generate ${PCSX2_PGO_NAMES})
 	target_link_options(PCSX2 PUBLIC -fprofile-generate)
 elseif(PCSX2_PGO_PROFILE)
 	if(NOT IS_ABSOLUTE "${PCSX2_PGO_PROFILE}" OR NOT EXISTS "${PCSX2_PGO_PROFILE}")
@@ -91,6 +94,7 @@ elseif(PCSX2_PGO_PROFILE)
 	set(PCSX2_PGO_USE_OPTIONS
 		"-fprofile-use=${PCSX2_PGO_PROFILE}"
 		-mllvm -disable-icp
+		${PCSX2_PGO_NAMES}
 		-Wno-profile-instr-out-of-date
 		-Wno-profile-instr-unprofiled
 	)
