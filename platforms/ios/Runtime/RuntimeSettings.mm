@@ -46,9 +46,11 @@ void ARMSX2EnsureIOSSpeedhackDefaults(SettingsInterface* si)
         si->SetBoolValue("EmuCore/Speedhacks", "vu1Instant", true);
         changed = true;
     }
-    // Without JIT, VU1 with exact math is too slow for most games.
-    if (DarwinMisc::iPSX2_FORCE_EE_INTERP && !si->ContainsValue("EmuCore/Speedhacks", "vu1FastMath")) {
+    // Without JIT, VU1 with exact math is too slow for most games. Once, also over the "off" that Reset wrote until build 270.
+    // At launch the app can't know yet if it gets JIT, where the setting does nothing.
+    if (!si->GetBoolValue("ARMSX2iOS/Migrations", "FastVU1V1", false)) {
         si->SetBoolValue("EmuCore/Speedhacks", "vu1FastMath", true);
+        si->SetBoolValue("ARMSX2iOS/Migrations", "FastVU1V1", true);
         changed = true;
     }
 
