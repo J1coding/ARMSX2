@@ -164,7 +164,9 @@ final class PS2Menus {
 
     func turn(to tab: Int) {
         guard controller.levels.count == 1, controller.levels[0].node.key == PS2Controller.browser, !controller.isBusy,
-              ui.tabs.indices.contains(tab), tab != ui.tab else { return }
+              controller.cardFlight?.opening != true, ui.tabs.indices.contains(tab), tab != ui.tab else { return }
+        // Only the cards' own page ends a card's way back.
+        controller.finishCardFlight()
         cursors[ui.tab] = controller.levels[0].focus
         ui.tab = tab
         ui.showsDetails = false
