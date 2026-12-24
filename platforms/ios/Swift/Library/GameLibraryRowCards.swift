@@ -120,6 +120,9 @@ struct GameLibraryControllerRow: View {
     @Environment(\.uiCardTitleColour) private var contentTextColour
     @Environment(\.uiCardSubtitleColour) private var subtitleColour
 
+    /// The accent is too pale beside the dark text of a light theme.
+    private var focusColour: Color { onAccent(contentTextColour) == .white ? contentTextColour : accentColour }
+
     var body: some View {
         return Button {
             actions.open(game)
@@ -186,7 +189,7 @@ struct GameLibraryControllerRow: View {
                         actions: actions,
                         foreground: game.isFavorite
                             ? .yellow
-                            : (controllerFocused ? accentColour : subtitleColour)
+                            : (controllerFocused ? focusColour : subtitleColour)
                     )
                 }
 
@@ -199,7 +202,7 @@ struct GameLibraryControllerRow: View {
                         .foregroundStyle(
                             running && !style.hideRunningIndicator
                                 ? accentColour
-                                : (controllerFocused ? accentColour : subtitleColour)
+                                : (controllerFocused ? focusColour : subtitleColour)
                         )
                         .font(.caption)
                         .accessibilityHidden(true)

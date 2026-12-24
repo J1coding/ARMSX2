@@ -126,8 +126,8 @@ extension SettingsStore.Appearance {
             ?? controllerNavigationAccentPalette.semanticAccentColor
     }
 
-    /// The light themes, whose text is dark.
-    var usesDarkText: Bool { controllerTextAppearance.contentColor.map(onAccent) == .white }
+    /// The light themes, whose text is dark. Some dark themes have dark menu text too, but light text in the game list.
+    var usesDarkText: Bool { onAccent(controllerCardTitleColor) == .white }
 
     var controllerTextAppearance: ControllerTextAppearance {
         let presetText = controllerEffectiveThemePreset.textOverrides
