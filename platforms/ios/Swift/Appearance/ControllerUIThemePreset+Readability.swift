@@ -300,8 +300,13 @@ extension ControllerUIThemePreset {
         primary: Color,
         secondary: Color
     ) -> ControllerUIThemeReadabilityOverrides {
-        ControllerUIThemeReadabilityOverrides(
+        // Its palette would give dark text.
+        let text = self == .classicPS1 ? primary : nil
+        return ControllerUIThemeReadabilityOverrides(
+            normal: text,
             secondary: secondary,
+            title: text,
+            focused: text,
             tabSubtitle: secondary,
             cardTitle: primary,
             cardSubtitle: secondary,
