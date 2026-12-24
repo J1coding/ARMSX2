@@ -70,7 +70,6 @@ struct ControllerGameContextMenu: View {
     @Environment(\.uiCriticalTextColour) private var criticalTextColour
     @Environment(\.menuControllerInputRouter) private var environmentControllerInput
 
-    /// Red text sits on a dark row, to be readable over every cover.
     private var criticalRowColour: Color { SettingsStore.shared.appearance.criticalRowColor }
 
     private var feedbackInput: MenuControllerInputRouter? {
@@ -339,12 +338,14 @@ struct ControllerGameContextMenu: View {
                     ? criticalRowColour
                     : (isSelected ? .white : contentTextColour)
             )
+            // Red text fades over a bright cover without it.
+            .shadow(color: .black.opacity(item.isDestructive ? 0.7 : 0), radius: 3)
             .padding(.horizontal, isCompact ? 10 : 14)
             .frame(minHeight: isCompact ? 42 : 46)
             .contentShape(Rectangle())
             .background {
                 RoundedRectangle(cornerRadius: isCompact ? 11 : 14, style: .continuous)
-                    .fill(item.isDestructive ? OverlayTheme.scrimBase.opacity(0.78) : isSelected ? .black.opacity(0.28) : .clear)
+                    .fill(isSelected ? .black.opacity(0.28) : .clear)
             }
             .controllerFocusBoxPresentation(
                 isVisible: isSelected,
