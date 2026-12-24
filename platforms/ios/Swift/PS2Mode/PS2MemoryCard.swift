@@ -306,8 +306,16 @@ struct PS2MemoryCard {
 
     private static func files(in folder: URL) -> [Entry] {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
-        return names.filter { !$0.hasPrefix(ownPrefix) }.sorted().map { name in
-            let url = folder.appendingPathComponent(name), isFolder = isFolder(url)
+        // The core opens every file by its cleaned name. An import gives a file the card's own, and the core renames it
+        // when a game starts, unless that game has saved the file since.
+        var chosen: [String: String] = [:]
+        for name in names.sorted() where !name.hasPrefix(ownPrefix) {
+            let url = folder.appendingPathComponent(name), clean = isFolder(url) ? name : cleaned(name)
+            let isEmpty = (try? FileManager.default.attributesOfItem(atPath: folder.appendingPathComponent(clean).path))?[.size] as? Int ?? 0 == 0
+            if chosen[clean] == nil || (name == clean) != isEmpty { chosen[clean] = name }
+        }
+        return chosen.sorted { $0.key < $1.key }.map { name, onDisk in
+            let url = folder.appendingPathComponent(onDisk), isFolder = isFolder(url)
             let facts = try? FileManager.default.attributesOfItem(atPath: url.path)
             // The core keeps a folder's own entry, its attributes first, beside its files when it is not a plain one.
             let own = isFolder ? (try? Data(contentsOf: url.appendingPathComponent("_pcsx2_meta_directory"))).map { [UInt8]($0.prefix(2)) } : nil

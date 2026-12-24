@@ -280,6 +280,18 @@ enum ARMSX2Bridge {
             precondition(PS2Saves.copy(one, from: card("odd.ps2", cardImage(odd)), to: to) == .ok && held(to)["\(one)/a_b__"] == [1, 2])
         }
 
+        // An imported save's files have the names of the card itself, GTA III's with dots at the end. They count as the
+        // core's names, over the empty file the core may have left there, but not over what a game has saved since.
+        for (left, newer) in [(nil, false), ([], false), ([9], true)] as [([UInt8]?, Bool)] {
+            let from = folderCard("imported.ps2", a), place = from.appendingPathComponent("\(one)/1 'S.A.M.'")
+            try! Data([1, 2]).write(to: URL(fileURLWithPath: place.path + "..."))
+            if let left { try! Data(left).write(to: URL(fileURLWithPath: place.path + "___")) }
+            for to in [card("dots1.ps2", cardImage(c)), folderCard("dots2.ps2", c)] {
+                precondition(PS2Saves.copy(one, from: from, to: to) == .ok && held(to)["\(one)/1 'S.A.M.'___"] == (newer ? [9] : [1, 2]))
+                precondition(held(to).count == a.count + 1 + c.count)
+            }
+        }
+
         // A card with 7,500 KB on it takes no 600 KB save.
         let full = save("BASLUS-11111full", "Full", size: 7_500 * 1_024, seed: 4), large = save("BASLUS-22222large", "Large", size: 600 * 1_024, seed: 5)
         for to in [card("full1.ps2", cardImage(full)), folderCard("full2.ps2", full)] {
