@@ -19,7 +19,7 @@ struct GameLibraryToolbar: ToolbarContent {
     // The bar drops a button that does not fit, so the logo and the text give way on a narrow screen.
     private var logoWidth: CGFloat {
         let width = coordinator.libraryContainerSize.width
-        return width > 0 ? min(154, max(80, width - 264)) : 154
+        return width > 0 ? min(154, max(80, width - 268)) : 154
     }
 
 #if ARMSX2_PS2_MODE
@@ -135,6 +135,7 @@ struct GameLibraryToolbar: ToolbarContent {
                         controllerInput: controllerInput,
                         menuTabIsActive: menuTabIsActive
                     ))
+                    .frame(width: 40)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
