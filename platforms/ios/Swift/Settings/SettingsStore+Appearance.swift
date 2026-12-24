@@ -126,6 +126,9 @@ extension SettingsStore.Appearance {
             ?? controllerNavigationAccentPalette.semanticAccentColor
     }
 
+    /// The light themes, whose text is dark.
+    var usesDarkText: Bool { controllerTextAppearance.contentColor.map(onAccent) == .white }
+
     var controllerTextAppearance: ControllerTextAppearance {
         let presetText = controllerEffectiveThemePreset.textOverrides
         let readability = controllerEffectiveThemePreset.readabilityOverrides
