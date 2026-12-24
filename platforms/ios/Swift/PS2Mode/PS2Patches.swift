@@ -1,7 +1,7 @@
 // PS2Patches.swift — a game's patches and cheats in PS2 Mode: downloaded, imported, and switched one by one
 // SPDX-License-Identifier: GPL-3.0+
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 import Foundation
 import UIKit
 

@@ -43,8 +43,7 @@ final class GameplayShortcutCoordinator {
                 )
             }
         case .enableFastForward:
-            settings.fastForwardScalar = 10.0
-            settings.setRuntimeFastForwardEnabled(true)
+            settings.setRuntimeFastForwardEnabled(true, percent: 1_000)
             feedback.presentStatusMessage(settings.localized("Fast Forward: ON (1000%)"))
         case .disableFastForward:
             session.runtimeShortcutSpeedPercent = 100
@@ -99,14 +98,13 @@ final class GameplayShortcutCoordinator {
     @discardableResult
     private func adjustActiveEmulationSpeed(byPercent delta: Int) -> Int? {
         if ARMSX2Bridge.limiterMode() == 1 {
-            let currentPercent = Int((settings.fastForwardScalar * 100).rounded())
+            let currentPercent = Int(ARMSX2Bridge.runtimeFastForwardPercent())
             let nextPercent = min(
                 max(currentPercent + delta, 125),
                 1_000
             )
             guard nextPercent != currentPercent else { return nil }
-            settings.fastForwardScalar = Float(nextPercent) / 100.0
-            settings.setRuntimeFastForwardEnabled(true)
+            settings.setRuntimeFastForwardEnabled(true, percent: nextPercent)
             return nextPercent
         }
 
@@ -136,14 +134,14 @@ final class GameplayShortcutCoordinator {
         let slot = quick.slot
         saveStateUndo.finishIfTouching(slot: slot)
         beginSaveStateShortcutOperation()
-        ARMSX2Bridge.saveState(toSlot: slot) { [self] success, backupToken in
+        ARMSX2Bridge.saveState(toSlot: slot) { [self] success, backupToken, problem in
             Task { @MainActor in
                 finishSaveStateShortcutOperation()
                 guard success,
                       let saved = ARMSX2Bridge.saveStateSlots().first(where: { $0.slot == slot })
                         .map(SaveStateFile.init) else {
                     feedback.presentImportantStatusMessage(
-                        "\(settings.localized("Quick Save")): \(settings.localized("Try again after gameplay has fully loaded."))"
+                        "\(settings.localized("Quick Save")): \(settings.localized(problem ?? "Try again after gameplay has fully loaded."))"
                     )
                     return
                 }
@@ -194,7 +192,7 @@ final class GameplayShortcutCoordinator {
             fromSlot: quick.slot,
             expectedModified: quick.modifiedDate,
             keepingUndo: true
-        ) { [self] success, undoPath in
+        ) { [self] success, undoPath, problem in
             Task { @MainActor in
                 finishSaveStateShortcutOperation()
                 if success, let undoPath {
@@ -207,7 +205,7 @@ final class GameplayShortcutCoordinator {
                     )
                 } else if !success {
                     feedback.presentImportantStatusMessage(
-                        "\(settings.localized("Quick Save")): \(settings.localized("Make sure it has a saved state first."))"
+                        "\(settings.localized("Quick Save")): \(settings.localized(problem ?? "Make sure it has a saved state first."))"
                     )
                 }
             }
@@ -236,8 +234,8 @@ final class GameplayShortcutCoordinator {
 
     func undoSaveStateAction() {
         guard saveStateUndo.item != nil else { return }
-        saveStateUndo.undo { [self] ok in
-            if !ok { feedback.presentImportantStatusMessage(settings.localized("Could not undo.")) }
+        saveStateUndo.undo { [self] ok, problem in
+            if !ok { feedback.presentImportantStatusMessage(settings.localized(problem ?? "Could not undo.")) }
         }
     }
 

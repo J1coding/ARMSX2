@@ -1,7 +1,7 @@
 // PS2Keyboard.swift — the on-screen keyboard PS2 Mode types with
 // SPDX-License-Identifier: GPL-3.0+
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 import Foundation
 
 /// Letters, capitals, accents and symbols in rows of ten, with a last row of wide keys.

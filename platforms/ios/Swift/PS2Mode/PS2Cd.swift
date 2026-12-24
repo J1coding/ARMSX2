@@ -1,7 +1,7 @@
 // PS2Cd.swift — the CD Player: music as audio CDs, one for each folder of songs
 // SPDX-License-Identifier: GPL-3.0+
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 import AVFoundation
 import simd
 import UIKit

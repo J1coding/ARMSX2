@@ -23,17 +23,17 @@ final class UserDefaults {
 @main struct Checks {
     @MainActor static func main() {
         let names = GameDisplayNameStore.shared
-        func shown() -> String { names.displayName(for: "a.iso", fallback: "a") }
-        names.setDisplayName("Mine", for: "a.iso", fallback: "a")
+        func shown() -> String { names.displayName(for: "a.iso") }
+        names.setDisplayName("Mine", for: "a.iso")
         precondition(shown() == "Mine")
         GameDisplayNameStore.showsCustomNames = false
         precondition(shown() == "a")
         // Rename opens with the given name all the same: leaving it as it is keeps it.
         precondition(names.givenName(for: "a.iso") == "Mine")
-        names.setDisplayName(names.givenName(for: "a.iso")!, for: "a.iso", fallback: "a")
+        names.setDisplayName(names.givenName(for: "a.iso")!, for: "a.iso")
         GameDisplayNameStore.showsCustomNames = true
         precondition(shown() == "Mine")
-        names.setDisplayName("a", for: "a.iso", fallback: "a")
+        names.setDisplayName("a", for: "a.iso")
         precondition(shown() == "a")
         print("OK")
     }
@@ -47,7 +47,7 @@ class TestCustomNames(unittest.TestCase):
             checks = Path(folder) / "Checks.swift"
             checks.write_text(CHECKS, encoding="utf-8")
             binary = Path(folder) / "ps2-names-checks"
-            built = subprocess.run(["xcrun", "swiftc", "-swift-version", "6", "-parse-as-library", "-o", str(binary),
+            built = subprocess.run(["xcrun", "swiftc", "-D", "ARMSX2_PS2_MODE", "-swift-version", "6", "-parse-as-library", "-o", str(binary),
                                     str(SWIFT / "Library" / "GameDisplayNameStore.swift"), str(checks)], capture_output=True, text=True)
             self.assertEqual(built.returncode, 0, built.stderr)
             ran = subprocess.run([str(binary)], capture_output=True, text=True)

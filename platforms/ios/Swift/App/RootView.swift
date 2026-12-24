@@ -82,6 +82,7 @@ private final class RootAlertWindowAnchor: UIView {
 
 private enum RootControllerAlertKind: Equatable {
     case fileImport
+    case copying
     case bios
     case restartVM
 #if !ARMSX2_APP_STORE
@@ -107,7 +108,7 @@ struct RootView: View {
     @State private var settings = SettingsStore.shared
     @State private var frameRates = UIFrameRateSettings.shared
     @State private var fileImporter = FileImportHandler.shared
-#if ARMSX2_APP_STORE
+#if !ARMSX2_PS2_MODE
     @State private var showBootSplash = !GameSession.shared.automaticGameStartupPending
 #else
     @State private var ps2Mode = PS2Mode.shared
@@ -142,7 +143,7 @@ struct RootView: View {
 
     /// PS2 Mode stands in place of the library.
     private var libraryIsReplaced: Bool {
-#if ARMSX2_APP_STORE
+#if !ARMSX2_PS2_MODE
         false
 #else
         ps2Mode.isActive
@@ -268,7 +269,7 @@ struct RootView: View {
                 .zIndex(100)
             }
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
             if menuScreenActive, !session.automaticGameStartupPending,
                let ps2Session = ps2Mode.session {
                 PS2ModeView(
@@ -379,6 +380,8 @@ struct RootView: View {
             switch kind {
             case .fileImport, .bios, .restartVM, .libraryExport:
                 MenuAudioPackManager.shared.playEvent(.uiToast)
+            case .copying:
+                break
 #if !ARMSX2_APP_STORE
             case .jitInitial, .jitFinal:
                 break
@@ -447,7 +450,7 @@ struct RootView: View {
         }
     }
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
     /// Leaving PS2 Mode plays the app's intro, as opening the app does.
     @MainActor
     private func showBootSplashAgain() {
@@ -464,6 +467,7 @@ struct RootView: View {
             ControllerNavigationAlert(
                 title: controllerAlertTitle(for: kind),
                 stacksActions: ControllerPrompt.shared.request?.stacked == true,
+                progress: kind == .copying ? fileImporter.copying : nil,
                 message: controllerAlertMessage(for: kind),
                 actions: controllerAlertActions(for: kind),
                 selectedIndex: rootControllerAlertSelection,
@@ -498,7 +502,10 @@ struct RootView: View {
         }
 #endif
         if session.pendingRestartGame != nil { return .restartVM }
-        if fileImporter.showImportAlert { return .fileImport }
+        if menuPresentationActive {
+            if fileImporter.showImportAlert { return .fileImport }
+            if fileImporter.copying != nil { return .copying }
+        }
         if session.bootDisclaimerMessage != nil { return .bios }
         if appState.pendingLibraryExport != nil { return .libraryExport }
         return nil
@@ -559,8 +566,9 @@ struct RootView: View {
     ) -> String {
         switch kind {
         case .fileImport: settings.localized("File Import")
+        case .copying: settings.localized("Copying…")
         case .bios: settings.localized(session.bootDisclaimerTitle)
-        case .restartVM: settings.localized("Restart game?")
+        case .restartVM: settings.localized("Close Running Game?")
 #if !ARMSX2_APP_STORE
         case .jitInitial, .jitFinal:
             "⚠️ \(settings.localized("JIT Access Not Detected"))"
@@ -582,12 +590,12 @@ struct RootView: View {
         switch kind {
         case .fileImport:
             settings.localized(fileImporter.lastImportMessage ?? "")
+        case .copying:
+            ""
         case .bios:
-            settings.localized(
-                session.bootDisclaimerMessage ?? "BIOS not yet imported."
-            )
+            session.bootDisclaimerMessage ?? ""
         case .restartVM:
-            "\(settings.localized("VM is currently running."))\n\(settings.localized("Shut down and start")) \(((session.pendingRestartGame ?? "") as NSString).lastPathComponent)?"
+            session.replaceRunningQuestion(startsWith: session.pendingRestartGame)
 #if !ARMSX2_APP_STORE
         case .jitInitial:
             settings.localized(
@@ -631,14 +639,21 @@ struct RootView: View {
                     isDestructive: $0.element.isDestructive
                 )
             }
+        case .bios where session.bootDisclaimerOffersBIOS:
+            [
+                .init(id: "cancel", title: settings.localized("Cancel")),
+                .init(id: "import", title: settings.localized("Import BIOS")),
+            ]
         case .fileImport, .bios:
             [.init(id: "ok", title: settings.localized("OK"))]
+        case .copying:
+            [.init(id: "cancel", title: settings.localized("Cancel"))]
         case .restartVM:
             [
                 .init(id: "cancel", title: settings.localized("Cancel")),
                 .init(
                     id: "restart",
-                    title: settings.localized("Restart"),
+                    title: settings.localized("Close and Start"),
                     isDestructive: true
                 ),
             ]
@@ -725,6 +740,14 @@ struct RootView: View {
         switch kind {
         case .fileImport, .bios:
             closeControllerAlert(kind, feedback: .activate)
+            // Only the BIOS offer has a second button.
+            if index == 1 {
+                selectedMenuTab = 1
+                restoreControllerFocusAfterModeHandoff()
+            }
+        case .copying:
+            fileImporter.copying?.cancel()
+            menuControllerInput.playFeedback(.back)
         case .restartVM:
             if index == 0 {
                 session.pendingRestartGame = nil
@@ -772,7 +795,7 @@ struct RootView: View {
             }
         case .libraryExport:
             if index == 1, let callback = appState.pendingLibraryExport {
-                ARMSX2DeepLinkHandler.performLibraryExport(callback: callback)
+                Task { await ARMSX2DeepLinkHandler.performLibraryExport(callback: callback) }
             }
             appState.pendingLibraryExport = nil
             menuControllerInput.playFeedback(index == 1 ? .activate : .back)
@@ -796,7 +819,7 @@ struct RootView: View {
                 menuControllerInput.requestLibraryEntry(preferLast: true)
             } else {
                 _ = menuControllerInput.requestNavigationSessionEntry(
-                    preferLast: true,
+                    preferLast: false,
                     matchingScopePrefix: selectedMenuTab == 1
                         ? "menu.bios"
                         : "settings."
@@ -810,6 +833,9 @@ struct RootView: View {
         switch kind {
         case .fileImport, .bios, .restartVM, .libraryExport:
             closeControllerAlert(kind, feedback: .back)
+        // Only its button stops a copy, not a tap beside the panel.
+        case .copying:
+            menuControllerInput.playFeedback(.boundary)
 #if !ARMSX2_APP_STORE
         case .jitInitial, .jitFinal:
             showNoJITFinalConfirmation = false
@@ -833,6 +859,8 @@ struct RootView: View {
         switch kind {
         case .fileImport:
             fileImporter.showImportAlert = false
+        case .copying:
+            break
         case .bios:
             session.bootDisclaimerMessage = nil
         case .restartVM:

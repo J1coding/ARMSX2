@@ -1,7 +1,7 @@
 // PS2History.swift — the games started, kept as the PS2 keeps its play history
 // SPDX-License-Identifier: GPL-3.0+
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 import Foundation
 
 /// The console's play history, which its startup builds the towers from: up to 21 games and how many

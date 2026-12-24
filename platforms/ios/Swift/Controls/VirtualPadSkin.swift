@@ -37,7 +37,7 @@ enum VirtualPadSkin: Int, CaseIterable, Identifiable {
     var label: String {
         switch self {
         case .armsx2Refresh:
-            return "White Colored"
+            return "White Coloured"
         case .pearlFrost:
             return "Pearl Frost"
         case .crispVector:
@@ -51,9 +51,9 @@ enum VirtualPadSkin: Int, CaseIterable, Identifiable {
         case .whiteDS:
             return "White DS"
         case .whiteFullColorButton:
-            return "White Full Color Button"
+            return "White Full Colour Button"
         case .blackColored:
-            return "Black Colored"
+            return "Black Coloured"
         case .blackDS:
             return "Black DS"
         case .blackWhite:
@@ -64,21 +64,6 @@ enum VirtualPadSkin: Int, CaseIterable, Identifiable {
             return "Black"
         case .xbox:
             return "Xbox"
-        }
-    }
-
-    var detail: String {
-        switch self {
-        case .armsx2Refresh:
-            return "Uses the bundled white controller art as the default on-screen pad."
-        case .crispVector:
-            return "Draws the pad in SwiftUI for sharper outlines at any screen scale."
-        case .custom:
-            return "Loads user-imported button images or a full portrait/landscape skin from the custom skin folder."
-        case .legacyRefresh:
-            return "Uses the previous ARMSX2 refresh controller art."
-        case .pearlFrost, .fullWhite, .whiteDS, .whiteFullColorButton, .blackColored, .blackDS, .blackWhite, .liquidGlass, .black, .xbox:
-            return "Uses a bundled controller skin."
         }
     }
 

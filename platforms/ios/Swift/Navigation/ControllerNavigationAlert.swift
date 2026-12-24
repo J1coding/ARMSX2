@@ -23,6 +23,7 @@ struct ControllerNavigationAlert: View {
     var dimsBackground = true
     var bottomMargin: CGFloat = 0
     var stacksActions = false
+    var progress: Progress? = nil
     let message: String
     let actions: [ControllerNavigationAlertAction]
     let selectedIndex: Int
@@ -39,6 +40,9 @@ struct ControllerNavigationAlert: View {
         controllerInput?.hasConnectedController == true
             && controllerInput?.isControllerNavigationEnabled == true
     }
+
+    /// A question's few answers look like buttons. A long menu stays a list.
+    private var showsButtonShapes: Bool { showsActionButtonBackgrounds || actions.count < 4 }
 
     var body: some View {
         GeometryReader { proxy in
@@ -130,6 +134,11 @@ struct ControllerNavigationAlert: View {
                     .foregroundStyle(contentColour.opacity(0.84))
                     .fixedSize(horizontal: false, vertical: true)
             }
+            if let progress {
+                ProgressView(progress)
+                    .foregroundStyle(contentColour)
+                    .tint(accentColour)
+            }
             if actions.count == 2, !stacksActions {
                 HStack(spacing: 6) { alertActionButtons(isCompact: isCompact) }
             } else if scrolls {
@@ -166,9 +175,8 @@ struct ControllerNavigationAlert: View {
                                 Image(systemName: systemImage)
                                     .font(.body.weight(.semibold))
                                     .foregroundStyle(
-                                        action.isDestructive
-                                            ? criticalTextColour
-                                            : accentColour
+                                        showsButtonShapes && action.isDestructive ? .white
+                                            : action.isDestructive ? criticalTextColour : accentColour
                                     )
                                     .frame(width: 22)
                             }
@@ -178,19 +186,19 @@ struct ControllerNavigationAlert: View {
                                     .weight(isSelected ? .semibold : .regular)
                             )
                             .controllerFocusedTextColor(
-                                normal: action.isDestructive
+                                normal: action.isDestructive && !showsButtonShapes
                                     ? criticalTextColour
                                     : contentColour,
                                 allowsFocusedBlue: false
                             )
                             if action.systemImage != nil
-                                || !showsActionButtonBackgrounds {
+                                || !showsButtonShapes {
                                 Spacer(minLength: 0)
                             }
                         }
                             .frame(
                                 maxWidth: .infinity,
-                                alignment: showsActionButtonBackgrounds
+                                alignment: showsButtonShapes
                                     ? .center
                                     : .leading
                             )
@@ -207,17 +215,14 @@ struct ControllerNavigationAlert: View {
                             .background {
                                 RoundedRectangle(cornerRadius: 11, style: .continuous)
                                     .fill(
-                                        showsActionButtonBackgrounds
-                                            ? buttonTint.opacity(
-                                                isSelected ? 0.30 : 0.14
-                                            )
-                                            : (isSelected
-                                                ? Color.black.opacity(0.24)
-                                                : .clear)
+                                        showsButtonShapes
+                                            ? action.isDestructive ? AnyShapeStyle(OverlayTheme.stopRed)
+                                                : AnyShapeStyle(isSelected ? .black.opacity(0.24) : buttonTint.opacity(0.14))
+                                            : AnyShapeStyle(isSelected ? Color.black.opacity(0.24) : .clear)
                                     )
                             }
                             .overlay {
-                                if showsActionButtonBackgrounds {
+                                if showsButtonShapes {
                                     RoundedRectangle(
                                         cornerRadius: 11,
                                         style: .continuous
@@ -232,7 +237,7 @@ struct ControllerNavigationAlert: View {
                     .controllerAccessibilityActionTarget(
                         id: "alert.action.\(action.id)",
                         label: action.title,
-                        focusedColor: action.isDestructive
+                        focusedColor: action.isDestructive && !showsButtonShapes
                             ? criticalTextColour
                             : contentColour,
                         activationFeedback: action.activationFeedback

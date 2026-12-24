@@ -38,7 +38,7 @@ static dispatch_queue_t ARMSX2AchievementSoundQueue() {
 }
 @end
 
-#ifndef ARMSX2_APP_STORE
+#ifdef ARMSX2_PS2_MODE
 // The player's own sound for an unlock: the one file in Documents/unlock-sound, chosen in PS2 Mode. Not
 // by a path in the settings, which an update of the app would break.
 static NSURL* ARMSX2OwnUnlockSound() {
@@ -59,7 +59,7 @@ bool PlaySoundAsync(const char* path) {
         return false;
 
     NSURL* url = [NSURL fileURLWithPath:nspath];
-#ifndef ARMSX2_APP_STORE
+#ifdef ARMSX2_PS2_MODE
     if ([nspath.lastPathComponent isEqualToString:@"unlock.wav"])
         url = ARMSX2OwnUnlockSound() ?: url;
 #endif

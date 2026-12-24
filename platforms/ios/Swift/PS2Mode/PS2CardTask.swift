@@ -1,7 +1,7 @@
 // PS2CardTask.swift — a save copied or deleted, or a card formatted, on its own page
 // SPDX-License-Identifier: GPL-3.0+
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 import Foundation
 
 /// Asked and shown in place, as the BIOS does it: a copy's destination, then "Are you sure?" (and, when

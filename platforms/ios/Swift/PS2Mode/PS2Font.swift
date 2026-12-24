@@ -1,7 +1,7 @@
 // PS2Font.swift — the PS2 menu's letters, drawn from the BIOS's own sheet
 // SPDX-License-Identifier: GPL-3.0+
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 /// FNTASCII's 32x40 cells, each glyph cut from half a texel left of its ink to a texel and a half
 /// right of it and drawn 1:1, the next starting 3 pixels before the last one ends; a space is 13.
 /// Characters the sheet lacks show as '?'.

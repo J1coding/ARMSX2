@@ -37,7 +37,7 @@ struct PadCustomButtonEditor: View {
                     SwatchGrid(values: PadCustomButton.symbols, isSelected: { $0 == button.symbol }) {
                         button.symbol = $0
                     } label: { symbol in
-                        Image(systemName: symbol).font(.title3)
+                        SwatchIcon(symbol: symbol)
                     }
                 }
                 switch button.action {
@@ -79,6 +79,7 @@ struct PadCustomButtonEditor: View {
             onContextMenu: SettingsNavigator.shared.showFocusedInfo,
             declaredTargetOrder: order
         )
+        .contextMenuPanelTextAppearance(text: .white)
     }
 
     private var title: String {

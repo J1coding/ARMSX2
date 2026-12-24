@@ -1,7 +1,7 @@
 // PS2Stage.swift — the room behind System Configuration: the tunnel, the clock's rods and the cubes
 // SPDX-License-Identifier: GPL-3.0+
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 import Foundation
 import simd
 

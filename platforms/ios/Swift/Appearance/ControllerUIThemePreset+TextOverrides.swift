@@ -7,13 +7,11 @@ extension ControllerUIThemePreset {
     var textOverrides: ControllerUIThemeTextOverrides? {
         switch self {
         case .defaultTheme, .purpleMilk, .henyBlue:
-            let blue = rgb(0x57B8F9)
+            // Blue text is hard to read on the blue ring of the selected row.
             return text(
-                // Body and card copy remain white while selection and value
-                // accents retain Heny Blue.
                 normal: .white,
                 secondary: .white.opacity(0.72),
-                focused: blue,
+                focused: .white,
                 title: .white
             )
         case .neon:

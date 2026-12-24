@@ -1,4 +1,4 @@
-// GameLibraryToolbar.swift — the library's Boot BIOS, Import, PS2 Mode (App Store: Layout) and More toolbar items
+// GameLibraryToolbar.swift — the library's Boot BIOS, Import, PS2 Mode (without it: Layout) and More toolbar items
 // SPDX-License-Identifier: GPL-3.0+
 
 import SwiftUI
@@ -77,6 +77,15 @@ struct GameLibraryToolbar: ToolbarContent {
                     library.arrangement.beginEditing()
                 }
                 .disabled(libraryIsEmpty)
+                Picker(selection: Binding(
+                    get: { library.arrangement.sort }, set: { library.arrangement.sort(by: $0) }
+                )) {
+                    ForEach(library.arrangement.sorts, id: \.title) { Text(settings.localized($0.title)).tag($0.sort) }
+                } label: {
+                    Label(settings.localized("Sort"), systemImage: "arrow.up.arrow.down")
+                }
+                .pickerStyle(.menu)
+                .disabled(libraryIsEmpty)
             } label: {
                 Image(systemName: "plus")
                     .modifier(coordinator.controllerToolbarFocus(
@@ -89,7 +98,7 @@ struct GameLibraryToolbar: ToolbarContent {
             .accessibilityLabel(settings.localized("Add"))
         }
         .prefersVerticalBar()
-#if ARMSX2_APP_STORE
+#if !ARMSX2_PS2_MODE
         ToolbarItem(id: "menu.layout", placement: .topBarTrailing) {
             Menu {
                 layoutItems
@@ -125,10 +134,20 @@ struct GameLibraryToolbar: ToolbarContent {
 #endif
         ToolbarItem(id: "menu.more", placement: .topBarTrailing) {
             Menu {
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
                 layoutItems
                 Divider()
 #endif
+                Button {
+                    coordinator.presentMenuPanel {
+                        coordinator.openSearch()
+                    }
+                } label: {
+                    Label(settings.localized("Search Games"), systemImage: "magnifyingglass")
+                }
+                .disabled(libraryIsEmpty)
+                Divider()
+
                 Button {
                     coordinator.presentMenuPanel {
                         coordinator.pendingCoverGameName = nil
@@ -138,12 +157,16 @@ struct GameLibraryToolbar: ToolbarContent {
                     Label(settings.localized("Import Local Covers"), systemImage: "photo.badge.plus")
                 }
 
-                Button {
-                    library.downloadMissingCovers()
-                } label: {
-                    Label(settings.localized("Download Missing Covers"), systemImage: "icloud.and.arrow.down")
+                if coverStore.downloadProgress != nil {
+                    Button(settings.localized("Stop Download"), systemImage: "xmark.circle", action: library.stopCoverDownload)
+                } else {
+                    Button {
+                        library.downloadMissingCovers()
+                    } label: {
+                        Label(settings.localized("Download Missing Covers"), systemImage: "icloud.and.arrow.down")
+                    }
+                    .disabled(coverStore.isDownloadingCovers || libraryIsEmpty)
                 }
-                .disabled(coverStore.isDownloadingCovers || libraryIsEmpty)
 
                 Button {
                     coordinator.presentMenuPanel {
@@ -156,10 +179,10 @@ struct GameLibraryToolbar: ToolbarContent {
 
                 Button {
                     coordinator.presentMenuPanel {
-                        coverStore.resetCoverURLTemplate()
+                        coordinator.askToResetCoverSource()
                     }
                 } label: {
-                    Label(settings.localized("Reset Cover Template"), systemImage: "arrow.counterclockwise")
+                    Label(settings.localized("Reset Cover Source"), systemImage: "arrow.counterclockwise")
                 }
                 Divider()
                 Button {

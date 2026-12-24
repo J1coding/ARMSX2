@@ -26,47 +26,12 @@ struct DynamicBackgroundAppearanceSections: View {
                            info: "An animated background drawn live. Uses a little more battery than a picture. When off, your theme stays as a still picture.",
                            default: true)
 
-            HStack(spacing: 8) {
-                Picker(
-                    settings.localized("Background Style"),
-                    selection: styleBinding
-                ) {
-                    ForEach(DynamicBackgroundStyle.allCases) { style in
-                        Label(
-                            settings.localized(style.title),
-                            systemImage: style.systemImage
-                        )
-                        .tag(style)
-                    }
-                }
-                .pickerStyle(.menu)
-                .settingsMenuTint()
-                .buttonStyle(.plain)
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                SettingsValueStepButtons(
-                    previousAccessibilityLabel: settings.localized(
-                        "Previous Background Style"
-                    ),
-                    nextAccessibilityLabel: settings.localized(
-                        "Next Background Style"
-                    ),
-                    canSelectPrevious: canSelectPreviousStyle,
-                    canSelectNext: canSelectNextStyle,
-                    selectPrevious: { moveStyle(by: -1) },
-                    selectNext: { moveStyle(by: 1) }
-                )
-            }
-            .padding(.vertical, 6)
-            .controllerAccessibilityOptionsPickerTarget(
-                id: nil,
-                label: settings.localized("Background Style"),
+            AppearanceStepPickerRow(
+                title: settings.localized("Background Style"), id: "settings.appearance.background-style",
                 selection: styleBinding,
-                options: DynamicBackgroundStyle.allCases.map {
-                    (id: $0, title: settings.localized($0.title))
-                }
+                options: DynamicBackgroundStyle.allCases.map { (id: $0, title: settings.localized($0.title)) },
+                icon: \.systemImage
             )
-            .settingsRow("settings.appearance.background-style")
 
             SettingsButton("Colours & Effects", id: "settings.appearance.colours-effects",
                            icon: "paintpalette.fill", line: paletteSummary,
@@ -81,6 +46,7 @@ struct DynamicBackgroundAppearanceSections: View {
                     onSaveAppearance: saveDynamicAppearance
                 )
                 .presentationDetents([.large])
+                .contextMenuPanelTextAppearance(text: .white)
             }
 
             SettingsLink(.appearanceBackground, id: "settings.appearance.background-options",
@@ -107,6 +73,7 @@ struct DynamicBackgroundAppearanceSections: View {
     }
 
     private func saveDynamicAppearance() {
+        guard settings.appearance.dynamicAppearancePreferences != preferences else { return }
         settings.appearance.beginCustomThemeEditing()
         settings.appearance.dynamicAppearancePreferences = preferences
     }
@@ -125,36 +92,6 @@ struct DynamicBackgroundAppearanceSections: View {
         )
     }
 
-    private var selectedStyleIndex: Int? {
-        DynamicBackgroundStyle.allCases.firstIndex(
-            of: preferences.dynamicBackground
-        )
-    }
-
-    private var canSelectPreviousStyle: Bool {
-        guard let selectedStyleIndex else { return false }
-        return selectedStyleIndex > DynamicBackgroundStyle.allCases.startIndex
-    }
-
-    private var canSelectNextStyle: Bool {
-        guard let selectedStyleIndex else { return false }
-        return selectedStyleIndex
-            < DynamicBackgroundStyle.allCases.index(
-                before: DynamicBackgroundStyle.allCases.endIndex
-            )
-    }
-
-    private func moveStyle(by offset: Int) {
-        guard let selectedStyleIndex else { return }
-        let styles = DynamicBackgroundStyle.allCases
-        let nextIndex = min(
-            max(selectedStyleIndex + offset, styles.startIndex),
-            styles.index(before: styles.endIndex)
-        )
-        guard nextIndex != selectedStyleIndex else { return }
-        selectStyle(styles[nextIndex])
-    }
-
     private func selectStyle(_ style: DynamicBackgroundStyle) {
         guard style != preferences.dynamicBackground else { return }
         settings.appearance.beginCustomThemeEditing()
@@ -169,7 +106,6 @@ struct DynamicBackgroundAppearanceSections: View {
 
         preferences.dynamicBackground = style
         settings.appearance.dynamicAppearancePreferences = preferences
-        UISelectionFeedbackGenerator().selectionChanged()
     }
 }
 

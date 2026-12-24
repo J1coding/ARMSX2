@@ -1,7 +1,7 @@
 // PS2Covers.swift — what stands for a game or a save: its 3D icon, its cover, or a disc
 // SPDX-License-Identifier: GPL-3.0+
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 import Foundation
 import ImageIO
 import simd

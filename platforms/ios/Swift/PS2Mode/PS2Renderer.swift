@@ -1,7 +1,7 @@
 // PS2Renderer.swift — draws the PS2 menu in the GS's own terms with Metal
 // SPDX-License-Identifier: GPL-3.0+
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 import Metal
 import simd
 

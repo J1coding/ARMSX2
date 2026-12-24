@@ -58,7 +58,6 @@ struct FramePacingSettingsView: View {
                     settings.framePacingPreset = .optimal
                     settings.frameSkip = 0
                 }
-                .uiCriticalForegroundStyle()
             }
         }
         .navigationTitle(settings.localized("Frame Pacing"))
@@ -82,7 +81,7 @@ struct FramePacingSettingsView: View {
 
     private func baseRate(_ title: String, _ rate: Float) -> some View {
         LabeledContent(settings.localized(title), value: String(format: "%.2f FPS", rate))
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
             .ps2Line(settings.localized(title), String(format: "%.2f FPS", rate))
 #endif
     }
@@ -110,7 +109,7 @@ struct FramePacingSettingsView: View {
         .controllerAccessibilityActionTarget(label: settings.localized(preset.label)) {
             settings.framePacingPreset = preset
         }
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
         .ps2Selected(isSelected, preset.caption, preset.details)
 #endif
         .settingsRow(rowID(preset))

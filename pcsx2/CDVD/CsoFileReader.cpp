@@ -61,6 +61,12 @@ bool CsoFileReader::ValidateHeader(const CsoHeader& hdr, Error* error)
 		Error::SetString(error, "CSO frame size must be at least one sector.");
 		return false;
 	}
+	// Far above any real disc or CSO tool. A damaged header can ask for gigabytes of memory.
+	if (hdr.frame_size > 16 * 1024 * 1024 || hdr.align > 11 || hdr.total_bytes > 16ull * 1024 * 1024 * 1024)
+	{
+		Error::SetString(error, "CSO header is damaged.");
+		return false;
+	}
 
 	// All checks passed, this is a good CSO header.
 	return true;
@@ -141,14 +147,18 @@ bool CsoFileReader::ReadFileHeader(Error* error)
 bool CsoFileReader::InitializeBuffers(Error* error)
 {
 	// Round up, since part of a frame requires a full frame.
-	u32 numFrames = (u32)((m_totalSize + m_frameSize - 1) / m_frameSize);
+	const u64 indexSize = m_totalSize / m_frameSize + (m_totalSize % m_frameSize != 0) + 1;
+	if (indexSize > static_cast<u64>(FileSystem::FSize64(m_src)) / sizeof(u32))
+	{
+		Error::SetString(error, "CSO index is larger than the file.");
+		return false;
+	}
 
 	// A frame that does not get smaller grows by no more than this with either codec.
 	// We might read a bit of alignment too, so be prepared.
 	m_readBufferSize = std::max<u32>(LZ4_COMPRESSBOUND(m_frameSize) + (1 << m_indexShift), CSO_READ_BUFFER_SIZE);
 	m_readBuffer = std::make_unique<u8[]>(m_readBufferSize);
 
-	const u32 indexSize = numFrames + 1;
 	m_index = std::make_unique<u32[]>(indexSize);
 	if (fread(m_index.get(), sizeof(u32), indexSize, m_src) != indexSize)
 	{

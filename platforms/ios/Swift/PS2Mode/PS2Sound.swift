@@ -1,7 +1,7 @@
 // PS2Sound.swift — the PS2 menu's sequences and effects, synthesised from the BIOS's sound data
 // SPDX-License-Identifier: GPL-3.0+
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 import Foundation
 
 /// The BIOS sound driver is a port of Sony's PS1 sound library, so the data is that library's: SPU2

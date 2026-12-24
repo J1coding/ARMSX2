@@ -21,6 +21,9 @@ namespace VuWeb
 	/// On macOS it can be null, for a window of its own. `folder` has page.html, worker.js and engine.wasm.
 	void Start(void* parent, std::string folder);
 	void Stop();
+	/// Main thread, before it waits for the game: no answer can come in meanwhile. If the VU thread is waiting for one it goes
+	/// on by itself, and the page is loaded again when the app comes back.
+	void LetGo();
 
 	/// For command line tools: opens the page and runs `work` on another thread once the translator is there.
 	int RunWithPage(std::string folder, std::function<int()> work);

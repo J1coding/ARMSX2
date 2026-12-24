@@ -1,7 +1,7 @@
 // PS2Cards.swift — PS2 Mode's memory card manager: every card file, its slot, its backups, new cards and imports
 // SPDX-License-Identifier: GPL-3.0+
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 import Foundation
 import UniformTypeIdentifiers
 
@@ -31,7 +31,7 @@ final class PS2CardManager {
 
     private final class Backups { var list: [Backup] = [] }
 
-    private static let autoBackup = Setting<Bool>(section: "MemoryCards", key: "AutoBackup", default: false, codec: .bool)
+    private static let autoBackup = Setting<Bool>(section: "MemoryCards", key: "AutoBackup", default: true, codec: .bool)
     private static let sizes = [8, 16, 32, 64]
     private nonisolated static let superblock = "_pcsx2_superblock"
 
@@ -152,7 +152,7 @@ final class PS2CardManager {
     }
 
     private func delete(_ card: Card) {
-        controller.ask("\(ps2Text("Delete Memory Card?"))\n\(card.name)") { [unowned self] in
+        controller.ask(ps2Text("Delete %@?", card.name)) { [unowned self] in
             // A running game may play from it as its own card, which no slot here shows.
             guard ARMSX2Bridge.areMemoryCardsClosed(), ARMSX2Bridge.deleteMemoryCard(named: card.name) else {
                 return controller.tell(ps2Text("Could not delete the memory card. It may be in use."))
@@ -239,7 +239,7 @@ final class PS2CardManager {
         controller.ask("\(ps2Text("Restore this backup?"))\n\(body)") { [unowned self] in
             Task { [self] in
                 let isRestored = await controller.work(ps2Text("Restore")) {
-                    ARMSX2Bridge.restoreMemoryCardBackup(atPath: backup.path, card: card.name)
+                    ARMSX2Bridge.restoreMemoryCardBackup(backup.path, of: card.name) == nil
                 }
                 if !isRestored { controller.tell(ps2Text("The card here couldn't be replaced, so it's unchanged.")) }
                 refresh()
@@ -323,7 +323,7 @@ final class PS2CardManager {
     private func replace(_ old: Card, with made: URL) async {
         let isReplaced = await controller.work(ps2Text("Replace")) {
             // Refused with a game open, or when the card there can't be kept first.
-            guard ARMSX2Bridge.backUpMemoryCard(atPath: old.file.path) else { return false }
+            guard PS2Saves.keep(old.file) else { return false }
             return (try? FileManager.default.replaceItemAt(old.file, withItemAt: made)) != nil
         }
         refresh()

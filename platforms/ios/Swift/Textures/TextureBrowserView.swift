@@ -53,7 +53,7 @@ struct TextureBrowserView: View {
                             .padding(.top, 40)
                     } else if shown.items.isEmpty {
                         Text(settings.localized(model.failed
-                            ? "Could not reach the texture catalog. Check your connection and try again." : "No packs match."))
+                            ? "Could not reach the texture catalogue. Check your connection and try again." : "No packs match."))
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity)
                             .padding(.top, 40)
@@ -130,6 +130,7 @@ struct TextureBrowserView: View {
             listChanged()
         }
         .onChange(of: shuffles) { if shuffles { seed = .random(in: 0...UInt64.max) } }
+        .contextMenuPanelTextAppearance(text: .white)
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {

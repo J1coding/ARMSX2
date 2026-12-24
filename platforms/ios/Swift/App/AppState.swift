@@ -60,7 +60,7 @@ final class AppState {
 
     /// The menu's status bar after a game; PS2 Mode shows none.
     var menuHidesStatusBar: Bool {
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
         if PS2Mode.shared.isActive { return true }
 #endif
         return SettingsStore.shared.appearance.hideMenuStatusBar

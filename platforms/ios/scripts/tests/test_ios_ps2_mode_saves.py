@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from ios_source import SWIFT
+from ios_source import SWIFT, block, bridge_text, read
 
 # The core's card conversion, which is not built here, as plain code over the same two forms of a card.
 CONVERSION = r"""
@@ -495,12 +495,21 @@ class TestPS2ModeSaves(unittest.TestCase):
             checks.write_text(CHECKS, encoding="utf-8")
             conversion.write_text(CONVERSION, encoding="utf-8")
             binary, home = Path(folder) / "checks", Path(folder) / "home"
-            built = subprocess.run(["xcrun", "swiftc", "-O", "-assert-config", "Debug", "-swift-version", "6", "-parse-as-library", "-o", str(binary),
+            built = subprocess.run(["xcrun", "swiftc", "-D", "ARMSX2_PS2_MODE", "-O", "-assert-config", "Debug", "-swift-version", "6", "-parse-as-library", "-o", str(binary),
                                     *(str(SWIFT / "PS2Mode" / name) for name in names), str(checks), str(conversion)],
                                    capture_output=True, text=True)
             self.assertEqual(built.returncode, 0, built.stderr)
             ran = subprocess.run([str(binary), str(home)], capture_output=True, text=True)
             self.assertEqual((ran.returncode, ran.stdout.strip()), (0, "OK"), ran.stderr[:2000])
+
+    def test_the_real_conversion_marks_the_card_as_changed(self):
+        """Saves can move in it. With the old mark a state from before kept the game's old table of the card."""
+        convert = block(bridge_text(), "+ (BOOL)convertMemoryCardAtPath:")
+        self.assertLess(convert.index("memcpy(data.data() + 0x210, &mark"), convert.index("WriteBinaryFile("))
+
+    def test_a_blank_card_can_be_replaced(self):
+        """The core backs up formatted cards only, so Replace always failed on one that was never used."""
+        self.assertIn("PS2Saves.keep(old.file)", block(read(SWIFT / "PS2Mode/PS2Cards.swift"), "private func replace("))
 
 
 if __name__ == "__main__":

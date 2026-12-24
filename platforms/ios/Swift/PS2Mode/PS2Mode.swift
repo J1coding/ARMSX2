@@ -1,7 +1,7 @@
 // PS2Mode.swift — the library replaced by the PS2's own menu
 // SPDX-License-Identifier: GPL-3.0+
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 import Foundation
 import Observation
 import SwiftUI

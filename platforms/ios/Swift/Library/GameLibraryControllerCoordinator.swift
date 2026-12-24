@@ -10,6 +10,8 @@ import Observation
 @Observable
 final class GameLibraryControllerCoordinator {
     var showGameImporter = false
+    /// The start card's second button, once the player moves there or the first step is done.
+    var focusesGamesStep = false
     var showCoverImporter = false
     var showCoverPhotoPicker = false
     var showRestartAlert = false
@@ -35,6 +37,11 @@ final class GameLibraryControllerCoordinator {
     var preparedGameSettingsID: String?
     var preparedGameSettings: [ARMSX2PerGameKey: Any]?
     var renameTarget: ISOEntry?
+    var touchRenameTarget: ISOEntry?
+    var renameDraft = ""
+    var showsSearchKeyboard = false
+    var showsSearchField = false
+    var searchDraft = ""
     var discLinkTarget: ISOEntry?
     var compressGamesTarget: ISOEntry?
     var cheatsManagerTarget: ISOEntry?
@@ -125,16 +132,11 @@ final class GameLibraryControllerCoordinator {
         departingRunningGameName == nil ? 1 : nowRunningStatusOpacity
     }
 
-    /// Clean display title for the running game, preferring the library entry over the raw path.
     func displayTitle(forRunningName name: String) -> String {
         if name == "BIOS" {
             return settings.localized("Boot BIOS")
         }
-        if let entry = library.games.first(where: { $0.bootName == name || $0.name == name }) {
-            let title = entry.metadata[.title]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            return title.isEmpty ? GameListView.cleanGameFileName(entry.name) : title
-        }
-        return GameListView.cleanGameFileName(name)
+        return GameDisplayNameStore.shared.displayName(for: name)
     }
 
     func runningLibraryEntry(for name: String) -> ISOEntry? {
@@ -144,11 +146,29 @@ final class GameLibraryControllerCoordinator {
             }
     }
 
-    var usesLandscapeGameCardScale: Bool {
+    private var currentContainerSize: CGSize {
         // The read of libraryContainerSize keeps views outside the geometry pass subscribed to rotations.
         let observed = libraryContainerSize
-        let size = seededContainerSize == .zero ? observed : seededContainerSize
-        return size.width > size.height
+        return seededContainerSize == .zero ? observed : seededContainerSize
+    }
+
+    var usesLandscapeGameCardScale: Bool {
+        currentContainerSize.width > currentContainerSize.height
+    }
+
+    /// The list of a phone held sideways. A controller moves through it as through the grid.
+    var usesTwoColumnList: Bool {
+        appearance.libraryLayout != "grid" && usesLandscapeGameCardScale
+            && UIDevice.current.userInterfaceIdiom == .phone && currentContainerSize.height < 500
+    }
+
+    var gridColumnCount: Int {
+        usesTwoColumnList ? 2 : GameLibraryGridLayout.gameGridColumnCount(
+            for: libraryContainerSize.width,
+            cardScale: resolvedGameCardScale,
+            widthScale: resolvedGameCardWidthScale,
+            gapScale: resolvedGameCardGapScale
+        )
     }
 
     func seedLibraryContainerSize(_ size: CGSize) {
@@ -356,6 +376,9 @@ final class GameLibraryControllerCoordinator {
             || gameSettingsTarget != nil
             || padLayoutEditorTarget != nil
             || renameTarget != nil
+            || touchRenameTarget != nil
+            || showsSearchKeyboard
+            || showsSearchField
             || discLinkTarget != nil
             || compressGamesTarget != nil
             || savesTarget != nil
@@ -368,14 +391,18 @@ final class GameLibraryControllerCoordinator {
             || deferredControllerContextMenuSelection != nil
     }
 
-    /// Per-game settings and the pad editor own their controller focus and must
-    /// remain routable. The other library presentations are driven by the custom
-    /// command listener or native UIKit and therefore capture the retained
-    /// library explicitly.
+    /// These pages own their controller focus and must remain routable. The other
+    /// library presentations are driven by the custom command listener or native
+    /// UIKit and therefore capture the retained library explicitly.
     var manuallyCapturedControllerPresentationActive: Bool {
         nonContextControllerNavigationPresentationActive
             && gameSettingsTarget == nil
             && padLayoutEditorTarget == nil
+            && texturePacks == nil
+            && pendingAutomaticCustomSkinLaunch == nil
+            && savesTarget == nil
+            && compressGamesTarget == nil
+            && library.arrangement.styledFolder == nil
     }
 
     var controllerNavigationPresentationActive: Bool {
@@ -453,7 +480,7 @@ final class GameLibraryControllerCoordinator {
         // OrbitKeys reads the controller profile directly to keep both sticks,
         // triggers, shoulders, L3/R3 and all four face buttons. The library
         // capture stays mounted only to keep the cards and toolbar passive.
-        if renameTarget != nil {
+        if renameTarget != nil || showsSearchKeyboard {
             return
         }
 

@@ -156,6 +156,7 @@ struct OrbitKeysKeyboardView: View {
         .onDisappear(perform: releaseResources)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(title)
+        .contextMenuPanelTextAppearance(text: .white)
     }
 
     @Environment(\.uiAccentColour) private var accentColour
@@ -525,7 +526,7 @@ struct OrbitKeysKeyboardView: View {
 
     private func toast(_ message: String, safeAreaTop: CGFloat) -> some View {
         Label(
-            message,
+            SettingsStore.shared.localized(message),
             systemImage: message == "Text inserted"
                 ? "checkmark.circle.fill"
                 : "sparkles"

@@ -10,6 +10,7 @@ struct PadEditorSurface: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
         content
+            .contextMenuPanelTextAppearance(text: .white)
             .dynamicTypeSize(...DynamicTypeSize.accessibility3)
             .tint(accent)
             .background(
@@ -54,7 +55,6 @@ struct PadEditorDropCard<Content: View>: View {
         }
         .modifier(PadEditorSurface())
         .frame(width: sizeClass == .regular ? 320 : 300)
-        .environment(\.overlayRowLines, 2)
     }
 
     private var stack: some View {
@@ -216,15 +216,11 @@ struct PadEditorLayoutsCard: View {
     private let settings = SettingsStore.shared
 
     var body: some View {
-        let current = settings.localized("Current Layout")
-        // An older version saved the layout as a preset with this same name, so the INI one says where it lives.
-        let clash = presets.contains { $0.title.localizedCaseInsensitiveCompare(current) == .orderedSame }
-        let trailing = [clash ? settings.localized("Settings File") : nil, openID == nil ? "✓" : nil].compactMap { $0 }
         PadEditorDropCard(maxHeight: maxHeight) {
             OverlaySectionCard {
                 OverlayActionRow(
-                    label: current,
-                    trailingValue: trailing.isEmpty ? nil : trailing.joined(separator: " "),
+                    label: settings.localized("Current Layout"),
+                    trailingValue: openID == nil ? "✓" : nil,
                     keepsTrailingValue: true
                 ) { onPick(nil) }
                 ForEach(presets) { preset in
@@ -294,11 +290,11 @@ struct PadEditorResetCard: View {
                 ) {
                     ask(
                         String(format: settings.localized("Reset the %@ layout?"), slot.title),
-                        String(format: settings.localized("Every button in %@ goes back to its default place and size. Undo brings it back."), slot.title),
+                        String(format: settings.localized("Every button in %@ goes back to its default place and size. Buttons you added come off the pad in every orientation. Undo brings it all back."), slot.title),
                         confirm: "Reset Layout", destructive: true
                     ) { editor.resetSlot() }
                 }
-                .disabled(editor.isDefault(slot))
+                .disabled(!editor.canResetSlot)
                 OverlayActionRow(
                     label: settings.localized("Reset All Orientations"),
                     systemImage: "arrow.counterclockwise",
@@ -381,7 +377,7 @@ struct PadEditorSaveCard: View {
                 }
                 .controllerAccessibilityActionTarget(label: settings.localized("Back"), action: onBack)
                 Button(action: onSave) {
-                    Text(settings.localized("Save Layout")).font(.headline).foregroundStyle(.white)
+                    Text(settings.localized("Save Layout")).font(.headline).onAccentText()
                         .frame(maxWidth: .infinity).frame(height: 44)
                         .background(accent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
@@ -524,7 +520,7 @@ struct PadEditorBar: View {
 
     private var done: some View {
         Button(action: onDone) {
-            Text(settings.localized("Done")).font(.headline).foregroundStyle(.white)
+            Text(settings.localized("Done")).font(.headline).onAccentText()
                 .padding(.horizontal, 16).frame(height: 44).fixedSize()
                 .background(accent, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         }

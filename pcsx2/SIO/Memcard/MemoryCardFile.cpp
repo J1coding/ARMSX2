@@ -777,7 +777,8 @@ s32 FileMemoryCard::Save(uint slot, const u8* src, u32 adr, int size)
 		// -- Android does exactly that -- losing that one sector is a half-written save. This
 		// hands the bytes to the OS; it is not a disk sync, and costs nothing measurable at
 		// memory card write rates.
-		std::fflush(mcfp);
+		if (std::fflush(mcfp) != 0)
+			return 0;
 
 		static auto last = std::chrono::time_point<std::chrono::system_clock>();
 
@@ -1272,7 +1273,7 @@ bool FileMcd_IsMemoryCardFormatted(const std::string& path)
 	if (!fp)
 		return false;
 
-	return FileMcd_IsMemoryCardFormatted(fp.get());
+	return FileMcd_IsMemoryCardFormatted(fp.get()) || IsConquestCard(fp.get());
 }
 
 bool FileMcd_IsMemoryCardFormatted(std::FILE* fp)

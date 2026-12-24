@@ -1,7 +1,7 @@
 // PS2GameSettings.swift — one game's own settings as PS2 Mode's lists
 // SPDX-License-Identifier: GPL-3.0+
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 import Observation
 import SwiftUI
 
@@ -33,7 +33,7 @@ final class PS2GameSettings {
             let serial = (info[.serial] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let game = ISOEntry(name: name, fileURL: nil, bootPath: nil, coverURL: nil, coverSignature: nil,
                                 metadata: [.serial: serial, .crc: (info[.crc] as? String) ?? ""].filter { !$0.value.isEmpty },
-                                size: 0, isFavorite: false)
+                                size: 0, isFavorite: false, displayName: name)
             return PerGameSettingsDraft(game: game, preloadedSettings: info, savesToRunningGame: true)
         }
     }

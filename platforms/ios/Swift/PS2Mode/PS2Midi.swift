@@ -1,7 +1,7 @@
 // PS2Midi.swift — MIDI files and old ringtones for PS2 Mode's CD player, iOS having no instruments of its own
 // SPDX-License-Identifier: GPL-3.0+
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 import Foundation
 
 /// A song as notes, from a MIDI file or a ringtone.

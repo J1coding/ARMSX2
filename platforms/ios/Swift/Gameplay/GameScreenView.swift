@@ -54,11 +54,8 @@ struct GameScreenView: View {
     @State private var menuRevealTask: Task<Void, Never>?
     // Only the pause menu is keyed on this. The per-game panel holds unsaved edits.
     @State private var screenIsLandscape = true
-    /// The skin's own pause button takes the place of the menu button.
-    @State private var skinHasPauseButton = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.layoutDirection) private var layoutDirection
 
     var body: some View {
         GeometryReader { geo in
@@ -118,7 +115,6 @@ struct GameScreenView: View {
                             .padding(padInsets)
                             .gameplayLaunchChrome(visible: session.gameplayLaunchControlsVisible)
                     }
-                    .onChange(of: hidesDefaultMenuButton, initial: true) { _, hides in skinHasPauseButton = hides }
                     .ignoresSafeArea()
                 } else {
                     // Portrait: game below the Dynamic Island; deck ignores the bottom inset to the foot of the window.
@@ -190,7 +186,6 @@ struct GameScreenView: View {
                                 .gameplayLaunchChrome(visible: session.gameplayLaunchControlsVisible)
                         }
                     }
-                    .onChange(of: hidesDefaultMenuButton, initial: true) { _, hides in skinHasPauseButton = hides }
                     .ignoresSafeArea(.container, edges: .bottom)
                     // Black fills the top safe area the game stays out of. The root is black only after a boot.
                     .background(Color.black.ignoresSafeArea())
@@ -250,8 +245,6 @@ struct GameScreenView: View {
                 edge: messageAtTop ? .top : .bottom
             )
         }
-        .onChange(of: overlayTopInset, initial: true) { _, inset in ARMSX2Bridge.setOverlayTopInset(inset) }
-        .onDisappear { ARMSX2Bridge.setOverlayTopInset(0) }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: overlay.overlayRoute)
         .onAppear {
             let nativeEmulationOnlyMode = ARMSX2Bridge.isEmulationOnlyModeActive()
@@ -269,6 +262,9 @@ struct GameScreenView: View {
             refreshExternalControllerConnectionState()
             refreshRuntimeMenuState()
             feedback.consumePendingRetroAchievementsToast()
+            // A start that had to wait can get here after the app was left.
+            overlay.appIsAway = UIApplication.shared.applicationState != .active
+            offerToContinue()
             enterEmulationOnlyModeIfReady()
         }
         .onDisappear {
@@ -281,7 +277,7 @@ struct GameScreenView: View {
             cancelMenuButtonReveal()
             leaveGameplaySystemChromeMode()
         }
-        // VM pause follows `overlayRoute` alone: any route but `.hidden` keeps it paused.
+        // Any route but `.hidden` keeps the VM paused.
         .onChange(of: overlay.overlayRoute) { _, route in
             if route == .hidden { (overlay.pauseMenuChild, overlay.pauseCardFoldMemory) = (nil, nil) }
             if route == .paused {
@@ -296,9 +292,18 @@ struct GameScreenView: View {
             overlay.updateRuntimeOverlayPause()
             updateRuntimeControllerMenuOwnership()
         }
+        .onChange(of: overlay.runtimeOverlayPauseActive) { _, isPaused in
+            // Entering Emulation-Only Mode resumes the game, so its delay starts again after a pause.
+            if isPaused { session.cancelEmulationOnlyTransition() } else { enterEmulationOnlyModeIfReady() }
+        }
         .onChange(of: controllerInput?.latestQuickPauseRequest) { _, request in
             // On a controller, the way to stop a recording.
             if request != nil, overlay.macroSession.isActive { return overlay.macroSession.finish() }
+            // Escape closes the card too, or only the question on it. A controller only sends this during play.
+            if request != nil, overlay.overlayRoute == .paused, overlay.pauseCaptureSharing == nil {
+                guard !overlay.showStopConfirmation else { return overlay.showStopConfirmation = false }
+                return overlay.resumeGameplayAfterControllerRelease(controllerInput: nil)
+            }
             guard request != nil,
                   overlay.overlayRoute == .hidden,
                   !shortcuts.operationActive else { return }
@@ -313,6 +318,9 @@ struct GameScreenView: View {
             shortcuts.handleEmulationControllerShortcut(request.shortcut)
         }
         // Not scenePhase: this view lives in SDL's UIKit scene, where it stays .background.
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+            SaveStateAutoSave.shared.appLeaves { overlay.appIsAway = true }
+        }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
             wasBackgrounded = true
         }
@@ -326,6 +334,9 @@ struct GameScreenView: View {
                 overlay.overlayRoute = .paused
             }
             wasBackgrounded = false
+            // After the route, so the game never runs for a moment before the pause menu.
+            SaveStateAutoSave.shared.appReturns()
+            overlay.appIsAway = false
         }
         .onChange(of: fullScreen) { _, isEnabled in
             applyFullscreenState(isEnabled)
@@ -358,6 +369,7 @@ struct GameScreenView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .ARMSX2iOSRuntimeMenuStateChanged)) { _ in
             refreshRuntimeMenuState()
+            offerToContinue()
         }
         .onReceive(
             NotificationCenter.default.publisher(
@@ -372,6 +384,7 @@ struct GameScreenView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .GCControllerDidDisconnect)) { _ in
             refreshExternalControllerConnectionState()
+            if overlay.overlayRoute == .hidden, !overlay.macroSession.isActive { overlay.overlayRoute = .paused }
         }
         .onReceive(NotificationCenter.default.publisher(for: gameplaySurfaceTapNotification)) { _ in
             revealMenuButtonBriefly()
@@ -390,13 +403,10 @@ struct GameScreenView: View {
     }
 
     private var runPadShortcut: ((PadShortcut) -> Void)? { overlay.macroSession.isActive ? nil : { shortcuts.run($0) } }
-    private var showsMenuButton: Bool { (!menuButtonHidden || menuButtonRevealed) && !overlay.macroSession.isActive }
-
-    /// The performance overlay can sit in the menu button's corner: position 1 is top left, 3 is top right.
-    private var overlayTopInset: CGFloat {
-        let corner = layoutDirection == .rightToLeft && !screenIsLandscape ? 1 : 3
-        return showsMenuButton && !skinHasPauseButton && settings.osdPreset != .off && settings.osdPerformancePosition == corner
-            && !appState.externalDisplayConnected ? 46 : 0
+    private var showsMenuButton: Bool {
+        (!menuButtonHidden || menuButtonRevealed) && !overlay.macroSession.isActive
+            // It would stick out from behind the editor's bar.
+            && overlay.overlayRoute != .pausedPresenting(.padLayout)
     }
 
     private var gameSurface: some View {
@@ -523,6 +533,7 @@ struct GameScreenView: View {
     }
 
     private func enterEmulationOnlyModeIfReady() {
+        guard !overlay.runtimeOverlayPauseActive else { return }
         session.enterEmulationOnlyModeIfReady(presentation: makeEmulationOnlyPresentation)
     }
 
@@ -548,7 +559,7 @@ struct GameScreenView: View {
         if presentation.showsQuickMenu {
             menuButtonHidden = false
         }
-        feedback.statusBanner.cancelDismiss()
+        feedback.statusBanner.clear()
         feedback.achievementsBanner.cancelDismiss()
         cancelMenuButtonReveal()
 
@@ -686,7 +697,72 @@ struct GameScreenView: View {
     }
 
     private func updateRuntimeControllerMenuOwnership() {
-        controllerInput?.setMenuActive(overlay.overlayRoute != .hidden)
+        controllerInput?.setMenuActive(overlay.overlayRoute != .hidden || overlay.continueOfferOpen)
+    }
+
+    /// The game waits for the answer, and Emulation-Only Mode with it.
+    private func offerToContinue() {
+        let asks = !settings.automaticLoadLastSaveState && !ARMSX2Bridge.isRetroAchievementsHardcoreActive()
+        // Automatic loading is done once the game runs.
+        guard session.continueOfferPending, asks ? ARMSX2Bridge.hasValidSaveStateGame() : ARMSX2Bridge.isVMRunning() else { return }
+        session.continueOfferPending = false
+        guard asks else {
+            if !ARMSX2Bridge.saveStateLoadedSinceBoot() { session.startFirstDisc() }
+            return
+        }
+        overlay.continueOfferOpen = true
+        updateRuntimeControllerMenuOwnership()
+        Task { @MainActor in
+            let rows = SaveStateSlot.rows(from: await SaveStateFile.current()) { _ in nil }
+            let latest = SaveStateSlot.latest(in: rows)
+            if session.continuesAtOnce, let newest = rows.first(where: { $0.slot == latest }) { return continueFrom(newest) }
+            guard latest == SaveStateSlot.autoSlot,
+                  let auto = rows.first(where: { $0.kind == .auto }), let savedAt = auto.modifiedDate else {
+                closeContinueOffer()
+                return session.startFirstDisc()
+            }
+            ControllerPrompt.shared.ask(
+                settings.localized("Continue where you left off?"),
+                message: "\(auto.title(settings)) · \(SaveStateFormat.savedAt(savedAt, settings: settings))",
+                actions: [
+                    .init(title: settings.localized("Continue")) { continueFrom(auto) },
+                    .init(title: settings.localized("Start from the beginning"), isCancel: true) {
+                        overlay.overlayRoute = .hidden
+                        closeContinueOffer()
+                        session.startFirstDisc()
+                    },
+                ],
+                stacked: true
+            )
+        }
+    }
+
+    private func continueFrom(_ state: SaveStateSlot) {
+        overlay.overlayRoute = .hidden
+        session.autoProgressiveScanTask?.cancel()
+        ARMSX2Bridge.loadState(
+            fromSlot: state.slot, expectedModified: state.modifiedDate, keepingUndo: false
+        ) { success, _, problem in
+            Task { @MainActor in
+                if success {
+                    SaveStateAutoSave.shared.restart()
+                } else {
+                    feedback.presentImportantStatusMessage(
+                        String(format: settings.localized("Could not load %@."), state.title(settings))
+                            + (problem.map { " " + settings.localized($0) } ?? "")
+                    )
+                    // The next Auto-save replaces the older one, which may still be fine.
+                    if appState.currentScreen == .playing { overlay.overlayRoute = .pausedPresenting(.saveStates) }
+                }
+                closeContinueOffer()
+            }
+        }
+    }
+
+    private func closeContinueOffer() {
+        overlay.continueOfferOpen = false
+        // The game can be stopped while its state is still loading.
+        if appState.currentScreen == .playing { updateRuntimeControllerMenuOwnership() }
     }
 
     private func refreshRuntimeMenuState() {
@@ -722,13 +798,14 @@ struct GameScreenView: View {
         if externalControllerConnected != connected {
             externalControllerConnected = connected
         }
+        overlay.updateIdleTimer()
     }
 
     /// The editor's only dismissal path. An onDisappear could land after Resume and leave a touch-eating overlay.
     private func finishRuntimePadLayoutEditing() {
         guard overlay.overlayRoute == .pausedPresenting(.padLayout) else { return }
         touchActionSession.reset()
-        EmulatorBridge.shared.resetVirtualPadAnalogInput()
+        EmulatorBridge.shared.resetVirtualPadInput()
         padRebuildToken &+= 1
         overlay.overlayRoute = .paused
     }
@@ -765,16 +842,31 @@ struct GameScreenView: View {
             shortcuts.undoSaveStateAction()
         }
         .task(id: session.emulationSessionID) {
-            SaveStateAutoSave.shared.restart()
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(5))
-                // Only play counts: not the pause card, the live preview, or time in the library.
-                if overlay.overlayRoute == .hidden, !overlay.runtimeOverlayPauseActive, appState.currentScreen == .playing,
-                   UIApplication.shared.applicationState == .active, ARMSX2Bridge.isVMRunning() {
-                    SaveStateAutoSave.shared.tick(5)
-                }
+            // Only play counts: not the pause card, the live preview, or time in the library.
+            await SaveStateAutoSave.shared.runClock {
+                overlay.overlayRoute == .hidden && !overlay.runtimeOverlayPauseActive && appState.currentScreen == .playing
+            } onTick: {
+                noteDeviceSlowdown()
             }
         }
+    }
+
+    /// Says once per game that the device, not the emulator, is what slows it down.
+    private func noteDeviceSlowdown() {
+        // Emulation-Only Mode clears the banner when it starts, a few seconds into the game.
+        guard !settings.emulationOnlyModeEnabled || session.isEmulationOnlyMode,
+              !session.deviceSlowdownNoted, !overlay.macroSession.isActive, feedback.statusBanner.content == nil else { return }
+        let device = ProcessInfo.processInfo
+        let message: String
+        if device.isLowPowerModeEnabled {
+            message = "Low Power Mode is on, so games can run slower. Turn it off in Settings > Battery."
+        } else if device.thermalState == .serious || device.thermalState == .critical {
+            message = "Your device is hot, so games can run slower. Take a short break or remove its case."
+        } else {
+            return
+        }
+        session.deviceSlowdownNoted = true
+        feedback.presentImportantStatusMessage(settings.localized(message))
     }
 
     private var effectiveVirtualPadVisible: Bool {

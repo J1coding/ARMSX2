@@ -42,12 +42,12 @@ struct NetworkSettingsView: View {
                         .foregroundStyle(.secondary)
                         .font(.caption)
                 }
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
                 .ps2Line(settings.localized("Image"),
                          settings.network.dev9HddFile.isEmpty ? "DEV9hdd.raw" : settings.network.dev9HddFile)
 #endif
 
-                SettingsButton("Use Default HDD Image", id: "settings.network.default-hdd") {
+                SettingsButton("Use Default HDD Image", id: "settings.network.default-hdd", icon: "internaldrive") {
                     settings.network.dev9HddFile = "DEV9hdd.raw"
                 }
             }
@@ -81,7 +81,7 @@ struct NetworkSettingsView: View {
                             TextField(settings.localized("Hostname"), text: hostBinding(host).url)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
                                 .ps2TextField(
                                     "settings.network.host.\(host.id)", settings.localized("Hostname"),
                                     text: hostBinding(host).url,
@@ -91,7 +91,7 @@ struct NetworkSettingsView: View {
                                 )
 #endif
                             Toggle("", isOn: hostBinding(host).enabled).labelsHidden()
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
                                 .ps2Toggle("settings.network.host.\(host.id).enabled", settings.localized("Enabled"),
                                            isOn: hostBinding(host).enabled)
 #endif
@@ -102,7 +102,7 @@ struct NetworkSettingsView: View {
                             .keyboardType(.numbersAndPunctuation)
                             .font(.caption)
                             .foregroundStyle(.secondary)
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
                             .ps2TextField("settings.network.host.\(host.id).address", settings.localized("Address"),
                                           text: hostBinding(host).address)
 #endif
@@ -153,7 +153,7 @@ struct NetworkSettingsView: View {
                 .keyboardType(.numbersAndPunctuation)
                 .foregroundStyle(.secondary)
         }
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
         .ps2TextField("settings.network.\(label)", label, text: value)
 #endif
     }
@@ -165,6 +165,7 @@ struct NetworkSettingsView: View {
                        default: "Auto")
         ipRow(label + " " + settings.localized("Address"), address)
             .disabled(mode.wrappedValue != "Manual")
+            .opacity(mode.wrappedValue == "Manual" ? 1 : 0.5)
     }
 
     private func hostBinding(_ host: DEV9Host) -> Binding<DEV9Host> {

@@ -1,7 +1,7 @@
 // PS2Clock.swift — PS2 Mode's clock and how it writes times and dates
 // SPDX-License-Identifier: GPL-3.0+
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 import Foundation
 
 /// Time Notation, Date Notation and Clock Adjustment as the console's System Configuration sets them;

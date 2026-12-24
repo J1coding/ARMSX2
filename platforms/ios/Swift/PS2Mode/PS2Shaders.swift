@@ -1,7 +1,7 @@
 // PS2Shaders.swift — RetroArch shaders in PS2 Mode: the presets on the device, their parameters and the downloads
 // SPDX-License-Identifier: GPL-3.0+
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 import Foundation
 import UniformTypeIdentifiers
 
@@ -155,7 +155,7 @@ final class PS2Shaders {
             if params.isLoading {
                 list.append(.line("shader.reading", ps2Text("Reading parameters..."), .dim))
             } else if params.loadFailure == nil, !params.params.contains(where: \.isAdjustable) {
-                list.append(.line("shader.empty", ps2Text("This shader pass does not expose adjustable parameters."), .dim))
+                list.append(.line("shader.empty", ps2Text("No adjustable parameters"), .dim))
             }
             return list + params.params.map(row)
         }
@@ -216,7 +216,7 @@ final class PS2Shaders {
             var list: [PS2Node] = []
             if let error = catalog.lastError { list.append(.line("shaders.error", ps2Text(error), .dim)) }
             guard !catalog.entries.isEmpty else {
-                return catalog.isLoading || list.isEmpty ? [.line("shaders.loading", ps2Text("Loading catalog…"), .dim)] : list
+                return catalog.isLoading || list.isEmpty ? [.line("shaders.loading", ps2Text("Loading catalogue…"), .dim)] : list
             }
             guard query.isEmpty else {
                 let found = catalog.entries.filter { $0.name.localizedStandardContains(query) || $0.category.localizedStandardContains(query) }

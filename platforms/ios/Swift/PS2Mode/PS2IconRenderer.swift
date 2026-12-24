@@ -1,7 +1,7 @@
 // PS2IconRenderer.swift — save icons in 3D, as the PS2's Browser shows them
 // SPDX-License-Identifier: GPL-3.0+
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 import Foundation
 import simd
 

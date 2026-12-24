@@ -24,7 +24,7 @@ enum LibraryItem: Identifiable, Equatable {
 }
 
 extension ISOEntry {
-    var libraryKey: String { (isExternal ? "external:" : "local:") + bootName }
+    var libraryKey: String { Self.libraryKey(bootName, isExternal: isExternal) }
 }
 
 enum LibraryFolderPhotos {
@@ -54,6 +54,7 @@ enum LibraryFolderPhotos {
 final class LibraryArrangement {
     static let cardSizes = 0.72...1.32
     private static let layoutKey = "ARMSX2iOSLibraryLayout"
+    private static let playedKey = "ARMSX2iOSLastPlayed"
 
     /// What Undo and Cancel bring back.
     private struct Snapshot: Equatable {
@@ -67,6 +68,8 @@ final class LibraryArrangement {
     private(set) var layout: LibraryLayout
     private(set) var items: [LibraryItem] = []
     private(set) var openFolderID: String?
+    /// What a search found, shown as an open folder that is never saved.
+    private(set) var searchResults: LibraryLayout.Folder?
     private(set) var isEditing = false
     var showsViewOptions = false
     /// The folder in the style panel, and the new folder whose games are being ticked.
@@ -85,6 +88,10 @@ final class LibraryArrangement {
 
     @ObservationIgnored private(set) var games: [String: ISOEntry] = [:]
     @ObservationIgnored private var gameKeys: [String] = []
+    @ObservationIgnored private var starts = UserDefaults.standard.dictionary(forKey: playedKey) as? [String: Double] ?? [:]
+    /// By serial, from before the app kept the starts itself.
+    @ObservationIgnored private let coreHistory = LibraryArrangement.readCoreHistory()
+    @ObservationIgnored private var played: [String: Double] = [:]
     @ObservationIgnored private var current: Snapshot?
     @ObservationIgnored private var undoSteps: [Snapshot] = []
     @ObservationIgnored private var redoSteps: [Snapshot] = []
@@ -99,9 +106,14 @@ final class LibraryArrangement {
         if stored != nil { LibraryFolderPhotos.removeAll(except: Set(layout.folders.compactMap(\.photo))) }
     }
 
-    var openFolder: LibraryLayout.Folder? { layout.folders.first { $0.id == openFolderID } }
+    var openFolder: LibraryLayout.Folder? { searchResults ?? layout.folders.first { $0.id == openFolderID } }
     var hasOwnOrder: Bool { layout.order != nil }
-    var sortsByName: Bool { layout.order == nil && openFolderID == nil }
+    var sort: LibraryLayout.Sort? { layout.sort ?? (hasOwnOrder ? nil : .name) }
+    /// The player's own order is offered once there is one.
+    var sorts: [(title: String, sort: LibraryLayout.Sort?)] {
+        (hasOwnOrder ? [("My Order", nil)] : []) + [("Name", .name), ("Last Played", .lastPlayed)]
+    }
+    var sortsByName: Bool { sort == .name && openFolderID == nil }
     var hasLooseGames: Bool {
         let filed = Set(layout.folders.flatMap(\.members))
         return gameKeys.contains { !filed.contains($0) }
@@ -113,19 +125,59 @@ final class LibraryArrangement {
 
     func update(_ entries: [ISOEntry]) {
         games = Dictionary(entries.map { ($0.libraryKey, $0) }, uniquingKeysWith: { first, _ in first })
-        gameKeys = entries.map(\.libraryKey)
+        // Documents and its iso folder can hold a file of the same name.
+        var seen = Set<String>()
+        gameKeys = entries.map(\.libraryKey).filter { seen.insert($0).inserted }
+        updatePlayed()
+    }
+
+    func recordStart(of bootName: String) {
+        starts[ISOEntry.libraryKey(bootName, isExternal: bootName.hasPrefix("/"))] = Date.now.timeIntervalSince1970
+        updatePlayed()
+    }
+
+    private func updatePlayed() {
+        UserDefaults.standard.set(starts, forKey: Self.playedKey)
+        played = games.compactMapValues { starts[$0.libraryKey] ?? coreHistory[$0.metadata[.serial] ?? ""] }
         rebuild()
     }
 
+    /// Lines of serial, seconds played and time of the last stop.
+    private static func readCoreHistory() -> [String: Double] {
+        let file = URL.documentsDirectory.appending(path: "inis/playtime.dat")
+        let lines = ((try? String(contentsOf: file, encoding: .utf8)) ?? "").split(whereSeparator: \.isNewline)
+        return Dictionary(lines.compactMap { line in
+            let parts = line.split(separator: " ")
+            guard parts.count == 3, let time = Double(parts[2]) else { return nil }
+            return (String(parts[0]), time)
+        }, uniquingKeysWith: max)
+    }
+
     func open(_ folder: String?) {
+        searchResults = nil
         openFolderID = folder
         rebuild()
     }
 
+    /// Returns false, and leaves the page as it is, when nothing matches.
+    func search(_ text: String) -> Bool {
+        let found = gameKeys.filter { games[$0]?.matches(text) == true }
+        guard !found.isEmpty else { return false }
+        let results = LibraryLayout.Folder(name: text, symbol: "magnifyingglass", members: found)
+        searchResults = results
+        openFolderID = results.id
+        rebuild()
+        return true
+    }
+
     private func rebuild() {
-        let layout = preview ?? layout
-        if openFolderID != nil, layout.keys(in: openFolderID, games: gameKeys).isEmpty { openFolderID = nil }
-        let updated: [LibraryItem] = layout.keys(in: openFolderID, games: gameKeys).compactMap { key in
+        var layout = preview ?? layout
+        if let searchResults { layout.folders.append(searchResults) }
+        if openFolderID != nil, layout.keys(in: openFolderID, games: gameKeys).isEmpty {
+            openFolderID = nil
+            searchResults = nil
+        }
+        let updated: [LibraryItem] = layout.keys(in: openFolderID, games: gameKeys, played: played).compactMap { key in
             if let game = games[key] { return .game(game) }
             guard let folder = layout.folders.first(where: { $0.id == key }) else { return nil }
             let members = folder.members.compactMap { games[$0] }
@@ -188,9 +240,17 @@ final class LibraryArrangement {
         styledFolder = created
     }
 
+    func rename(_ key: String, to newKey: String) {
+        var next = layout
+        next.rename(key, to: newKey)
+        starts[newKey] = starts[key]
+        updatePlayed()
+        change(next)
+    }
+
     func move(_ key: String, beside target: String, after: Bool) {
         var next = layout
-        next.move(key, beside: target, after: after, in: openFolderID, games: gameKeys)
+        next.move(key, beside: target, after: after, in: openFolderID, games: gameKeys, played: played)
         change(next)
     }
 
@@ -199,6 +259,7 @@ final class LibraryArrangement {
     func beginEditing(showingViewOptions: Bool = false) {
         undoSteps.removeAll()
         redoSteps.removeAll()
+        if searchResults != nil { open(nil) }
         restore(snapshot())
         showsViewOptions = showingViewOptions
         isEditing = true
@@ -236,9 +297,9 @@ final class LibraryArrangement {
         restore(next)
     }
 
-    func sortByName() {
+    func sort(by sort: LibraryLayout.Sort?) {
         var next = layout
-        next.order = nil
+        next.sort = sort
         change(next)
     }
 
@@ -299,7 +360,7 @@ final class LibraryArrangement {
         guard middle, openFolderID == nil, games[dragged] != nil else {
             stopHovering()
             var next = layout
-            next.move(dragged, beside: target, after: after, in: openFolderID, games: gameKeys)
+            next.move(dragged, beside: target, after: after, in: openFolderID, games: gameKeys, played: played)
             guard next != preview else { return }
             preview = next
             withAnimation(Self.animation) { rebuild() }

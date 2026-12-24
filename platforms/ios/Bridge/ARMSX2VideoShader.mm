@@ -3,8 +3,8 @@
 
 #import "ARMSX2VideoShader.h"
 
-// PS2 Mode's only, which the App Store build leaves out.
-#ifndef ARMSX2_APP_STORE
+// PS2 Mode's only.
+#ifdef ARMSX2_PS2_MODE
 #ifdef ARMSX2_HAS_LIBRASHADER
 #define LIBRA_RUNTIME_METAL
 #include "librashader.h"

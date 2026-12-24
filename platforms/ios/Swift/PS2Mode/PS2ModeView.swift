@@ -1,7 +1,7 @@
 // PS2ModeView.swift — PS2 Mode on the screen, with touch and the controller
 // SPDX-License-Identifier: GPL-3.0+
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 import MetalKit
 import SwiftUI
 
@@ -62,7 +62,7 @@ struct PS2ModeView: View {
                         self.file = nil
                         if case .success(let urls) = result, let url = urls.first { done(url) }
                     }
-                case .save(let url): ExportDocumentPicker(exportURLs: [url])
+                case .save(let url): ExportDocumentPicker(file: ExportFile(url: url, isTemporary: false))
                 }
             }
             .onChange(of: controllerInput.latestEvent) { _, event in

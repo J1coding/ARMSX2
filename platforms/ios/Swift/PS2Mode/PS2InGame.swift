@@ -1,7 +1,7 @@
 // PS2InGame.swift — PS2 Mode's menu over a paused game, with its save states
 // SPDX-License-Identifier: GPL-3.0+
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 import SwiftUI
 import UIKit
 
@@ -20,7 +20,6 @@ struct PS2InGame {
     let close: @MainActor () -> Void
     let overlay: GameplayOverlayModel
     let capture: @MainActor (PauseCaptureAction) -> Void
-    let discs: @MainActor () -> [String]
 
     func menu(_ controller: PS2Controller, _ menus: PS2Menus) -> PS2Node {
         let game = GameLibraryModel.shared.games.first { GameLibraryModel.shared.isRunning($0) }
@@ -45,7 +44,7 @@ struct PS2InGame {
             return [
                 item("resume", "Resume", resume), speed,
                 item("reset", "Restart") {
-                    controller.ask("\(ps2Text("Restart game?"))\n\(ps2Text("Restart the current game? Unsaved progress will be lost."))", onYes: reset)
+                    controller.ask("\(ps2Text("Restart Game?"))\n\(ps2Text("Restart the current game? Unsaved progress will be lost."))", onYes: reset)
                 },
                 toggle("transparent", ps2Text("Transparent"), PS2Choices.isTransparentInGame) { PS2Choices.isTransparentInGame = $0 },
                 toggle("icon", ps2Text("Icon"), PS2Choices.showsIconInGame) { PS2Choices.showsIconInGame = $0 },
@@ -57,7 +56,8 @@ struct PS2InGame {
             ] + (ARMSX2Bridge.hasValidSaveStateGame() ? [states.list(saves: true, game), states.list(saves: false, game)] : []) + [
                 PS2Node(key: "ingame.overlay", title: ps2Text("Overlay (OSD)"), kind: PS2SettingsHost.kind(.overlay, controller)),
             ] + [.graphics, .fixes, .cpu, .framePacing, .gameController, .pad].map(settings.page) + [
-                menus.achievements.node(), PS2Friends.node(controller),
+                menus.achievements.node(),
+            ] + (DiscordPresence.shared.link == .unavailable ? [] : [PS2Friends.node(controller)]) + [
                 menus.patches.node(iso: ARMSX2Bridge.currentGameISOName() ?? "", .inGame), menus.textures.node(),
                 configuration(settings, menus, game?.metadata[.serial], name),
             ]
@@ -83,11 +83,12 @@ struct PS2InGame {
             controller.close(to: 1)
         }
         let folder = PS2Folder(.rows) {
-            let inside = (ARMSX2Bridge.discInDriveName() as NSString?)?.lastPathComponent
-            let list = discs().map { disc in
-                let isInside = (disc as NSString).lastPathComponent == inside
+            guard let discs = overlay.discSwapNames else { return [.line("disc.loading", ps2Text("Loading"), .dim)] }
+            let inside = ARMSX2Bridge.discInDriveName()
+            let list = discs.map { disc in
+                let isInside = disc == inside
                 return PS2Node(
-                    key: "disc:\(disc)", title: GameListView.cleanGameFileName(disc),
+                    key: "disc:\(disc)", title: GameDisplayNameStore.shared.displayName(for: disc),
                     kind: .action { isInside ? controller.onSound(.error) : insert(disc) },
                     value: { isInside ? ps2Text("In drive") : nil },
                     options: [PS2Option(title: ps2Text("Restart With Disc")) {
@@ -108,6 +109,12 @@ struct PS2InGame {
                     controller.close(to: 1)
                 }),
             ]
+        }
+        folder.onOpen = {
+            Task {
+                await overlay.readDiscSwapNames()
+                controller.reload()
+            }
         }
         return PS2Node(key: "ingame.disc", title: ps2Text("Change Disc"), kind: .folder(folder))
     }
@@ -200,13 +207,13 @@ final class PS2States {
         guard !isBusy else { return }
         isBusy = true
         SaveStateUndoModel.shared.finishIfTouching(slot: row.slot)
-        ARMSX2Bridge.saveState(toSlot: row.slot) { [self] saved, backup in
+        ARMSX2Bridge.saveState(toSlot: row.slot) { [self] saved, backup, problem in
             Task { @MainActor in
                 let played = ARMSX2Bridge.currentGamePlayedSeconds()
                 await read()
                 isBusy = false
                 guard saved, let file = files.first(where: { $0.slot == row.slot }) else {
-                    return controller.tell("\(ps2Text("Could not save to %@.", row.title(settings))) \(ps2Text("Try again after gameplay has fully loaded."))")
+                    return controller.tell("\(ps2Text("Could not save to %@.", row.title(settings))) \(ps2Text(problem ?? "Try again after gameplay has fully loaded."))")
                 }
                 SaveStateMetadataStore.shared.recordSave(of: file, playedSeconds: played, fresh: backup == nil)
                 SaveStateAutoSave.shared.didWrite()
@@ -225,12 +232,12 @@ final class PS2States {
             return controller.tell(ps2Text("Hardcore mode blocks loading save states."))
         }
         isBusy = true
-        ARMSX2Bridge.loadState(fromSlot: row.slot, expectedModified: row.modifiedDate, keepingUndo: true) { [self] loaded, undo in
+        ARMSX2Bridge.loadState(fromSlot: row.slot, expectedModified: row.modifiedDate, keepingUndo: true) { [self] loaded, undo, problem in
             Task { @MainActor in
                 isBusy = false
                 guard loaded else {
                     await read()
-                    return controller.tell("\(ps2Text("Could not load %@.", row.title(settings))) \(ps2Text("Make sure it has a saved state first."))")
+                    return controller.tell("\(ps2Text("Could not load %@.", row.title(settings))) \(ps2Text(problem ?? "Make sure it has a saved state first."))")
                 }
                 SaveStateAutoSave.shared.restart()
                 if let undo { Self.offerUndo(.load(path: undo), ps2Text("Loaded"), row, "Undo load of %@") }

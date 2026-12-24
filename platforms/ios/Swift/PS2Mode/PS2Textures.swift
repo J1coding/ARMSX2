@@ -1,7 +1,7 @@
 // PS2Textures.swift — texture packs in PS2 Mode: their options, the installed ones and the community catalog
 // SPDX-License-Identifier: GPL-3.0+
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 import UIKit
 import UniformTypeIdentifiers
 
@@ -13,7 +13,7 @@ final class PS2Textures {
     private let controller: PS2Controller
     private let askForFile: @MainActor (PS2FileRequest) -> Void
     private var catalog = TextureCatalogModel(serial: nil)
-    /// The catalog by game, the running one's first, without the packs hidden in the app.
+    /// The catalog by game, the running one's first, without the hidden packs.
     private var packs: [TextureCatalogPack] = []
     private var installed: [TexturePack] = []
     private var titles: [String: String] = [:]
@@ -29,14 +29,21 @@ final class PS2Textures {
         let folder = PS2Folder(.rows) { [unowned self] in
             var list = [options(), installedPacks()]
             if catalog.failed {
-                list.append(.line("textures.failed", ps2Text("Could not reach the texture catalog. Check your connection and try again."), .dim))
+                list.append(.line("textures.failed", ps2Text("Could not reach the texture catalogue. Check your connection and try again."), .dim))
             } else if catalog.packs == nil {
-                list.append(.line("textures.loading", ps2Text("Loading catalog…"), .dim))
+                list.append(.line("textures.loading", ps2Text("Loading catalogue…"), .dim))
             } else {
                 list += [covers(onlyMine: true), covers(onlyMine: false)]
             }
+            if !catalog.hidden.isEmpty {
+                list.append(PS2Node(key: "textures.hidden", title: ps2Text("Show Hidden Packs"), kind: .action { [unowned self] in
+                    catalog.showHidden()
+                    sortPacks()
+                    controller.reload()
+                }))
+            }
             if catalog.stale {
-                list.append(.line("textures.stale", ps2Text("Showing a saved copy of the catalog. Could not refresh."), .dim))
+                list.append(.line("textures.stale", ps2Text("Showing a saved copy of the catalogue. Could not refresh."), .dim))
             }
             return list + [
                 Self.link("textures.submit", ps2Text("Contact us on our Discord to submit a pack ↗"), TextureCatalogCard.discord),
@@ -62,10 +69,14 @@ final class PS2Textures {
         Task { [self, controller] in
             await read()
             await catalog.load()
-            let shown = (catalog.packs ?? []).filter { !catalog.hidden.contains($0.id) }
-            packs = TextureCatalog.contextFirst(TextureCatalog.sorted(shown, by: .game), context: catalog.context)
+            sortPacks()
             controller.reload()
         }
+    }
+
+    private func sortPacks() {
+        let shown = (catalog.packs ?? []).filter { !catalog.hidden.contains($0.id) }
+        packs = TextureCatalog.contextFirst(TextureCatalog.sorted(shown, by: .game), context: catalog.context)
     }
 
     private func read() async {
@@ -166,7 +177,16 @@ final class PS2Textures {
                 list.append(Self.link("texpack.socials\(index)", "\(ps2Text("Socials ↗")): \(creator.name)", socials))
             }
         }
-        return list
+        return list + [
+            Self.link("texpack.report", ps2Text("Report This Pack"), ReportSheet.contact),
+            .line("texpack.reportAbout", ps2Text("Opens armsx2.net/contact. Name the pack and say what is wrong with it."), .dim),
+            PS2Node(key: "texpack.hide", title: ps2Text("Hide This Pack"), kind: .action { [unowned self] in
+                catalog.hide(pack)
+                sortPacks()
+                _ = controller.back()
+            }),
+            .line("texpack.hideAbout", ps2Text("Takes it out of the catalogue on this device. Show Hidden Packs brings it back."), .dim),
+        ]
     }
 
     /// Without the arrow that marks a link in the app, as on Android.
@@ -259,7 +279,7 @@ final class PS2Textures {
                 await read()
                 controller.tell("\(ps2Text("Installed"))\n\(titles[serial.uppercased()] ?? serial)", isError: false)
             case .failure(let error):
-                controller.tell(error.localizedDescription)
+                controller.tell(ps2Text(error.localizedDescription))
             }
         }
     }

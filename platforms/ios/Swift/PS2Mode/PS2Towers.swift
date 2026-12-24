@@ -1,7 +1,7 @@
 // PS2Towers.swift — the startup's towers, one for every game played
 // SPDX-License-Identifier: GPL-3.0+
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 import Foundation
 import simd
 

@@ -78,6 +78,7 @@ private struct ShaderPackInstallOptionsView: View {
             )
         }
         .presentationDetents([.medium])
+        .contextMenuPanelTextAppearance(text: .white)
     }
 
     private func installButton(
@@ -346,7 +347,6 @@ struct ShaderChainSection: View {
                     params.resetAll()
                     onLivePreviewChange?(localized("Defaults"))
                 }
-                .uiCriticalForegroundStyle()
             }
 
             if let failure = params.errorText {

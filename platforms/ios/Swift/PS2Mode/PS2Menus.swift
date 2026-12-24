@@ -1,7 +1,7 @@
 // PS2Menus.swift — what PS2 Mode's lists hold: the Browser's pages, System Configuration, Version Information
 // SPDX-License-Identifier: GPL-3.0+
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 import Foundation
 import SwiftUI
 import UIKit
@@ -113,7 +113,9 @@ final class PS2Menus {
     private(set) lazy var achievements = PS2Achievements(controller) { [weak self] in self?.files.ask($0) }
     private lazy var museum = PS2IconMuseum(controller)
     private lazy var onlineIcons = PS2OnlineIconsPage(controller)
+#if !ARMSX2_APP_STORE
     private lazy var news = PS2News(controller)
+#endif
     /// Where the cursor was on each of the Browser's pages.
     private var cursors: [Int: Int] = [:]
 
@@ -162,7 +164,9 @@ final class PS2Menus {
 
     func turn(to tab: Int) {
         guard controller.levels.count == 1, controller.levels[0].node.key == PS2Controller.browser, !controller.isBusy,
-              ui.tabs.indices.contains(tab), tab != ui.tab else { return }
+              controller.cardFlight?.opening != true, ui.tabs.indices.contains(tab), tab != ui.tab else { return }
+        // Only the cards' own page ends a card's way back.
+        controller.finishCardFlight()
         cursors[ui.tab] = controller.levels[0].focus
         ui.tab = tab
         ui.showsDetails = false
@@ -217,7 +221,7 @@ final class PS2Menus {
                     session.bootGame(isoName: url.path)
                     return
                 }
-                self?.controller.ask("\(ps2Text("VM is currently running."))\n\(ps2Text("Shut down and start")) \(url.lastPathComponent)?") {
+                self?.controller.ask(session.replaceRunningQuestion(startsWith: url.lastPathComponent)) {
                     session.shutdownAndBoot(isoName: url.path)
                 }
             })
@@ -241,9 +245,9 @@ final class PS2Menus {
         let row = state.row
         if GameLibraryModel.shared.isRunning(game), !state.isBackup {
             // By its date too, as another version of the game has slots of its own.
-            ARMSX2Bridge.loadState(fromSlot: row.slot, expectedModified: row.modifiedDate, keepingUndo: true) { [controller] loaded, undo in
+            ARMSX2Bridge.loadState(fromSlot: row.slot, expectedModified: row.modifiedDate, keepingUndo: true) { [controller] loaded, undo, problem in
                 Task { @MainActor in
-                    guard loaded else { return controller.tell(ps2Text("Could not load %@.", row.title(.shared))) }
+                    guard loaded else { return controller.tell(ps2Text("Could not load %@.", row.title(.shared)) + (problem.map { " " + ps2Text($0) } ?? "")) }
                     SaveStateAutoSave.shared.restart()
                     if let undo { PS2States.offerUndo(.load(path: undo), ps2Text("Loaded"), row, "Undo load of %@") }
                     session.returnToGame()
@@ -251,7 +255,7 @@ final class PS2Menus {
             }
             return
         }
-        controller.ask("\(ps2Text("VM is currently running."))\n\(ps2Text("Shut down and start")) \(game.displayName)?") {
+        controller.ask(session.replaceRunningQuestion(startsWith: game.name)) {
             session.prepareGameplayPadSelection(forSerial: game.metadata[.serial], crc: game.metadata[.crc])
             session.shutdownAndBoot(isoName: game.bootName, saveState: state.url.path)
         }
@@ -274,7 +278,7 @@ final class PS2Menus {
             return [Self.action("play", ps2Text("Play")) { [weak self] in self?.play(game) }] + [savedStates.list(of: game)].compactMap(\.self) + [
                 settings.node("settings", ps2Text("Per-Game Settings")),
                 patches.node(iso: game.bootName), bios.node(for: game), cardManager.node(for: game),
-                Self.action("favorite", ps2Text(isFavorite(game) ? "Remove from favorites" : "Add to favorites")) {
+                Self.action("favorite", ps2Text(isFavorite(game) ? "Remove from Favourites" : "Add to Favourites")) {
                     _ = GameLibraryModel.shared.toggleFavorite(game)
                 },
                 Self.action("rename", ps2Text("Rename")) { [weak self] in
@@ -283,7 +287,7 @@ final class PS2Menus {
                         self?.controller.close(to: 1)
                     }
                 },
-                Self.action("cover", ps2Text("Download Cover")) { GameLibraryModel.shared.downloadCover(for: game) },
+                Self.action("cover", ps2Text(game.coverURL == nil ? "Download Cover" : "Replace Cover")) { GameLibraryModel.shared.downloadCover(for: game) },
             ] + (game.isELF ? [linkedDisc(of: game)] : []) + [report()].compactMap(\.self)
         }
         controller.push(PS2Node(key: "game:\(game.id)", title: game.displayName, kind: .folder(folder),
@@ -326,8 +330,8 @@ final class PS2Menus {
 
     /// The Browser's colour and, for Custom, its red, green and blue.
     private func colors() -> [PS2Node] {
-        let choice = Self.choice("browser.color", ps2Text("Browser Color"),
-                                 [ps2Text("Default"), ps2Text("Dynamic"), ps2Text("Color Cycle"), ps2Text("Custom")],
+        let choice = Self.choice("browser.color", ps2Text("Browser Colour"),
+                                 [ps2Text("Default"), ps2Text("Dynamic"), ps2Text("Colour Cycle"), ps2Text("Custom")],
                                  { PS2Choices.browserColor.rawValue }) { PS2Choices.browserColor = .init(rawValue: $0) ?? .standard }
         guard PS2Choices.browserColor == .custom else { return [choice] }
         return [choice] + [ps2Text("Red"), ps2Text("Green"), ps2Text("Blue")].enumerated().map { index, name in
@@ -433,7 +437,11 @@ final class PS2Menus {
             let panes = PS2SettingsHost.folders(controller).map { pane in
                 own.first { pane.key == "settings.root.\($0.key.rawValue)" }?.value ?? pane
             }
-            return ownSettings() + [bios.node(), patches.node()] + panes + [launchNode(), news.node(), PS2About.node(controller), report()].compactMap(\.self)
+            var last = [launchNode(), PS2About.node(controller), report()].compactMap(\.self)
+#if !ARMSX2_APP_STORE
+            last.insert(news.node(), at: 1)
+#endif
+            return ownSettings() + [bios.node(), patches.node()] + panes + last
         }
         return PS2Node(key: PS2Controller.systemConfiguration, title: ps2Text("System Configuration"), kind: .folder(folder))
     }

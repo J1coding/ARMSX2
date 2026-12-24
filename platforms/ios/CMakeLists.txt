@@ -30,6 +30,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
 	endif()
 	set(ARMSX2_BUNDLE_IDENTIFIER "${ARMSX2_DEFAULT_BUNDLE_IDENTIFIER}" CACHE STRING "Apple bundle identifier")
 	option(ARMSX2_APP_STORE "App Store build: running without JIT is the normal mode, so the app never asks for it" OFF)
+	option(ARMSX2_PS2_MODE "PS2 Mode, the console's own menu drawn from the player's BIOS, and FFmpeg for its players" ON)
 	if(ARMSX2_APP_STORE)
 		set(ARMSX2_DISPLAY_NAME "ARMSX2" CACHE STRING "Home screen name")
 	else()
@@ -539,6 +540,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
 		# The core's define stops at its archives; the bridge's capability query needs its own.
 		target_compile_definitions(ARMSX2iOS PRIVATE ARMSX2_HAS_LIBRASHADER=1)
 	endif()
+	if(ARMSX2_PS2_MODE)
+		target_compile_definitions(ARMSX2iOS PRIVATE ARMSX2_PS2_MODE=1)
+	endif()
 	if(ARMSX2_HAVE_FFMPEG)
 		target_link_libraries(ARMSX2iOS PRIVATE ps2_ffmpeg)
 		target_compile_definitions(ARMSX2iOS PRIVATE ARMSX2_HAS_FFMPEG=1)
@@ -712,8 +716,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
 	file(GLOB_RECURSE IOS_UPSCALE_RESOURCES "${ARMSX2_SHARED_RESOURCES}/upscale/*")
 	armsx2_require_files(IOS_UPSCALE_RESOURCES)
 	set(IOS_STRING_CATALOG "${CMAKE_SOURCE_DIR}/assets/resources/Localizable.xcstrings")
-	if(ARMSX2_APP_STORE)
-		# The App Store build has no PS2 Mode, so it leaves out the texts that name it.
+	if(ARMSX2_APP_STORE AND NOT ARMSX2_PS2_MODE)
+		# App Review reads the texts of a feature that isn't there too.
 		set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${IOS_STRING_CATALOG}")
 		execute_process(
 			COMMAND ${ARMSX2_PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/app_store_strings.py
@@ -732,8 +736,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
 		"${CMAKE_SOURCE_DIR}/assets/resources/Purple-Milk.armsx2-theme.json"
 		"${CMAKE_SOURCE_DIR}/assets/resources/Ender-Pearl-Pul.armsx2-theme.json"
 	)
-	if(NOT ARMSX2_APP_STORE)
-		# PS2 Mode: which game a save icon's shape belongs to.
+	if(ARMSX2_PS2_MODE)
+		# Which game a save icon's shape belongs to.
 		list(APPEND IOS_TOP_LEVEL_RESOURCES "${ARMSX2_ROOT}/platforms/android/app/src/main/assets/memcard/icon_shapes.txt")
 	endif()
 

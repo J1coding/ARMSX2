@@ -82,6 +82,9 @@ on the exported app. Set `BUNDLE_ID` as well when the App Store record uses
 another identifier. The IPA is written to `build/device-appstore/app-store-export`;
 upload it with Transporter. The script never uploads.
 
+`PS2_MODE=OFF` in front of any of these leaves out PS2 Mode and FFmpeg, which only
+its players use.
+
 ## Automatic Signing
 
 If you have an Apple developer team and want Xcode automatic signing, regenerate

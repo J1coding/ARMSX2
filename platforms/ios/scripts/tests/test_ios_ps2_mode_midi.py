@@ -88,7 +88,7 @@ class PS2ModeMidiTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             checks, program = Path(folder, "Checks.swift"), Path(folder, "checks")
             checks.write_text(CHECKS)
-            subprocess.run(["swiftc", "-swift-version", "6", "-O", "-parse-as-library", str(SWIFT / "PS2Mode/PS2Midi.swift"), str(checks), "-o", str(program)], check=True)
+            subprocess.run(["swiftc", "-D", "ARMSX2_PS2_MODE", "-swift-version", "6", "-O", "-parse-as-library", str(SWIFT / "PS2Mode/PS2Midi.swift"), str(checks), "-o", str(program)], check=True)
             done = subprocess.run([str(program), str(Path(folder, "song.wav"))], capture_output=True, text=True)
             self.assertEqual(done.returncode, 0, done.stderr)
             self.assertIn("ok", done.stdout)

@@ -8,7 +8,6 @@ import SwiftUI
 /// panels, child screens and confirmations stay its own. Two columns when the card is wide
 /// enough, one otherwise, with Resume pinned in the panel footer so it never hides rows.
 struct QuickMenuView: View {
-    @State private var showStopConfirmation = false
     @State private var stopConfirmationAnchor: StopConfirmationAnchor?
     @State var screenshotStatus: String?
     @Environment(\.menuControllerInputRouter) private var controllerInput
@@ -36,6 +35,8 @@ struct QuickMenuView: View {
     let capture: PauseCaptureState?
     /// Resume was refused while the capture ran.
     var captureFinishing = false
+
+    @Binding var showStopConfirmation: Bool
 
     let onCycleOSD: () -> Void
     let onOpen: (QuickMenuDestination) -> Void
@@ -100,7 +101,7 @@ struct QuickMenuView: View {
 
                 if showStopConfirmation {
                     StopGameConfirmation(
-                        gameTitle: GameListView.cleanGameFileName(gameTitle ?? ""),
+                        gameTitle: gameTitle ?? "",
                         anchor: stopConfirmationAnchor,
                         selectedIndex: 0,
                         stopFeedback: .silent,
@@ -317,7 +318,7 @@ struct QuickMenuView: View {
             onCapture(.keep)
         } else if matches("Share") {
             onCapture(.share)
-        } else if matches("Reset ROM") {
+        } else if matches("Restart Game") {
             onOpen(.resetROM)
         } else if matches("Clear Current Game Cache") {
             onOpen(.clearCache)
@@ -395,6 +396,7 @@ struct QuickMenuView: View {
                     quickMenuRightStickTarget
                     cardsContent(twoColumns: twoColumns)
                 }
+                .scrollIndicatorsFlash(onAppear: true)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
@@ -609,6 +611,7 @@ struct QuickMenuView: View {
         if virtualPadHiddenByController {
             Text(settings.localized("Hidden while controller is connected"))
                 .font(.caption)
+                .fixedSize(horizontal: false, vertical: true)
                 .foregroundStyle(
                     settings.appearance.controllerQuickMenuTextAppearance.secondaryColor
                         ?? OverlayTheme.textSecondary
@@ -758,7 +761,7 @@ struct QuickMenuView: View {
         if vmMenuAvailable {
             OverlayActionRow(
                 controllerNavigationID: ControllerTargetID.resetROM,
-                label: settings.localized("Reset ROM"),
+                label: settings.localized("Restart Game"),
                 systemImage: "arrow.counterclockwise.circle",
                 isDestructive: true
             ) {

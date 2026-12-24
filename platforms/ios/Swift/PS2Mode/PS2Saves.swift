@@ -1,7 +1,7 @@
 // PS2Saves.swift — saves copied and deleted, and cards formatted, as the PS2's Browser does it
 // SPDX-License-Identifier: GPL-3.0+
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 import Foundation
 
 /// A folder card's saves are folders, changed as such. An 8 MB file card is made into a folder card by
@@ -167,6 +167,12 @@ enum PS2Saves {
               try Data(contentsOf: card) == original, ARMSX2Bridge.areMemoryCardsClosed(),
               rename(part.path, card.path) == 0 else { return .failed }
         return .ok
+    }
+
+    /// Before another card takes its place.
+    static func keep(_ card: URL) -> Bool {
+        ARMSX2Bridge.areMemoryCardsClosed() && (ARMSX2Bridge.backUpMemoryCard(atPath: card.path)
+            || !PS2MemoryCard.isFormatted(card) && (try? keepUnformatted(card, of: card)) != nil)
     }
 
     /// The core backs up formatted cards only, and one that lost its superblock may still hold saves:

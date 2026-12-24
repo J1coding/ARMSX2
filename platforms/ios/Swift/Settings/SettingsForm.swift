@@ -8,7 +8,7 @@ struct SettingsForm<Content: View>: View {
     private let content: () -> Content
     private var navigator: SettingsNavigator { .shared }
     @Environment(\.usesPerGamePanelRows) private var usesPanelRows
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
     @Environment(\.ps2Collector) private var ps2Collector
 #endif
 
@@ -20,7 +20,7 @@ struct SettingsForm<Content: View>: View {
     }
 
     var body: some View {
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
         if ps2Collector != nil {
             // A Form makes only the rows on screen; PS2 Mode needs every one.
             VStack(alignment: .leading) { content() }
@@ -99,7 +99,7 @@ struct SettingsGroupTitle: View {
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(colour)
             .textCase(nil)
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
             .ps2Line(SettingsStore.shared.localized(title), style: .heading)
 #endif
     }
@@ -115,14 +115,20 @@ struct SettingsNote: View {
     }
 
     var body: some View {
-        Text(SettingsStore.shared.localized(text))
-            .font(.footnote)
-            .foregroundStyle(warning ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.primary))
-            .opacity(warning ? 1 : SettingsCardBackground.quietText)
-            .fixedSize(horizontal: false, vertical: true)
-            .settingsRowBackground(isPlain: !warning)
-#if !ARMSX2_APP_STORE
-            .ps2Line(SettingsStore.shared.localized(text), style: .dim)
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            if warning {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                    .accessibilityHidden(true)
+            }
+            Text(SettingsStore.shared.localized(text))
+                .opacity(warning ? 1 : SettingsCardBackground.quietText)
+        }
+        .font(.footnote)
+        .fixedSize(horizontal: false, vertical: true)
+        .settingsRowBackground(isPlain: !warning)
+#if ARMSX2_PS2_MODE
+        .ps2Line(SettingsStore.shared.localized(text), style: .dim)
 #endif
     }
 }
@@ -154,10 +160,13 @@ struct SettingsCardBackground: View {
     /// Keeps small text above 4.5:1 on a dark row, even over a white background.
     static let quietText = 0.82
     static let rowSpacing: CGFloat = 10
+    static let focusOutset = CGSize(width: 12, height: 11)
 
     var rowID: String?
     /// Text without a setting gets no glass row of its own.
     var isPlain = false
+    /// Red text needs a dark row to be readable on every background.
+    var isDestructive = false
     @Environment(\.clearLiquidGlassUIEnabled) private var clearGlass
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.uiAccentColour) private var accentColour
@@ -167,7 +176,7 @@ struct SettingsCardBackground: View {
     }
 
     @ViewBuilder private var surface: some View {
-        if reduceTransparency || SettingsStore.shared.appearance.darkSettingsRows {
+        if reduceTransparency || isDestructive || SettingsStore.shared.appearance.darkSettingsRows {
             OverlayTheme.scrimBase.opacity(reduceTransparency ? 1 : 0.78)
         } else if isPlain {
             Color.clear
@@ -188,15 +197,35 @@ struct SettingsCardBackground: View {
 private struct SettingsRowBackground: ViewModifier {
     let rowID: String?
     let isPlain: Bool
+    let isDestructive: Bool
     let isCapturing: Bool
     @Environment(\.usesPerGamePanelRows) private var usesPanelRows
+    @Environment(\.settingsRowIsHalf) private var isHalf
+
+    /// What the list gives its own rows.
+    private static var halfRadius: CGFloat {
+        if #available(iOS 26.0, *) { 26 } else { 10 }
+    }
 
     func body(content: Content) -> some View {
-        content.listRowBackground(usesPanelRows && !isCapturing ? nil : ZStack {
-            if !usesPanelRows { SettingsCardBackground(rowID: rowID, isPlain: isPlain) }
-            Color.orange.opacity(isCapturing ? 0.25 : 0)
-        })
+        let content = content.environment(\.controllerFocusOutset, rowID == nil ? .zero : SettingsCardBackground.focusOutset)
+        if isHalf {
+            content
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background { SettingsCardBackground(rowID: rowID, isDestructive: isDestructive).clipShape(.rect(cornerRadius: Self.halfRadius)) }
+        } else {
+            content.listRowBackground(usesPanelRows && !isCapturing && !isDestructive ? nil : ZStack {
+                if !usesPanelRows || isDestructive { SettingsCardBackground(rowID: rowID, isPlain: isPlain, isDestructive: isDestructive) }
+                Color.orange.opacity(isCapturing ? 0.25 : 0)
+            })
+        }
     }
+}
+
+private struct SettingsRowIsHalfKey: EnvironmentKey {
+    static let defaultValue = false
 }
 
 private struct UsesPerGamePanelRowsKey: EnvironmentKey {
@@ -204,6 +233,11 @@ private struct UsesPerGamePanelRowsKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
+    fileprivate var settingsRowIsHalf: Bool {
+        get { self[SettingsRowIsHalfKey.self] }
+        set { self[SettingsRowIsHalfKey.self] = newValue }
+    }
+
     /// One game's panel keeps the system's joined rows, so more of them fit while playing.
     var usesPerGamePanelRows: Bool {
         get { self[UsesPerGamePanelRowsKey.self] }
@@ -214,9 +248,16 @@ extension EnvironmentValues {
 extension View {
     /// `isCapturing` turns a button mapping row orange while it waits for a press.
     func settingsRowBackground(
-        rowID: String? = nil, isPlain: Bool = false, isCapturing: Bool = false
+        rowID: String? = nil, isPlain: Bool = false, isDestructive: Bool = false, isCapturing: Bool = false
     ) -> some View {
-        modifier(SettingsRowBackground(rowID: rowID, isPlain: isPlain, isCapturing: isCapturing))
+        modifier(SettingsRowBackground(rowID: rowID, isPlain: isPlain, isDestructive: isDestructive, isCapturing: isCapturing))
+    }
+
+    /// For a stack of rows that share one row of the list. Each draws its own card.
+    func settingsRowsSideBySide() -> some View {
+        environment(\.settingsRowIsHalf, true)
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
     }
 
     /// Row look for a Section that needs its own header. Everything else uses SettingsGroup.
@@ -243,7 +284,7 @@ private struct SettingsCardRows: ViewModifier {
                 content
             } else if reduceTransparency || SettingsStore.shared.appearance.darkSettingsRows {
                 content
-                    .contextMenuPanelTextAppearance()
+                    .contextMenuPanelTextAppearance(text: .white)
                     .environment(\.colorScheme, .dark)
             } else {
                 content

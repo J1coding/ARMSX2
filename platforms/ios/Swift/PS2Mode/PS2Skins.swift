@@ -1,7 +1,7 @@
 // PS2Skins.swift — the skins of the on-screen controller in PS2 Mode: the ones installed and the catalog
 // SPDX-License-Identifier: GPL-3.0+
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 import UIKit
 import UniformTypeIdentifiers
 
@@ -77,7 +77,7 @@ final class PS2Skins {
     }
 
     private func attempt(_ work: () throws -> Void) {
-        do { try work() } catch { controller.tell(error.localizedDescription) }
+        do { try work() } catch { controller.tell(ps2Text(error.localizedDescription)) }
     }
 
     // MARK: The catalog
@@ -85,7 +85,7 @@ final class PS2Skins {
     private func browse(_ use: @escaping @MainActor (String?) -> Void) -> PS2Node {
         let folder = PS2Folder(.grid) { [unowned self] in
             guard !catalog.skins.isEmpty else {
-                let state = catalog.lastError ?? (catalog.lastUpdated == nil || catalog.isLoading ? "Loading catalog…" : "No skins are published yet.")
+                let state = catalog.lastError ?? (catalog.lastUpdated == nil || catalog.isLoading ? "Loading catalogue…" : "No skins are published yet.")
                 return [.line("skins.state", ps2Text(state), .dim)]
             }
             let shown = catalog.skins.filter {
@@ -202,7 +202,7 @@ final class PS2Skins {
                 use(result.descriptor.id)
             }
             controller.reload()
-            controller.tell(message, isError: result == nil)
+            if let message { controller.tell(message, isError: result == nil) }
         }
     }
 }

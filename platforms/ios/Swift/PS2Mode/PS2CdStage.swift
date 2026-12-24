@@ -1,7 +1,7 @@
 // PS2CdStage.swift — the CD Player's rooms and cubes
 // SPDX-License-Identifier: GPL-3.0+
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 import CoreGraphics
 import Foundation
 import simd

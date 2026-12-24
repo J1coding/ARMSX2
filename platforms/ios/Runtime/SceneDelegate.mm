@@ -37,6 +37,7 @@
 #include "pcsx2/PerformanceMetrics.h"
 #include "pcsx2/R5900.h"              // cpuRegs
 #include "pcsx2/VMManager.h"
+#include "pcsx2/VuWeb.h"
 #include "pcsx2/vtlb.h"               // vtlb_FastmemAreaUnavailable
 #include "pcsx2/SIO/Memcard/MemoryCardFile.h"
 #include "pcsx2/ImGui/ImGuiManager.h"
@@ -56,7 +57,7 @@
 #import "ARMSX2GameView.h"
 #import "PCSX2SceneDelegate.h"
 #import "SceneDelegateInternal.h"
-#import "ARMSX2Bridge.h"
+#import "ARMSX2BridgeInternal.h"
 
 std::atomic<bool> s_loadLastSaveStateOnBoot{false};
 
@@ -144,7 +145,7 @@ std::atomic<bool> s_loadLastSaveStateOnBoot{false};
         if (rootVC) {
             rootVC.view.backgroundColor = [UIColor systemGroupedBackgroundColor];
 
-            if (connectionOptions.URLContexts.count > 0 || getenv("ARMSX2_BOOT_ELF") ||
+            if (connectionOptions.URLContexts.count > 0 || connectionOptions.shortcutItem || getenv("ARMSX2_BOOT_ELF") ||
                 getenv("ARMSX2_AUTO_BOOT")) {
                 [SwiftUIHost suppressAutomaticGameStartup];
             }
@@ -194,11 +195,12 @@ std::atomic<bool> s_loadLastSaveStateOnBoot{false};
     NSSet<UIOpenURLContext *> *launchURLContexts = connectionOptions.URLContexts;
     if (launchURLContexts.count > 0) {
         dispatch_async(dispatch_get_main_queue(), ^{
-            for (UIOpenURLContext *ctx in launchURLContexts) {
-                NSLog(@"[ARMSX2 iOS DeepLink] cold-launch host=%@", ctx.URL.host);
-                [DeepLinkBridge handle:ctx.URL];
-            }
+            NSLog(@"[ARMSX2 iOS DeepLink] cold-launch hosts=%@", [launchURLContexts.allObjects valueForKeyPath:@"URL.host"]);
+            [DeepLinkBridge handle:[launchURLContexts.allObjects valueForKey:@"URL"]];
         });
+    }
+    if (UIApplicationShortcutItem *shortcut = connectionOptions.shortcutItem) {
+        dispatch_async(dispatch_get_main_queue(), ^{ [DeepLinkBridge open:shortcut]; });
     }
 }
 
@@ -283,11 +285,13 @@ static void ARMSX2MoveSecretsOutOfDocuments(const std::string& oldPath, const st
         s_secrets_settings_interface->Load();
         Host::Internal::SetSecretsSettingsLayer(s_secrets_settings_interface);
     // Load gamepad button mapping from INI
+        GamepadLayout layout = s_gamepadLayouts.Defaults();
         for (int i = 0; i < ARMSX2_GAMEPAD_MAPPING_COUNT; i++) {
-            char key[32]; snprintf(key, sizeof(key), "Button%d", i);
-            int val = s_settings_interface->GetIntValue("ARMSX2iOS/GamepadMapping", key, s_defaultMap[i]);
-            s_buttonMap[i] = val;
+            layout[i] = s_settings_interface->GetIntValue("ARMSX2iOS/GamepadMapping", GamepadMappingKey(i).c_str(), layout[i]);
         }
+        s_gamepadLayouts.Set("", layout);
+        for (const auto& [controller, text] : s_settings_interface->GetKeyValueList("ARMSX2iOS/GamepadLayouts"))
+            s_gamepadLayouts.Set(controller, GamepadLayouts::Parse(text.c_str(), layout));
     }
     {
         auto lock = Host::GetSettingsLock(); // not recursive: no Host accessor in this scope
@@ -344,6 +348,16 @@ static void ARMSX2MoveSecretsOutOfDocuments(const std::string& oldPath, const st
     VMManager::Internal::LoadStartupSettings();
     if (!ARMSX2IOSRetroAchievementsHardcoreAvailable) {
         EmuConfig.Achievements.HardcoreMode = false;
+    }
+    // Both slots off with no card ever made is what the Memory Cards page left behind when it opened before the first game.
+    if (!Host::GetBaseBoolSettingValue("ARMSX2iOS/Migrations", "MemoryCardSlotsV1", false)) {
+        Host::SetBaseBoolSettingValue("ARMSX2iOS/Migrations", "MemoryCardSlotsV1", true);
+        if (!Host::GetBaseBoolSettingValue("MemoryCards", "Slot1_Enable", true) &&
+            !Host::GetBaseBoolSettingValue("MemoryCards", "Slot2_Enable", true) &&
+            FileSystem::DirectoryIsEmpty(EmuFolders::MemoryCards.c_str())) {
+            for (const char* key : {"Slot1_Enable", "Slot1_Filename", "Slot2_Enable", "Slot2_Filename"})
+                Host::RemoveBaseSettingValue("MemoryCards", key);
+        }
     }
     ARMSX2SanitizeFrameLimiterConfig("after-startup-settings");
     ARMSX2ApplyIOSOsdPresetFromConfig("after-startup-settings");
@@ -410,10 +424,12 @@ static void ARMSX2MoveSecretsOutOfDocuments(const std::string& oldPath, const st
 
 #pragma mark - Deep-link handling
 - (void)scene:(UIScene *)scene openURLContexts:(NSSet<UIOpenURLContext *> *)URLContexts {
-    for (UIOpenURLContext *context in URLContexts) {
-        NSURL *url = context.URL;
-        [DeepLinkBridge handle:url];
-    }
+    [DeepLinkBridge handle:[URLContexts.allObjects valueForKey:@"URL"]];
+}
+
+- (void)windowScene:(UIWindowScene *)windowScene performActionForShortcutItem:(UIApplicationShortcutItem *)shortcutItem completionHandler:(void (^)(BOOL))completionHandler {
+    [DeepLinkBridge open:shortcutItem];
+    completionHandler(YES);
 }
 
 #pragma mark - BIOS discovery
@@ -450,14 +466,14 @@ static void ARMSX2MoveSecretsOutOfDocuments(const std::string& oldPath, const st
     }
 
     // 1b. Auto-move BIOS files from Documents/ root to bios/ subfolder.
-    // availableISOs treats a .bin over 50 MB as a game image, so the size range
-    // keeps a game left in Documents from being moved out of the library.
+    // The size range and the disc check keep a game left in Documents from being
+    // moved out of the library.
     for (NSString *file in [fm contentsOfDirectoryAtPath:docs error:nil]) {
         NSString *ext = file.pathExtension.lowercaseString;
         if ([ext isEqualToString:@"bin"] || [ext isEqualToString:@"rom"]) {
             NSString *src = [docs stringByAppendingPathComponent:file];
             const unsigned long long size = [[fm attributesOfItemAtPath:src error:nil] fileSize];
-            if (size < 1024 * 1024 || size > 50 * 1024 * 1024)
+            if (size < 1024 * 1024 || size > 50 * 1024 * 1024 || [ARMSX2Bridge isGameImageAtPath:src])
                 continue;
             NSString *dst = [biosDir stringByAppendingPathComponent:file];
             if (![fm fileExistsAtPath:dst]) {
@@ -567,6 +583,15 @@ static void ARMSX2MoveSecretsOutOfDocuments(const std::string& oldPath, const st
         }, false);
     }
     ARMSX2_FlushRetroAchievementsInBackground();
+    // The pause and an Auto-save may still need the GPU, which iOS takes once this returns.
+    if (VMManager::HasValidVM()) {
+        dispatch_group_t settled = dispatch_group_create();
+        dispatch_group_async(settled, ARMSX2SaveStateQueue(), ^{ Host::RunOnCPUThread([]() {}, true); });
+        for (int i = 0; i < 15 && dispatch_group_wait(settled, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 5)) != 0; i++)
+            VuWeb::LetGo();
+    }
+    // Last, because a sleeping drive can hold this up.
+    [DeepLinkBridge updateLastGameShortcut];
 }
 
 @end

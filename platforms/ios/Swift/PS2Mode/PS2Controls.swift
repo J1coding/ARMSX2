@@ -1,7 +1,7 @@
 // PS2Controls.swift — PS2 Mode's controller mapping, and Controller Preview
 // SPDX-License-Identifier: GPL-3.0+
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 import Foundation
 import GameController
 
@@ -34,8 +34,15 @@ final class PS2Controls {
                     set: { controls.controllerMultitapMode = multitapModes[$0].id }
                 )), value: { ps2Text(multitapModeTitle(controls.controllerMultitapMode)) }, details: ps2Text("Auto turns multitap on for 3 or more controllers.")),
                 PS2Node(key: "controls.reset", title: ps2Text("Reset Button Mapping"), kind: .action { [self] in
-                    controller.ask("\(ps2Text("Reset Controller Mapping?"))\n\(ps2Text("This restores every controller button mapping to its default assignment."))") {
-                        ARMSX2Bridge.resetButtonMappings()
+                    let gamepad = Self.gamepad
+                    let scope = gamepad.map { SettingsStore.shared.localized(format: "Only for %@. Other controllers keep their own mapping.", $0) }
+                        ?? ps2Text("This restores every controller button mapping to its default assignment.")
+                    controller.ask("\(ps2Text("Reset Controller Mapping?"))\n\(scope)") {
+                        if let gamepad {
+                            ARMSX2Bridge.resetButtonMapping(for: gamepad)
+                        } else {
+                            ARMSX2Bridge.resetButtonMappings()
+                        }
                     }
                 }),
             ]
@@ -45,6 +52,13 @@ final class PS2Controls {
 
     // MARK: Binding a button
 
+    /// The controller used last, whose mapping this page shows and changes.
+    private static var gamepad: String? { ARMSX2Bridge.connectedGamepads().first }
+
+    private static func mapped(_ button: Int) -> Int {
+        Int(ARMSX2Bridge.getButtonMapping(Int32(button), for: gamepad ?? ""))
+    }
+
     private func buttons() -> PS2Node {
         let folder = PS2Folder(.rows) { [self] in
             [.line("controls.help", ps2Text("Tap an action, then press a physical controller button."), .dim)] + ps2Buttons.map { button in
@@ -52,9 +66,11 @@ final class PS2Controls {
                     key: "controls.bind.\(button.id)", title: ps2Text(button.name),
                     kind: .action { [self] in binding == nil ? bind(button.id) : (binding = nil) },
                     value: { [weak self] in
-                        self?.binding == button.id ? ps2Text("Press a button...") : ps2Text(sdlButtonName(Int(ARMSX2Bridge.getButtonMapping(Int32(button.id)))))
+                        self?.binding == button.id ? ps2Text("Press a button...") : ps2Text(sdlButtonName(Self.mapped(button.id)))
                     },
-                    options: [PS2Option(title: ps2Text("Clear")) { ARMSX2Bridge.setButtonMapping(Int32(button.id), toSDLButton: -1) }]
+                    options: [PS2Option(title: ps2Text("Clear")) {
+                        if let gamepad = Self.gamepad { ARMSX2Bridge.setButtonMapping(Int32(button.id), toSDLButton: -1, for: gamepad) }
+                    }]
                 )
             }
         }
@@ -65,9 +81,10 @@ final class PS2Controls {
     /// Binds the next button pressed. The one that opened this is let go of first, and PS2 Mode's menus
     /// see neither. With nothing pressed for ten seconds the controller goes back to them.
     private func bind(_ button: Int) {
+        guard let gamepad = Self.gamepad else { return }
         binding = button
         controller.isPadTaken = true
-        ARMSX2Bridge.startButtonCapture()
+        ARMSX2Bridge.startButtonCapture(for: gamepad)
         Task {
             func pressed() async -> Int32 {
                 try? await Task.sleep(for: .milliseconds(50))
@@ -87,7 +104,7 @@ final class PS2Controls {
             while binding == button, ContinuousClock.now < end {
                 let found = await pressed()
                 guard found >= 0 else { continue }
-                ARMSX2Bridge.setButtonMapping(Int32(button), toSDLButton: found)
+                ARMSX2Bridge.setButtonMapping(Int32(button), toSDLButton: found, for: gamepad)
                 break
             }
             await released()
@@ -113,7 +130,7 @@ final class PS2Controls {
                 PS2Node(key: "preview.pad", title: Self.pad?.controller?.vendorName ?? ps2Text("No controller detected."), kind: .action {},
                         value: { Self.pad == nil ? ps2Text("Connect a controller and press a button.") : nil }),
                 row("pressed", ps2Text("Pressed")) { pad in
-                    let names = ps2Buttons.filter { Self.isPressed(Int(ARMSX2Bridge.getButtonMapping(Int32($0.id))), on: pad) }.map { ps2Text($0.name) }
+                    let names = ps2Buttons.filter { Self.isPressed(Self.mapped($0.id), on: pad) }.map { ps2Text($0.name) }
                     return names.isEmpty ? ps2Text("None") : names.joined(separator: ", ")
                 },
                 row("left", ps2Text("Left Stick")) { stick($0.leftThumbstick) },
@@ -170,6 +187,8 @@ final class PS2Controls {
         case 12: pad.dpad.down
         case 13: pad.dpad.left
         case 14: pad.dpad.right
+        case 100: pad.leftTrigger
+        case 101: pad.rightTrigger
         default: nil
         }
         return input?.isPressed == true

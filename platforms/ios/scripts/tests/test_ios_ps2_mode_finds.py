@@ -131,7 +131,7 @@ class PS2ModeFindsTests(unittest.TestCase):
             checks, program = Path(folder, "Checks.swift"), Path(folder, "checks")
             checks.write_text(checks_text)
             sources = [PS2 / "PS2PatchFinder.swift", SWIFT / "Cheats/PnachParser.swift", checks]
-            subprocess.run(["swiftc", "-swift-version", "6", "-parse-as-library", *map(str, sources), "-o", str(program)], check=True)
+            subprocess.run(["swiftc", "-D", "ARMSX2_PS2_MODE", "-swift-version", "6", "-parse-as-library", *map(str, sources), "-o", str(program)], check=True)
             done = subprocess.run([str(program)], capture_output=True, text=True)
             self.assertEqual((done.returncode, done.stdout), (0, "ok\n"), done.stderr)
 

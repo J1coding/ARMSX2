@@ -1,7 +1,7 @@
 // PS2Video.swift — a video's pictures and sound for the DVD player, by the system's own player
 // SPDX-License-Identifier: GPL-3.0+
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 import AVFoundation
 import Metal
 import QuartzCore

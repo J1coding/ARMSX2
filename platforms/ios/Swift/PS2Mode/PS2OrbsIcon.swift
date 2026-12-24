@@ -1,7 +1,7 @@
 // PS2OrbsIcon.swift — the library's PS2 Mode button: the main menu's ring of orbs, turning
 // SPDX-License-Identifier: GPL-3.0+
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 import SwiftUI
 
 /// Seven orbs on a tilted ring, each with a fading trail, the far side smaller and dimmer.

@@ -217,6 +217,11 @@ extension GameLibraryControllerCoordinator {
         }
     }
 
+    func openBIOSImporter() {
+        MenuAudioPackManager.shared.playEvent(.contextMenu)
+        BIOSLibraryState.shared.wantsImport = true
+    }
+
     func openGameImporter() {
         MenuAudioPackManager.shared.playEvent(.contextMenu)
         showGameImporter = true
@@ -406,14 +411,16 @@ extension GameLibraryControllerCoordinator {
     }
 
     func importGames(_ urls: [URL], allowReplacingExistingFiles: Bool) {
-        let importedGames = library.importGames(
-            urls,
-            allowReplacingExistingFiles: allowReplacingExistingFiles
-        )
-        if !importedGames.isEmpty,
-           controllerInput != nil,
-           !usesLandscapeCoverFlow {
-            libraryScrollRestoreState.requestTopRestore()
+        Task {
+            let importedGames = await library.importGames(
+                urls,
+                allowReplacingExistingFiles: allowReplacingExistingFiles
+            )
+            if !importedGames.isEmpty,
+               controllerInput != nil,
+               !usesLandscapeCoverFlow {
+                libraryScrollRestoreState.requestTopRestore()
+            }
         }
     }
 

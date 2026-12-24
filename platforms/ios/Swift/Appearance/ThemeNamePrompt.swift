@@ -17,11 +17,7 @@ private struct ThemeNamePrompt: ViewModifier {
         content
             .onChange(of: isPresented, initial: true) { _, shown in
                 name = ""
-                usesControllerKeyboard = shown ? controllerInput?.isControllerNavigationEnabled == true : nil
-#if !ARMSX2_APP_STORE
-                // A controller steers PS2 Mode without that setting, and cannot reach an alert there.
-                if shown, PS2Mode.shared.isActive, controllerInput?.hasConnectedController == true { usesControllerKeyboard = true }
-#endif
+                usesControllerKeyboard = shown ? controllerInput?.typesOnPad == true : nil
             }
             .alert(settings.localized("Save Custom Theme"), isPresented: shows(controllerKeyboard: false)) {
                 TextField(settings.localized("Name"), text: $name)

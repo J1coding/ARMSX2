@@ -64,10 +64,12 @@ def check_bundle(app, info):
         yield "version %r is not only numbers and dots" % version
     if not os.path.exists(os.path.join(app, "Assets.car")):
         yield "no Assets.car"
-    for table in sorted(glob.glob(os.path.join(app, "*.lproj", "Localizable.strings"))):
-        with open(table, "rb") as fh:
-            if b"PS2 Mode" in fh.read():
-                yield "%s names PS2 Mode" % os.path.relpath(table, app)
+    # Only a build with PS2 Mode has the list.
+    if not os.path.exists(os.path.join(app, "icon_shapes.txt")):
+        for table in sorted(glob.glob(os.path.join(app, "*.lproj", "Localizable.strings"))):
+            with open(table, "rb") as fh:
+                if b"PS2 Mode" in fh.read():
+                    yield "%s names PS2 Mode, which it doesn't have" % os.path.relpath(table, app)
     try:
         with open(os.path.join(app, "PrivacyInfo.xcprivacy"), "rb") as fh:
             declared = {t["NSPrivacyAccessedAPIType"] for t in plistlib.load(fh)["NSPrivacyAccessedAPITypes"]}

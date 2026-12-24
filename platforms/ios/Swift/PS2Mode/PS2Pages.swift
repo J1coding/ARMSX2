@@ -1,7 +1,7 @@
 // PS2Pages.swift — PS2 Mode's screens: System Configuration's list, the Browser and their pages
 // SPDX-License-Identifier: GPL-3.0+
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 import Foundation
 import simd
 

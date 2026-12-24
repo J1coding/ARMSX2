@@ -1,7 +1,7 @@
 // PS2BiosManager.swift — PS2 Mode's BIOS files: the one in use, imports, and booting it
 // SPDX-License-Identifier: GPL-3.0+
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 import Foundation
 
 /// The BIOS files as rows, each by its file name with its region and version beside it, the one in use
@@ -100,7 +100,7 @@ final class PS2BiosManager {
             return
         }
         guard running != "BIOS" else { return session.returnToGame() }
-        controller.ask("\(ps2Text("VM is currently running."))\n\(ps2Text("Shut down and start")) \(ps2Text("Boot BIOS"))?") {
+        controller.ask(session.replaceRunningQuestion(startsWith: nil)) {
             session.shutdownAndBootBIOS()
         }
     }
@@ -146,15 +146,17 @@ final class PS2BiosManager {
     }
 
     private func add(_ url: URL, replaces: Bool) {
-        let importer = FileImportHandler.shared
-        importer.handleURLs([url], preferredDestination: .bios, allowReplacingExistingFiles: replaces)
-        // Told in PS2 Mode's own dialog, not the app's.
-        importer.showImportAlert = false
-        library.refresh { [controller] entries in
-            let file = entries.first { $0.fileName == url.lastPathComponent }
-            let result = file.map { ps2Text($0.valid ? "Imported" : "Companion ROM or unsupported BIOS dump") } ?? ps2Text("That file could not be added.")
-            controller.tell("\(result)\n\(url.lastPathComponent)", isError: file?.valid != true)
-            controller.reload()
+        Task {
+            let importer = FileImportHandler.shared
+            await importer.handleURLs([url], preferredDestination: .bios, allowReplacingExistingFiles: replaces)
+            // Told in PS2 Mode's own dialog, not the app's.
+            importer.showImportAlert = false
+            library.refresh { [controller] entries in
+                let file = entries.first { $0.fileName == url.lastPathComponent }
+                let result = file.map { ps2Text($0.valid ? "Imported" : "Companion ROM or unsupported BIOS dump") } ?? ps2Text("That file could not be added.")
+                controller.tell("\(result)\n\(url.lastPathComponent)", isError: file?.valid != true)
+                controller.reload()
+            }
         }
     }
 }

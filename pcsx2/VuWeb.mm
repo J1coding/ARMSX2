@@ -50,6 +50,7 @@ namespace
 	std::deque<NSData*> s_messages, s_answers;
 	NSData* s_answer; // VU thread
 	std::atomic<u32> s_connection;
+	std::atomic<bool> s_owed; // an answer
 	u32 s_connections;
 	u32 s_sent, s_received, s_numbered; // VU thread: the numbers of the last message and answer, and of their connection
 	std::chrono::microseconds s_waited; // VU thread: for the next answer
@@ -251,6 +252,14 @@ void VuWeb::Stop()
 #endif
 }
 
+void VuWeb::LetGo()
+{
+	if (!s_page || !s_connection || !s_owed)
+		return;
+	Lost();
+	s_page->_asleep = true;
+}
+
 u32 VuWeb::Connection()
 {
 	return s_connection.load(std::memory_order_acquire);
@@ -295,6 +304,7 @@ void VuWeb::Send(u32 mode, const VuWebState* state, const u8* micro, const u32* 
 		if (s_connection == s_numbered)
 			s_messages.push_back(message);
 	}
+	s_owed = true;
 	dispatch_async(dispatch_get_main_queue(), ^{
 		[s_page hand];
 	});
@@ -329,6 +339,7 @@ VuWeb::Answer VuWeb::Receive(std::span<const u8>* answer, bool briefly)
 		s_answer = *it;
 		s_answers.erase(it);
 		s_received++;
+		s_owed = s_received != s_sent;
 		s_waited = {};
 		*answer = {static_cast<const u8*>(s_answer.bytes), s_answer.length};
 		return Answer::Here;

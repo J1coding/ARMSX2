@@ -1,7 +1,7 @@
 // PS2Icons.swift — PS2 Mode's Icon Museum and Online Icons
 // SPDX-License-Identifier: GPL-3.0+
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 import UIKit
 
 /// Every save icon there is on the cards, from the discs and from Online Icons, in the Browser's room, the
@@ -37,7 +37,11 @@ final class PS2IconMuseum {
     /// What the icons are and where they come from.
     static func about() -> PS2Node {
         let folder = PS2Folder(.text) {
-            PS2Node.paragraphs("coversinfo", ps2Text("Games show their PS2 save icon instead of box art, from your memory cards, the game's disc or Online Icons. Online Icons counts downloads anonymously for Popular Today.\n\nIcon Museum shows every icon you have. Bookmark one to open there next time.\n\nIcons: PS2 Icon Open Database (ps2iodb.com), by Issun and its contributors."))
+            var text = ps2Text("Games show their PS2 save icon instead of box art, from your memory cards, the game's disc or Online Icons.\n\nIcon Museum shows every icon you have. Bookmark one to open there next time.\n\nIcons: PS2 Icon Open Database (ps2iodb.com), by Issun and its contributors.")
+#if !ARMSX2_APP_STORE
+            text += "\n\n" + ps2Text("Online Icons counts downloads anonymously for Popular Today.")
+#endif
+            return PS2Node.paragraphs("coversinfo", text)
         }
         return PS2Node(key: "coversinfo", title: ps2Text("Memory card covers"), kind: .folder(folder))
     }

@@ -14,6 +14,7 @@ enum GameLibraryControllerMenuAction: String, Identifiable, Equatable {
     case back
     case playOrStop
     case gameInfo
+    case toggleFavorite
     case perGameSettings
     case perGameShaders
     case perGameCustomSkin
@@ -65,10 +66,12 @@ struct ControllerGameContextMenu: View {
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.uiContextMenuColour) private var contentTextColour
     @Environment(\.uiContextMenuSecondaryColour) private var secondaryTextColour
-    @Environment(\.uiContextMenuFocusedColour) private var focusedTextColour
     @Environment(\.uiAccentColour) private var accentColour
     @Environment(\.uiCriticalTextColour) private var criticalTextColour
     @Environment(\.menuControllerInputRouter) private var environmentControllerInput
+
+    /// Red text sits on a dark row, to be readable over every cover.
+    private var criticalRowColour: Color { SettingsStore.shared.appearance.criticalRowColor }
 
     private var feedbackInput: MenuControllerInputRouter? {
         controllerInput ?? environmentControllerInput
@@ -89,8 +92,8 @@ struct ControllerGameContextMenu: View {
             let bandHeight = tabletopFold.map { max(0, proxy.size.height - bottomInset - 8 - ($0.maxY + 8)) }
             let rowHeight: CGFloat = isCompact ? 42 : 46
             let rowSpacing: CGFloat = isCompact ? 5 : 7
-            let estimatedItemsHeight = CGFloat(items.count) * rowHeight
-                + CGFloat(max(0, items.count - 1)) * rowSpacing
+            // The scroll target above the first row takes a gap too.
+            let estimatedItemsHeight = CGFloat(items.count) * (rowHeight + rowSpacing)
             let availableItemsHeight = max(
                 rowHeight,
                 proxy.size.height - (isCompact ? 132 : 230)
@@ -148,7 +151,7 @@ struct ControllerGameContextMenu: View {
         .preferredColorScheme(.dark)
         .environment(\.clearLiquidGlassUIEnabled, false)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Context Menu for \(game.displayName)")
+        .accessibilityLabel(game.displayName)
         .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape) {
             feedbackInput?.playFeedback(.back)
@@ -285,12 +288,14 @@ struct ControllerGameContextMenu: View {
                     }
                 }
             }
+            .contentMargins(.vertical, 0, for: .scrollContent)
             .frame(maxHeight: maxHeight)
             .scrollIndicators(.visible)
             .onChange(of: selectedAction) { _, action in
                 guard let action else { return }
                 withAnimation(.snappy(duration: 0.22)) {
-                    proxy.scrollTo(action, anchor: .center)
+                    // By touch the list stays where it is, unless the row is out of view.
+                    proxy.scrollTo(action, anchor: controllerInput?.hasConnectedController == true ? .center : nil)
                 }
             }
         }
@@ -317,7 +322,7 @@ struct ControllerGameContextMenu: View {
                 Image(systemName: item.systemImage)
                     .frame(width: isCompact ? 18 : 22)
                     .foregroundStyle(
-                        item.isDestructive ? criticalTextColour : accentColour
+                        item.isDestructive ? criticalRowColour : accentColour
                     )
                 Text(item.title)
                     .font((isCompact ? Font.callout : .body).weight(isSelected ? .semibold : .regular))
@@ -331,15 +336,15 @@ struct ControllerGameContextMenu: View {
             }
             .foregroundStyle(
                 item.isDestructive
-                    ? criticalTextColour
-                    : (isSelected ? focusedTextColour : contentTextColour)
+                    ? criticalRowColour
+                    : (isSelected ? .white : contentTextColour)
             )
             .padding(.horizontal, isCompact ? 10 : 14)
             .frame(minHeight: isCompact ? 42 : 46)
             .contentShape(Rectangle())
             .background {
                 RoundedRectangle(cornerRadius: isCompact ? 11 : 14, style: .continuous)
-                    .fill(isSelected ? Color.black.opacity(0.28) : .clear)
+                    .fill(item.isDestructive ? OverlayTheme.scrimBase.opacity(0.78) : isSelected ? .black.opacity(0.28) : .clear)
             }
             .controllerFocusBoxPresentation(
                 isVisible: isSelected,

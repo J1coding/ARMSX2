@@ -74,6 +74,8 @@ final class PatchStore {
     private(set) var lastMessage: String?
     private(set) var lastMessageKind: PatchFeedbackKind = .information
     private(set) var showMessage = false
+    /// A download's message shows beside its button: true for cheats, false for patches, nil at the top.
+    private(set) var messageBesideCheats: Bool?
     var isDownloading = false
     /// What the database has for this game, while the player picks from it.
     var offers: [PatchOffer] = []
@@ -217,7 +219,7 @@ final class PatchStore {
             guard let runtimeInfo = ARMSX2Bridge.gameSettingsForCurrentGame() else {
                 currentSerial = ""
                 currentCRC = ""
-                currentTitle = iso
+                currentTitle = (iso as NSString).lastPathComponent
                 hasGameIdentity = false
                 canManageInstalledFiles = hasManagedPath(forISO: iso)
                 identityState = .inGameLoading
@@ -234,11 +236,12 @@ final class PatchStore {
             ? ARMSX2Bridge.gameMetadata(forISO: iso)[.title]
             : nil
         currentTitle = (metadataTitle ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        if currentTitle.isEmpty { currentTitle = iso }
+        if currentTitle.isEmpty { currentTitle = (iso as NSString).lastPathComponent }
         hasGameIdentity = !currentCRC.isEmpty
         identityState = hasGameIdentity
             ? .known(crc: currentCRC)
-            : (self.launchContext == .library ? .libraryAwaitingFirstLaunch : .inGameUnavailable)
+            : self.launchContext == .inGame ? .inGameUnavailable
+            : GameSession.shared.holdsDiscReader ? .libraryDuringGame : .libraryAwaitingFirstLaunch
         canManageInstalledFiles = hasManagedPath(forISO: iso)
         installed = canManageInstalledFiles ? readInstalledEntries(forISO: iso) : []
     }
@@ -739,14 +742,15 @@ final class PatchStore {
         lastMessage = nil
     }
 
-    func applyFeedback(_ message: String, kind: PatchFeedbackKind = .information) {
+    func applyFeedback(_ message: String, kind: PatchFeedbackKind = .information, beside cheats: Bool? = nil) {
         lastMessage = message
         lastMessageKind = kind
+        messageBesideCheats = cheats
         showMessage = true
     }
 }
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
 // MARK: - Whole files, for PS2 Mode
 
 extension PatchStore {

@@ -30,33 +30,6 @@ struct GameplayOverlayHost: View {
     var body: some View {
         Color.clear
             .allowsHitTesting(false)
-            .sheet(isPresented: overlay.childPresentedBinding(.speed)) {
-                SpeedControlPanel(settings: settings)
-                    .presentationDetents([.medium, .large])
-            }
-            .sheet(isPresented: overlay.childPresentedBinding(.macroStudio)) {
-                PadMacroStudioPanel(session: overlay.macroSession)
-            }
-            .sheet(isPresented: overlay.childPresentedBinding(.retroAchievements)) {
-                RetroAchievementsGamePanel(settings: settings, onRestartForHardcore: {
-                    overlay.openPauseMenuChild(.resetROM, gameMenuAvailable: gameMenuAvailable)
-                })
-                    .presentationDetents([.medium, .large])
-            }
-            .sheet(isPresented: overlay.childPresentedBinding(.cheats)) {
-                CheatsPatchesManagerView(
-                    isoName: ARMSX2Bridge.currentGameISOName() ?? "",
-                    gameTitle: "",
-                    launchContext: .inGame,
-                    controllerInput: controllerInput,
-                    session: overlay.cheatsSession
-                )
-                .presentationDetents([.medium, .large])
-            }
-            .sheet(item: overlay.reportRequestBinding) {
-                ReportSheet(request: $0, capture: overlay.gsCapture)
-                    .presentationDetents([.medium, .large])
-            }
             .overlay {
                 runtimeQuickMenuOverlay
             }
@@ -103,7 +76,7 @@ struct GameplayOverlayHost: View {
                     virtualPadHiddenByController: virtualPadHiddenByController,
                     // Presets are frontend work, so they stay when a build omits a renderer.
                     shaderChainAvailable: true,
-                    gameTitle: session.currentRuntimeGameName(gameMenuAvailable: gameMenuAvailable),
+                    gameTitle: session.currentRuntimeGameTitle(gameMenuAvailable: gameMenuAvailable),
                     variant: metrics.variant,
                     returningFrom: overlay.pauseMenuChild,
                     foldMemory: Bindable(overlay).pauseCardFoldMemory,
@@ -112,8 +85,16 @@ struct GameplayOverlayHost: View {
                         effectivePadSkinDescriptor.displayName,
                     capture: overlay.pauseCapture,
                     captureFinishing: overlay.pauseCaptureResumeRefused,
+                    showStopConfirmation: Bindable(overlay).showStopConfirmation,
                     onCycleOSD: { overlay.shortcuts.cycleOsdPreset() },
                     onOpen: { destination in
+                        // Its list opens at the top, so a row further down from last time would be selected out of sight.
+                        if destination == .saveStates {
+                            controllerInput?.rememberNavigationFocusKey(
+                                ControllerAccessibilityNavigationSession.explicitKey(SaveStatesPanel.saveID(1)),
+                                forScope: SaveStatesPanel.scopeKey
+                            )
+                        }
                         overlay.openPauseMenuChild(destination, gameMenuAvailable: gameMenuAvailable)
                     },
                     onBackToMenu: returnToMenu,
@@ -143,7 +124,7 @@ struct GameplayOverlayHost: View {
 
     /// PS2 Mode's own menu stands in place of the pause card.
     private var usesPS2Menu: Bool {
-#if ARMSX2_APP_STORE
+#if !ARMSX2_PS2_MODE
         false
 #else
         PS2Mode.shared.session != nil && controllerInput != nil
@@ -155,7 +136,7 @@ struct GameplayOverlayHost: View {
         pauseMenuOverlay.id(screenIsLandscape)
     }
 
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
     private var ps2Menu: PS2InGame {
         PS2InGame(
             title: session.currentRuntimeGameName(gameMenuAvailable: gameMenuAvailable),
@@ -165,8 +146,7 @@ struct GameplayOverlayHost: View {
             returnToMenu: returnToMenu,
             close: stopGame,
             overlay: overlay,
-            capture: capture,
-            discs: { session.availableDiscSwapNames }
+            capture: capture
         )
     }
 #endif
@@ -196,7 +176,7 @@ struct GameplayOverlayHost: View {
         case .hidden:
             EmptyView()
         case .paused:
-#if ARMSX2_APP_STORE
+#if !ARMSX2_PS2_MODE
             pauseCard
 #else
             if let ps2Session = PS2Mode.shared.session, let controllerInput {
@@ -258,7 +238,7 @@ struct GameplayOverlayHost: View {
                     ),
                     identity: overlay.runtimePadLayoutIdentity,
                     currentSkinID: effectivePadSkinDescriptor.id,
-                    gameName: session.currentRuntimeGameName(gameMenuAvailable: gameMenuAvailable),
+                    gameName: session.currentRuntimeGameTitle(gameMenuAvailable: gameMenuAvailable),
                     controllerInput: controllerInput,
                     feedback: feedback,
                     onApplied: applyControllerSkin,
@@ -272,7 +252,7 @@ struct GameplayOverlayHost: View {
                         // A portrait leaf beside iPhone Duo's fold is phone-sized, so it takes the phone rows.
                         variant: metrics.isLandscape || !screenIsLandscape ? metrics.variant : .phonePortrait,
                         landscape: screenIsLandscape,
-                        gameTitle: session.currentRuntimeGameName(gameMenuAvailable: gameMenuAvailable),
+                        gameTitle: session.currentRuntimeGameTitle(gameMenuAvailable: gameMenuAvailable),
                         statusHandler: { message, isImportant in
                             feedback.presentStatusMessage(
                                 message,
@@ -291,7 +271,8 @@ struct GameplayOverlayHost: View {
                     ChangeDiscPanel(
                         settings: settings,
                         variant: metrics.variant,
-                        discs: session.availableDiscSwapNames,
+                        discs: overlay.discSwapNames ?? [],
+                        isLoading: overlay.discSwapNames == nil,
                         driveDisc: ARMSX2Bridge.discInDriveName(),
                         onEject: {
                             overlay.ejectDisc()
@@ -301,15 +282,24 @@ struct GameplayOverlayHost: View {
                             overlay.changeDisc(to: disc)
                             overlay.overlayRoute = .paused
                         },
-                        onRestart: overlay.restartWithDisc,
+                        onRestart: { disc in
+                            ControllerPrompt.shared.ask(
+                                String(format: settings.localized("Restart with %@?"), GameDisplayNameStore.shared.displayName(for: disc)),
+                                message: settings.localized("Unsaved progress will be lost."),
+                                actions: [
+                                    .cancel,
+                                    .init(title: settings.localized("Restart"), isDestructive: true) { overlay.restartWithDisc(disc) },
+                                ]
+                            )
+                        },
                         onClose: { overlay.overlayRoute = .paused }
                     )
                 }
             case .resetROM:
                 runtimeConfirmation(
-                    "Reset ROM?",
+                    "Restart Game?",
                     message: "Restart the current game? Unsaved progress will be lost.",
-                    confirm: "Reset ROM",
+                    confirm: "Restart Game",
                     scopeKey: "runtime.reset-rom-confirmation",
                     action: overlay.resetCurrentROM
                 )
@@ -323,53 +313,53 @@ struct GameplayOverlayHost: View {
                     overlay.overlayRoute = .hidden
                     overlay.clearCurrentGameCache(gameMenuAvailable: gameMenuAvailable)
                 }
-            case .speed where appState.hingePartiallyOpen:
+            case .speed:
                 GameOverlayContainer(frameMode: .landscapePanel) { _ in
                     SpeedControlPanel(settings: settings, onClose: { overlay.overlayRoute = .paused })
-                        .glassSurface(clear: false, cornerRadius: 26)
+                        .modifier(PauseMenuPanel())
                 }
                 .accessibilityElement(children: .contain)
                 .accessibilityAction(.escape) { overlay.overlayRoute = .paused }
-            case .macroStudio where appState.hingePartiallyOpen:
+            case .macroStudio:
                 GameOverlayContainer(frameMode: .landscapePanel) { _ in
                     PadMacroStudioPanel(session: overlay.macroSession, onClose: { overlay.overlayRoute = .paused })
-                        .glassSurface(clear: false, cornerRadius: 26)
+                        .modifier(PauseMenuPanel())
                 }
                 .accessibilityElement(children: .contain)
                 .accessibilityAction(.escape) { overlay.overlayRoute = .paused }
-            case .retroAchievements where appState.hingePartiallyOpen:
+            case .retroAchievements:
                 GameOverlayContainer(frameMode: .landscapePanel) { _ in
                     RetroAchievementsGamePanel(
                         settings: settings,
                         onClose: { overlay.overlayRoute = .paused },
                         onRestartForHardcore: { overlay.openPauseMenuChild(.resetROM, gameMenuAvailable: gameMenuAvailable) }
                     )
-                        .glassSurface(clear: false, cornerRadius: 26)
+                        .modifier(PauseMenuPanel())
                 }
                 .accessibilityElement(children: .contain)
                 .accessibilityAction(.escape) { overlay.overlayRoute = .paused }
-            case .cheats where appState.hingePartiallyOpen:
+            case .cheats:
                 GameOverlayContainer(frameMode: .landscapePanel) { _ in
                     CheatsPatchesManagerView(
                         isoName: ARMSX2Bridge.currentGameISOName() ?? "",
-                        gameTitle: "",
+                        gameTitle: session.currentRuntimeGameTitle(gameMenuAvailable: gameMenuAvailable) ?? "",
                         launchContext: .inGame,
                         controllerInput: controllerInput,
                         onClose: { overlay.overlayRoute = .paused },
                         session: overlay.cheatsSession
                     )
-                    .glassSurface(clear: false, cornerRadius: 26)
+                    .modifier(PauseMenuPanel())
                 }
                 .accessibilityElement(children: .contain)
                 .accessibilityAction(.escape) { overlay.overlayRoute = .paused }
-            case .reportProblem where appState.hingePartiallyOpen:
+            case .reportProblem:
                 if let request = overlay.reportRequest {
                     GameOverlayContainer(frameMode: .landscapePanel) { _ in
                         ReportSheet(request: request, capture: overlay.gsCapture, onClose: {
                             overlay.reportRequest = nil
                             overlay.overlayRoute = .paused
                         })
-                        .glassSurface(clear: false, cornerRadius: 26)
+                        .modifier(PauseMenuPanel())
                     }
                     .accessibilityElement(children: .contain)
                     .accessibilityAction(.escape) {
@@ -377,10 +367,6 @@ struct GameplayOverlayHost: View {
                         overlay.overlayRoute = .paused
                     }
                 }
-            case .speed, .macroStudio, .cheats, .reportProblem,
-                 .retroAchievements:
-                // Sheet contents. The route stays so dismissal returns to the pause card.
-                EmptyView()
             }
         }
     }
@@ -473,6 +459,7 @@ struct GameplayOverlayHost: View {
                     description: Text(settings.localized("Start a game before changing per-game settings."))
                 )
                 .navigationTitle(settings.localized("Per-Game Settings"))
+                .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
                         Button(settings.localized("Done")) {
@@ -482,5 +469,17 @@ struct GameplayOverlayHost: View {
                 }
             }
         }
+    }
+}
+
+/// The look of a page from the pause menu, with room under it for the keyboard.
+private struct PauseMenuPanel: ViewModifier {
+    @Environment(\.overlayKeyboardOverlap) private var keyboardOverlap
+
+    func body(content: Content) -> some View {
+        content
+            .contextMenuPanelTextAppearance(text: .white)
+            .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: keyboardOverlap) }
+            .glassSurface(clear: false, cornerRadius: 26)
     }
 }

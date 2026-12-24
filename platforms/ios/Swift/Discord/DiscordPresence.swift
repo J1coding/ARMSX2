@@ -108,6 +108,11 @@ struct DiscordAccount: Equatable {
         signInDeadline = Date().addingTimeInterval(Self.signInWindow)
     }
 
+    func cancelSignIn() {
+        guard link == .signingIn else { return }
+        end(.signedOut, notice: nil)
+    }
+
     /// The clear goes out before the client stops, so friends don't keep seeing the last game.
     func signOut() {
         guard let bridge, started else { return }
@@ -285,7 +290,7 @@ struct DiscordAccount: Equatable {
             let me = DiscordActivityPlan.me(bridge.me).map { DiscordAccount(name: $0.name, avatarURL: $0.avatarURL) }
             if me != account { account = me }
             let current = DiscordActivityPlan.friends(bridge.friends)
-#if !ARMSX2_APP_STORE
+#if ARMSX2_PS2_MODE
             if notifyInGame, knowsFriends {
                 for friend in DiscordActivityPlan.arrivals(in: current, since: friends) {
                     NotificationCenter.default.post(name: Self.friendArrived, object: friend)

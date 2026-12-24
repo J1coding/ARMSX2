@@ -62,7 +62,6 @@ struct MenuThemePresetShortcutOverlay: View {
                 ControllerNavigationAlert(
                     title: settings.localized("Change Theme?"),
                     usesClearGlass: false,
-                    showsActionButtonBackgrounds: true,
                     dimsBackground: false,
                     message: String(
                         format: settings.localized("Change to %@?"),
@@ -276,15 +275,12 @@ struct MenuThemePresetShortcutOverlay: View {
     }
 
     private func saveCustomTheme(_ name: String) {
-        guard pendingChange != nil else {
-            asksThemeName = false
-            return
-        }
+        asksThemeName = false
+        guard pendingChange != nil else { return }
         guard ThemeGalleryStore.shared.save(name: name, settings: settings.appearance) else {
             themeSaveError = true
             return
         }
-        asksThemeName = false
         applyPendingChange()
     }
 

@@ -6,10 +6,10 @@
 #
 # OPTIONAL, like librashader: where it cannot be built (no network for the first download)
 # ARMSX2_HAVE_FFMPEG stays off and the players list only what iOS plays. Builds that must not carry
-# it pass -DARMSX2_DISABLE_FFMPEG=ON; the App Store build, which has no PS2 Mode, never does.
+# it pass -DARMSX2_DISABLE_FFMPEG=ON; one without PS2 Mode never does.
 
 set(ARMSX2_HAVE_FFMPEG OFF PARENT_SCOPE)
-if(ARMSX2_DISABLE_FFMPEG OR ARMSX2_APP_STORE OR ARMSX2_MAC_CATALYST)
+if(ARMSX2_DISABLE_FFMPEG OR NOT ARMSX2_PS2_MODE OR ARMSX2_MAC_CATALYST)
 	message(STATUS "ffmpeg: not in this build")
 	return()
 endif()
