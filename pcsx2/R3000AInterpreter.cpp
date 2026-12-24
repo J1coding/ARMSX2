@@ -513,6 +513,8 @@ namespace
 		u32 branchTarget;
 		u32 ramMask;
 		u64 cycleBase;
+		u64 takenCycle; // the clock at the last taken branch; SettleTaken has done its accounting up to iterStartCycle
+		u64 quietUntil; // before this clock a taken branch meets no event and not the slice's end. A call-out clears it.
 		u8 branchTaken;
 		u8 sliceDone;
 	};
@@ -605,9 +607,43 @@ static __fi bool IsChainable(const IopBlockHeader* b, u32 pc)
 	return b && b->start_pc == pc && IsBlockLive(b);
 }
 
-// Leaves pc, code and cycle exactly as execI has them while instruction `index` runs.
-static __fi void SyncForCall(const IopExecCtx* ctx, u32 index)
+// What iopEventTest sets iopNextEventCycle to while neither the counters nor a pending event are due. Returns the
+// cycles until the first of them, which is 0 or less when one is.
+static __fi s64 NextEventCycle(u64 cycle, u64* next)
 {
+	const u64 start = psxNextStartCounter;
+	const s32 delta = psxNextDeltaCounter;
+	*next = cycle + iopWaitCycles;
+	if (delta < static_cast<s32>(*next - start))
+		*next = start + delta;
+	s64 due_in = static_cast<s64>(delta) - static_cast<s32>(cycle - start);
+	for (u32 pending = psxRegs.interrupt; pending != 0; pending &= pending - 1u)
+	{
+		const u32 n = std::countr_zero(pending);
+		const u64 set_at = psxRegs.sCycle[n];
+		const s32 wait = psxRegs.eCycle[n];
+		if (static_cast<s32>(*next - set_at) > wait)
+			*next = set_at + wait;
+		due_in = std::min(due_in, static_cast<s64>(wait) - static_cast<s32>(cycle - set_at));
+	}
+	return due_in;
+}
+
+// Taken branches before quietUntil only move the clock. Does what the last of them left.
+static __fi void SettleTaken(IopExecCtx* ctx)
+{
+	ctx->quietUntil = 0;
+	if (ctx->takenCycle == ctx->iterStartCycle)
+		return;
+	psxRegs.iopCycleEE -= (ctx->takenCycle - ctx->iterStartCycle) * 8;
+	ctx->iterStartCycle = ctx->takenCycle;
+	NextEventCycle(ctx->takenCycle, &psxRegs.iopNextEventCycle);
+}
+
+// Leaves pc, code and cycle exactly as execI has them while instruction `index` runs.
+static __fi void SyncForCall(IopExecCtx* ctx, u32 index)
+{
+	SettleTaken(ctx);
 	const IopBlockHeader* const blk = ctx->curBlock;
 	psxRegs.pc = blk->start_pc + ((index + 1u) << 2);
 	psxRegs.code = s_pool_code[blk->pool_offset + index];
@@ -940,31 +976,10 @@ IOP_COLD static IOP_RET Slow_TakenChain(IOP_ARGS)
 	IOP_CHAIN_TO(next);
 }
 
-// What iopEventTest sets iopNextEventCycle to while neither the counters nor a pending event are due. Returns the
-// cycles until the first of them, which is 0 or less when one is.
-static __fi s64 NextEventCycle(u64 cycle, u64* next)
-{
-	const u64 start = psxNextStartCounter;
-	const s32 delta = psxNextDeltaCounter;
-	*next = cycle + iopWaitCycles;
-	if (delta < static_cast<s32>(*next - start))
-		*next = start + delta;
-	s64 due_in = static_cast<s64>(delta) - static_cast<s32>(cycle - start);
-	for (u32 pending = psxRegs.interrupt; pending != 0; pending &= pending - 1u)
-	{
-		const u32 n = std::countr_zero(pending);
-		const u64 set_at = psxRegs.sCycle[n];
-		const s32 wait = psxRegs.eCycle[n];
-		if (static_cast<s32>(*next - set_at) > wait)
-			*next = set_at + wait;
-		due_in = std::min(due_in, static_cast<s64>(wait) - static_cast<s32>(cycle - set_at));
-	}
-	return due_in;
-}
-
 // The legacy order after a taken branch: event test, PS1 hand-back, timeslice accounting.
 IOP_COLD static IOP_RET Slow_TakenExit(IOP_ARGS)
 {
+	SettleTaken(ctx);
 	iopEventTest();
 	if (psxHu32(HW_ICFG) & 8)
 	{
@@ -977,7 +992,7 @@ IOP_COLD static IOP_RET Slow_TakenExit(IOP_ARGS)
 		ctx->sliceDone = 1;
 		IOP_STOP();
 	}
-	ctx->iterStartCycle = psxRegs.cycle;
+	ctx->iterStartCycle = ctx->takenCycle = psxRegs.cycle;
 	IOP_TAIL(Slow_TakenChain);
 }
 
@@ -988,6 +1003,50 @@ static __fi void PublishTaken(IopExecCtx* ctx, u32 target, u64 cycle)
 	psxRegs.pc = target;
 	psxRegs.code = ctx->curBlock->last_code;
 	psxRegs.cycle = cycle;
+}
+
+// iopEventTest while it has nothing to do: no counter or event due, no interrupt raised. Anything else, and PS1 mode,
+// takes the real one in Slow_TakenExit.
+template <bool IdleSpin>
+static IOP_RET Slow_TakenTest(IOP_ARGS)
+{
+	IopBlockHeader* const blk = ctx->curBlock;
+	const u32 target = ctx->branchTarget;
+	u64 cycle = ctx->cycleBase;
+	u64 next_event;
+	const s64 due_in = NextEventCycle(cycle, &next_event);
+	if (due_in <= 0 || (psxHu32(HW_ICFG) & 8) ||
+		(psxHu32(HW_ICTRL) != 0 && (psxHu32(HW_ISTAT) & psxHu32(HW_IMASK)) != 0)) [[unlikely]]
+	{
+		PublishTaken(ctx, target, cycle);
+		IOP_TAIL(Slow_TakenExit);
+	}
+	psxRegs.iopNextEventCycle = next_event;
+
+	psxRegs.iopCycleEE -= (cycle - ctx->iterStartCycle) * 8;
+	ctx->iterStartCycle = ctx->takenCycle = cycle;
+	if (psxRegs.iopCycleEE <= 0) [[unlikely]]
+	{
+		PublishTaken(ctx, target, cycle);
+		ctx->sliceDone = 1;
+		IOP_STOP();
+	}
+	ctx->quietUntil = cycle + std::min<s64>(due_in, (static_cast<s64>(psxRegs.iopCycleEE) + 7) >> 3);
+	if (IdleSpin && target == blk->start_pc)
+	{
+		// Take at once every whole trip that reaches neither an event nor the end of the slice; the next runs for real.
+		const s64 step = blk->insn_count;
+		const s64 trips = std::min((due_in - 1) / step, (psxRegs.iopCycleEE - 1) / (step * 8));
+		cycle += static_cast<u64>(trips * step);
+		ctx->cycleBase = ctx->takenCycle = cycle;
+#ifdef PCSX2_RECOMPILER_TESTS
+		s_tape_idle_trips += static_cast<u64>(trips);
+#endif
+	}
+	if (target == blk->taken_pc && blk->taken_epoch == s_link_epoch) [[likely]]
+		IOP_CHAIN_TO(blk->taken_link);
+	PublishTaken(ctx, target, cycle);
+	IOP_TAIL(Slow_TakenChain);
 }
 
 static __noinline void RunBranchHooks(u32 target)
@@ -1073,41 +1132,12 @@ static IOP_RET Op_TermBranch(IOP_ARGS)
 		IOP_TAIL(Slow_FallthroughChain);
 	}
 
-	// iopEventTest inline while it has nothing to do: no counter or event due, no
-	// interrupt raised. Anything else, and PS1 mode, takes the real one in Slow_TakenExit.
-	u64 next_event;
-	const s64 due_in = NextEventCycle(cycle, &next_event);
-	if (due_in <= 0 || (psxHu32(HW_ICFG) & 8) ||
-		(psxHu32(HW_ICTRL) != 0 && (psxHu32(HW_ISTAT) & psxHu32(HW_IMASK)) != 0)) [[unlikely]]
+	if (IdleSpin || cycle >= ctx->quietUntil) [[unlikely]]
 	{
-		PublishTaken(ctx, target, cycle);
-		IOP_TAIL(Slow_TakenExit);
+		ctx->branchTarget = target;
+		IOP_TAIL(Slow_TakenTest<IdleSpin>);
 	}
-	psxRegs.iopNextEventCycle = next_event;
-
-	psxRegs.iopCycleEE -= (cycle - ctx->iterStartCycle) * 8;
-	if (psxRegs.iopCycleEE <= 0) [[unlikely]]
-	{
-		PublishTaken(ctx, target, cycle);
-		ctx->sliceDone = 1;
-		IOP_STOP();
-	}
-	ctx->iterStartCycle = cycle;
-	if (IdleSpin && target == blk->start_pc)
-	{
-		// Take at once every whole trip that reaches neither an event nor the end of the slice; the next runs for real.
-		const s64 step = blk->insn_count;
-		const s64 trips = std::min((due_in - 1) / step, (psxRegs.iopCycleEE - 1) / (step * 8));
-		cycle += static_cast<u64>(trips * step);
-		psxRegs.iopCycleEE -= static_cast<s32>(trips * step * 8);
-		ctx->cycleBase = cycle;
-		ctx->iterStartCycle = cycle;
-		NextEventCycle(cycle, &next_event);
-		psxRegs.iopNextEventCycle = next_event;
-#ifdef PCSX2_RECOMPILER_TESTS
-		s_tape_idle_trips += static_cast<u64>(trips);
-#endif
-	}
+	ctx->takenCycle = cycle;
 	if (target == blk->taken_pc && blk->taken_epoch == s_link_epoch) [[likely]]
 		IOP_CHAIN_TO(blk->taken_link);
 	PublishTaken(ctx, target, cycle);
@@ -1422,6 +1452,7 @@ static __fi void RunIopTape(IopBlockHeader& b, IopExecCtx& ctx)
 {
 	ctx.curBlock = &b;
 	ctx.cycleBase = psxRegs.cycle;
+	ctx.takenCycle = ctx.iterStartCycle;
 	const IopTapeOp* op = &s_pool_tape[b.pool_offset];
 	u32* const gpr = psxRegs.GPR.r;
 	u8* const ram = iopMem->Main;
@@ -1431,6 +1462,7 @@ static __fi void RunIopTape(IopBlockHeader& b, IopExecCtx& ctx)
 	while (op)
 		op = op->fn(op, gpr, ram, &ctx);
 #endif
+	SettleTaken(&ctx);
 }
 
 static __fi bool IopTapeEnabled()
