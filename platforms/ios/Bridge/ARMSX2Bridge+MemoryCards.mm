@@ -382,6 +382,9 @@ static NSString* ARMSX2ExtractFolderCard(zip_t* archive, zip_int64_t count, cons
         for (u32 address = 0; address < data.size(); address += FolderMemoryCard::PageSizeRaw)
             card->Read(data.data() + address, address, FolderMemoryCard::PageSizeRaw);
         card->Close(false);
+        // Saves can lie elsewhere now. A new mark in the place of FileMemoryCard's own has the game read the card again after a state loads.
+        const u64 mark = static_cast<u64>(NSDate.date.timeIntervalSince1970 * 1e6);
+        std::memcpy(data.data() + 0x210, &mark, sizeof(mark));
         return FileSystem::WriteBinaryFile(to.c_str(), data.data(), data.size()) ? YES : NO;
     }
 

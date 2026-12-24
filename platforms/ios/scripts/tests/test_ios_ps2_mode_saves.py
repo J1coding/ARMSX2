@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from ios_source import SWIFT
+from ios_source import SWIFT, block, bridge_text
 
 # The core's card conversion, which is not built here, as plain code over the same two forms of a card.
 CONVERSION = r"""
@@ -501,6 +501,11 @@ class TestPS2ModeSaves(unittest.TestCase):
             self.assertEqual(built.returncode, 0, built.stderr)
             ran = subprocess.run([str(binary), str(home)], capture_output=True, text=True)
             self.assertEqual((ran.returncode, ran.stdout.strip()), (0, "OK"), ran.stderr[:2000])
+
+    def test_the_real_conversion_marks_the_card_as_changed(self):
+        """Saves can move in it. With the old mark a state from before kept the game's old table of the card."""
+        convert = block(bridge_text(), "+ (BOOL)convertMemoryCardAtPath:")
+        self.assertLess(convert.index("memcpy(data.data() + 0x210, &mark"), convert.index("WriteBinaryFile("))
 
 
 if __name__ == "__main__":
