@@ -5932,10 +5932,8 @@ void GSRendererHW::Draw()
 					// Size here should match whichever is biggest, since that's probably what's going to happen with it further down.
 					const GSVector2i new_size(std::min(2048, std::max(t_size.x, static_cast<int>(horizontal_size))),
 						std::min(2048, std::max(t_size.y, static_cast<int>(vertical_size))));
-					const int new_height = new_size.y * ds->m_scale;
-					const int new_width = new_size.x * ds->m_scale;
 
-					if (GSTexture* tex = g_gs_device->CreateDepthStencil(new_width, new_height, true))
+					if (GSTexture* tex = g_gs_device->CreateDepthStencil(GSTextureCache::ScaleRenderTargetSize(new_size, ds->m_scale), true))
 					{
 						const bool restricted_copy = !(((next_ctx.ZBUF.ZBP == m_context->ZBUF.ZBP && next_ctx.FRAME.FBP == m_context->FRAME.FBP)) && !(IsPossibleChannelShuffle() && src && (!src->m_from_target || EmulateChannelShuffle(src->m_from_target, true)) && !IsPageCopy()));
 
@@ -5950,13 +5948,12 @@ void GSRendererHW::Draw()
 						const GSVector4i copy = area.rintersect(ds->GetUnscaledRect());
 						if (!copy.rempty() && (restricted_copy || m_cached_ctx.TEST.ZTST > ZTST_ALWAYS || !ds_draw_rect.rcontains(copy)))
 						{
-							const GSVector4i sRect(GSVector4(copy) * ds->m_scale);
-							const GSVector4i dRect(GSVector4(m_temp_z_layout.FromDepthTarget(copy)) * ds->m_scale);
+							const auto [sRect, dRect] = m_temp_z_layout.ToPixels(copy, ds->m_scale);
 							g_gs_device->StretchRectAuto(ds->m_texture, GSVector4(sRect) / GSVector4(ds->m_texture->GetSize()).xyxy(), tex, GSVector4(dRect), Nearest);
 						}
 						g_texture_cache->SetTemporaryZ(tex);
-						g_texture_cache->SetTemporaryZInfo(ds->m_TEX0.TBP0, page_offset, rt_page_offset, m_temp_z_layout, area);
-						t_size.y = std::max(static_cast<int>(new_height / ds->m_scale), t_size.y);
+						g_texture_cache->SetTemporaryZInfo(ds->m_TEX0.TBP0, page_offset, rt_page_offset, new_size, m_temp_z_layout, area);
+						t_size.y = std::max(new_size.y, t_size.y);
 					}
 					else
 					{
@@ -6399,12 +6396,7 @@ void GSRendererHW::Draw()
 
 			// We still need to make sure the dimensions of the targets match.
 			// Limit new size to 2048, the GS can't address more than this so may avoid some bugs/crashes.
-			GSVector2i ds_size = ds ? ds->m_unscaled_size : GSVector2i(0, 0);
-			if (m_using_temp_z)
-			{
-				const GSTexture* const temp_z = g_texture_cache->GetTemporaryZ();
-				ds_size = GSVector2i(static_cast<int>(temp_z->GetWidth() / ds->m_scale), static_cast<int>(temp_z->GetHeight() / ds->m_scale));
-			}
+			const GSVector2i ds_size = m_using_temp_z ? g_texture_cache->GetTemporaryZInfo().size : (ds ? ds->m_unscaled_size : GSVector2i(0, 0));
 
 			const int new_w = std::min(2048, std::max(new_size.x, std::max(rt ? rt->m_unscaled_size.x : 0, ds ? ds_size.x : 0)));
 			const int new_h = std::min(2048, std::max(new_size.y, std::max(rt ? rt->m_unscaled_size.y : 0, ds ? ds_size.y : 0)));
@@ -6504,25 +6496,9 @@ void GSRendererHW::Draw()
 					GL_INS("HW: Resize DS from %dx%d to %dx%d", ds->GetUnscaledWidth(), ds->GetUnscaledHeight(), new_w, new_h);
 
 				ds->ResizeTexture(new_w, new_h);
-
-
 				if (m_using_temp_z)
-				{
-					const int z_width = g_texture_cache->GetTemporaryZ()->GetWidth() / ds->m_scale;
-					const int z_height = g_texture_cache->GetTemporaryZ()->GetHeight() / ds->m_scale;
+					g_texture_cache->ResizeTemporaryZ(ds);
 
-					if (z_width != new_w || z_height != new_h)
-					{
-						if (GSTexture* tex = g_gs_device->CreateDepthStencil(new_w * ds->m_scale, new_h * ds->m_scale, true))
-						{
-							g_gs_device->StretchRectAuto(g_texture_cache->GetTemporaryZ(), tex, Nearest);
-							g_texture_cache->InvalidateTemporaryZ();
-							g_texture_cache->SetTemporaryZ(tex);
-						}
-						else
-							DevCon.Warning("HW: Temporary depth buffer creation failed.");
-					}
-				}
 				const bool z_masked = m_cached_ctx.ZBUF.ZMSK;
 
 				if (!m_texture_shuffle && !m_channel_shuffle)
@@ -14435,20 +14411,6 @@ bool GSRendererHW::TryGSMemClear(bool no_rt, bool preserve_rt, bool invalidate_r
 	return ((invalidate_rt || no_rt) && (invalidate_z || no_ds));
 }
 
-// (old & mask) | fill, for a fill with no bits under the mask: one bit select (BIF) instead of an AND and an ORR, which
-// is a quarter of the clear's 24-bit and masked fill loops. In assembly because the compiler, seeing that the fill has
-// no bits under the mask, turns a BSL intrinsic back into the AND and the ORR.
-static __fi GSVector4i KeepMaskedBits(const GSVector4i& old, const GSVector4i& mask, const GSVector4i& fill)
-{
-#if (defined(__clang__) || defined(__GNUC__)) && defined(__aarch64__)
-	int32x4_t v = old.v4s;
-	__asm__("bif %0.16b, %1.16b, %2.16b" : "+w"(v) : "w"(fill.v4s), "w"(mask.v4s));
-	return GSVector4i(v);
-#else
-	return (old & mask) | fill;
-#endif
-}
-
 // A colour or a mask with 8 bits a channel, as a 16-bit frame stores it.
 static constexpr u16 PackRGB5A1(u32 c)
 {
@@ -14486,101 +14448,30 @@ void GSRendererHW::ClearGSLocalMemory(const GSOffset& off, const GSVector4i& r, 
 	const u32 pages_wide = r.z / 64u;
 	const GSVector2i& pgs = GSLocalMemory::m_psm[psm].pgs;
 
-	// The rows of whole pages the fast path fills, when it fills them with one word (no mask, and not the 24-bit
-	// format, which keeps the alpha byte). Every pixel this clear writes, on either path, gets that same word.
-	u32 filled_first_page = 0, filled_rows = 0, filled_word = 0;
-	bool filled_constant = false;
-
-	if (left == 0 && top == 0 && (right & (pgs.x - 1)) == 0 && pages_wide <= fbw)
+	// A frame set up in an 8 or 4-bit format, or in one that does not exist, is not written here: `off` has the format as
+	// the game gave it, FRAME may have been changed to 32 bits.
+	if (format <= GSLocalMemory::PSM_FMT_16 && left == 0 && top == 0 && (right & (pgs.x - 1)) == 0 && pages_wide <= fbw)
 	{
-		const u32 pixels_per_page = pgs.x * pgs.y;
+		// The word the whole pages are filled with, and the bits of it that this clear writes. A page that still holds
+		// them from an earlier clear is left alone.
+		const bool is_16bit = (format == GSLocalMemory::PSM_FMT_16);
+		const u32 word = is_16bit ? (fill16 * 0x10001u) : vert_color;
+		const u32 bits = is_16bit ? (static_cast<u16>(~mask16) * 0x10001u) :
+									(~drawing_mask & ((format == GSLocalMemory::PSM_FMT_24) ? 0x00FFFFFFu : 0xFFFFFFFFu));
 		const int page_aligned_bottom = (bottom & ~(pgs.y - 1));
-
-		if (format == GSLocalMemory::PSM_FMT_32)
+		pxAssert((off.bp() & (GS_BLOCKS_PER_PAGE - 1)) == 0);
+		for (u32 row_page = off.bp() >> 5; top < page_aligned_bottom; top += pgs.y, row_page += fbw)
 		{
-			const GSVector4i vcolor = GSVector4i(vert_color & ~drawing_mask);
-			const u32 iterations_per_page = (pages_wide * pixels_per_page) / 4;
-			const GSVector4i mask = GSVector4i(drawing_mask);
-			pxAssert((off.bp() & (GS_BLOCKS_PER_PAGE - 1)) == 0);
-			filled_constant = !drawing_mask;
-			filled_word = vert_color;
-			filled_first_page = off.bp() >> 5;
-			for (u32 current_page = off.bp() >> 5; top < page_aligned_bottom; top += pgs.y, current_page += fbw, filled_rows++)
+			for (u32 i = 0; i < pages_wide; i++)
 			{
-				current_page &= (GS_MAX_PAGES - 1);
-				m_mem.MarkPageRangeWritten(current_page, pages_wide);
-				GSVector4i* ptr = reinterpret_cast<GSVector4i*>(m_mem.vm8() + current_page * GS_PAGE_SIZE);
-				GSVector4i* const ptr_end = ptr + iterations_per_page;
-				if (drawing_mask)
-				{
-#if defined(__clang__)
-#pragma clang loop unroll_count(4)
-#endif
-					while (ptr != ptr_end)
-					{
-						*ptr = KeepMaskedBits(*ptr, mask, vcolor);
-						ptr++;
-					}
-				}
-				else
-				{
-					while (ptr != ptr_end)
-						*(ptr++) = vcolor;
-				}
+				const u32 page = (row_page + i) % GS_MAX_PAGES;
+				// A page of one word has blocks of one identity, known without reading them.
+				if (m_mem.FillPage(page, word, bits) && bits == 0xFFFFFFFFu)
+					g_texture_cache->NoteBlocksFilled(m_mem, page, 1, word);
 			}
 		}
-		else if (format == GSLocalMemory::PSM_FMT_24)
-		{
-			const GSVector4i mask = GSVector4i::xff000000() | GSVector4i(drawing_mask);
-			const GSVector4i vcolor = GSVector4i((vert_color & 0x00ffffffu) & ~drawing_mask);
-			const u32 iterations_per_page = (pages_wide * pixels_per_page) / 4;
-			pxAssert((off.bp() & (GS_BLOCKS_PER_PAGE - 1)) == 0);
-			for (u32 current_page = off.bp() >> 5; top < page_aligned_bottom; top += pgs.y, current_page += fbw)
-			{
-				current_page &= (GS_MAX_PAGES - 1);
-				m_mem.MarkPageRangeWritten(current_page, pages_wide);
-				GSVector4i* ptr = reinterpret_cast<GSVector4i*>(m_mem.vm8() + current_page * GS_PAGE_SIZE);
-				GSVector4i* const ptr_end = ptr + iterations_per_page;
-#if defined(__clang__)
-#pragma clang loop unroll_count(4)
-#endif
-				while (ptr != ptr_end)
-				{
-					*ptr = KeepMaskedBits(*ptr, mask, vcolor);
-					ptr++;
-				}
-			}
-		}
-		else if (format == GSLocalMemory::PSM_FMT_16)
-		{
-			const GSVector4i vcolor = GSVector4i::broadcast16(fill16);
-			const GSVector4i mask = GSVector4i::broadcast16(mask16);
-			const u32 iterations_per_page = (pages_wide * pixels_per_page) / 8;
-			pxAssert((off.bp() & (GS_BLOCKS_PER_PAGE - 1)) == 0);
-			filled_constant = !mask16;
-			filled_word = static_cast<u32>(fill16) | (static_cast<u32>(fill16) << 16);
-			filled_first_page = off.bp() >> 5;
-			for (u32 current_page = off.bp() >> 5; top < page_aligned_bottom; top += pgs.y, current_page += fbw, filled_rows++)
-			{
-				current_page &= (GS_MAX_PAGES - 1);
-				m_mem.MarkPageRangeWritten(current_page, pages_wide);
-				GSVector4i* ptr = reinterpret_cast<GSVector4i*>(m_mem.vm8() + current_page * GS_PAGE_SIZE);
-				GSVector4i* const ptr_end = ptr + iterations_per_page;
-				if (mask16)
-				{
-					while (ptr != ptr_end)
-					{
-						*ptr = (*ptr & mask) | vcolor;
-						ptr++;
-					}
-				}
-				else
-				{
-					while (ptr != ptr_end)
-						*(ptr++) = vcolor;
-				}
-			}
-		}
+		if (top == bottom)
+			return;
 	}
 
 	if (format == GSLocalMemory::PSM_FMT_32)
@@ -14624,17 +14515,8 @@ void GSRendererHW::ClearGSLocalMemory(const GSOffset& off, const GSVector4i& r, 
 		}
 	}
 
-	// The fast path marked its pages by the page numbers it stepped through, which come from the cached FRAME.FBW
-	// and can differ from off's width after a width change. This marks the rows written pixel by pixel.
-	m_mem.MarkPagesWritten(off, r);
-
-	// Every block of the fast path's pages now holds the filled word, whatever the per-pixel rows wrote (the same
-	// word), so their identities are known without reading them.
-	if (filled_constant && g_texture_cache)
-	{
-		for (u32 row = 0; row < filled_rows; row++)
-			g_texture_cache->NoteBlocksFilled(m_mem, filled_first_page + row * fbw, pages_wide, filled_word);
-	}
+	// The rows written pixel by pixel.
+	m_mem.MarkPagesWritten(off, GSVector4i(left, top, right, bottom));
 }
 
 bool GSRendererHW::OI_BlitFMV(GSTextureCache::Target* _rt, GSTextureCache::Source* tex, const GSVector4i& r_draw)
@@ -15280,4 +15162,9 @@ bool GSRendererHW::IsCoverageAlphaSupported()
 	// rides the rectangle's own vertex alpha (AA1LineCoverageFromPixelRuns).
 	return IsCoverageAlpha() && IsRTWritten() &&
 		   (g_gs_device->Features().aa1 || AA1LineCoverageFromPixelRuns());
+}
+
+bool GSRendererHW::LineCoverageIsVertexAlpha() const
+{
+	return !g_gs_device->Features().aa1;
 }

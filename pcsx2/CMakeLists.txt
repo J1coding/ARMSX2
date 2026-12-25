@@ -241,6 +241,7 @@ set(pcsx2Sources
 	VU1micro.cpp
 	VU1microInterp.cpp
 	VuCachedInterp.cpp
+	arm64/VuPackedAdd.cpp
 	arm64/vuaot/VuAotDecode.cpp
 	arm64/vuaot/VuAotPipe.cpp
 	VU1Trace.cpp
@@ -364,6 +365,7 @@ set(pcsx2Headers
 	VuMulBand.h
 	VuCachedInterp.h
 	VuNeonInterp.h
+	arm64/VuPackedAdd.h
 	arm64/vuaot/VuAotDecode.h
 	arm64/vuaot/VuAotMvuTrace.h
 	arm64/vuaot/VuAotPipe.h
@@ -1893,7 +1895,7 @@ if(ARMSX2_EMBED_RESOURCES OR ANDROID)
 	endforeach()
 	list(SORT ARMSX2_EMBEDDED_RESOURCE_FILES)
 
-	# Only Android has its patches.zip in the tree - the Qt, macOS and Windows workflows
+	# Only Android and iOS have a patches.zip in the tree - the Qt, macOS and Windows workflows
 	# download it from the pcsx2_patches releases when they package. Fetch it
 	# here too, so a core built on its own still has the widescreen and
 	# no-interlacing patches its core options offer. Best effort: no network, no
@@ -1902,7 +1904,7 @@ if(ARMSX2_EMBED_RESOURCES OR ANDROID)
 	set(ARMSX2_PATCHES_ZIP "" CACHE FILEPATH
 		"A patches.zip to embed instead of downloading one")
 	set(ARMSX2_PATCHES_ZIP_URL
-		"https://github.com/isztldav/pcsx2_patches/releases/latest/download/patches.zip"
+		"https://github.com/PCSX2/pcsx2_patches/releases/latest/download/patches.zip"
 		CACHE STRING "Where to fetch patches.zip when none is given")
 
 	# Android embeds its own copy, above.

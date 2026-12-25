@@ -149,7 +149,7 @@ enum class FmacOp
 };
 
 RefMacOut ComputeRefFmac(FmacOp op, const u32 acc[4], const u32 fs[4], const u32 ft[4],
-	const u32 init_dst[4], u32 xyzw, u32 init_mac, u32 init_stat)
+	const u32 init_dst[4], u32 xyzw, u32 init_mac, u32 init_stat, u32 i_reg)
 {
 	VURegs ref_vu{};
 	ref_vu.macflag = init_mac;
@@ -159,7 +159,7 @@ RefMacOut ComputeRefFmac(FmacOp op, const u32 acc[4], const u32 fs[4], const u32
 	if (op == FmacOp::OpMula || op == FmacOp::OpMsub)
 	{
 		a_in[0] = fs[1]; a_in[1] = fs[2]; a_in[2] = fs[0]; a_in[3] = fs[3];
-		b_in[0] = ft[2]; b_in[1] = ft[0]; b_in[2] = ft[1]; b_in[3] = 0u;
+		b_in[0] = ft[2]; b_in[1] = ft[0]; b_in[2] = ft[1]; b_in[3] = i_reg;
 	}
 	else
 	{
@@ -250,7 +250,7 @@ void VerifyFmacOp(VURegs& vu, FmacOp op, u32 encoded_word, bool dst_is_acc, u32 
 	for (int i = 0; i < 4; ++i)
 		ft_eff[i] = use_bc ? bc_override : ft[i];
 
-	const RefMacOut ref = ComputeRefFmac(op, acc, fs, ft_eff, dst_is_acc ? acc : init_dst, xyzw, init_mac, init_stat);
+	const RefMacOut ref = ComputeRefFmac(op, acc, fs, ft_eff, dst_is_acc ? acc : init_dst, xyzw, init_mac, init_stat, bc_override);
 
 	ResetVuRegs(vu, init_mac, init_stat);
 	for (int i = 0; i < 4; ++i)
@@ -507,8 +507,8 @@ void RunEdgeMatrixSuite(const char* env_name)
 			for (u32 xyzw = 0; xyzw < 16; ++xyzw)
 			{
 				const u32 m = xyzw << 21;
-				VerifyFmacOp(VU0, FmacOp::OpMula, VOPMULA_U(m, kFs, kFt), true, 0, acc, fs, ft, xyzw, 0x5555u, 0x0040u, "opmula");
-				VerifyFmacOp(VU0, FmacOp::OpMsub, VOPMSUB_U(m, kFd, kFs, kFt), false, kFd, acc, fs, ft, xyzw, 0x5555u, 0x0040u, "opmsub");
+				VerifyFmacOp(VU0, FmacOp::OpMula, VOPMULA_U(m, kFs, kFt), true, 0, acc, fs, ft, xyzw, 0x5555u, 0x0040u, "opmula", ft[0]);
+				VerifyFmacOp(VU0, FmacOp::OpMsub, VOPMSUB_U(m, kFd, kFs, kFt), false, kFd, acc, fs, ft, xyzw, 0x5555u, 0x0040u, "opmsub", ft[0]);
 			}
 		}
 	}
@@ -622,10 +622,10 @@ void RunPrngSuite(const char* env_name, int count)
 				VerifyFmacOp(vu, FmacOp::Msub, VMSUB_U(m, kFd, kFs, kFt), false, kFd, acc, fs, ft, xyzw, init_mac, init_stat, "prng MSUB");
 				break;
 			case 5:
-				VerifyFmacOp(vu, FmacOp::OpMula, VOPMULA_U(m, kFs, kFt), true, 0, acc, fs, ft, xyzw, init_mac, init_stat, "prng OPMULA");
+				VerifyFmacOp(vu, FmacOp::OpMula, VOPMULA_U(m, kFs, kFt), true, 0, acc, fs, ft, xyzw, init_mac, init_stat, "prng OPMULA", ft[0]);
 				break;
 			case 6:
-				VerifyFmacOp(vu, FmacOp::OpMsub, VOPMSUB_U(m, kFd, kFs, kFt), false, kFd, acc, fs, ft, xyzw, init_mac, init_stat, "prng OPMSUB");
+				VerifyFmacOp(vu, FmacOp::OpMsub, VOPMSUB_U(m, kFd, kFs, kFt), false, kFd, acc, fs, ft, xyzw, init_mac, init_stat, "prng OPMSUB", ft[0]);
 				break;
 			case 7:
 				VerifyFmacOp(vu, FmacOp::Madd, VMADDx_U(m, kFd, kFs, kFt), false, kFd, acc, fs, ft, xyzw, init_mac, init_stat, "prng MADDx", ft[0], true);

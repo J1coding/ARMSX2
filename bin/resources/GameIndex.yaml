@@ -1388,6 +1388,8 @@ SCAJ-20015:
   name-sort: "しんめがみてんせい3 のくたーん"
   name-en: "Shin Megami Tensei III - Nocturne"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   roundModes:
     eeRoundMode: 0 # Ladder glitch in "Assembly of Nihilo B11" level.
   gsHWFixes:
@@ -2165,6 +2167,8 @@ SCAJ-20139:
   region: "NTSC-Unk"
   speedHacks:
     dynamicPacing: 1
+  clampModes:
+    vu0ClampMode: 3 # Fixes Rei vanishing or walking out of the room after the Amakura tape.
   gsHWFixes:
     halfPixelOffset: 4 # Reduces blurriness.
 SCAJ-20140:
@@ -2663,6 +2667,8 @@ SCAJ-30001:
   name-sort: "Xenosaga Episode 1 - Der Wille zur Macht [PlayStation2 the Best]"
   region: "NTSC-Unk"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     autoFlush: 2 # Fixes shadows in cutscenes.
     halfPixelOffset: 2 # Removes puppet lines shadows.
@@ -10921,6 +10927,8 @@ SCPS-55901:
   name-sort: "ぜのさーが えぴそーど1 ちからへのいし [Asiaばん]"
   name-en: "Xenosaga Episode 1 - Der Wille zur Macht [Asia Version]"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     autoFlush: 1 # Fixes shadows in cutscenes.
     halfPixelOffset: 4 # Removes puppet lines shadows.
@@ -16296,7 +16304,6 @@ SLES-50731:
   region: "PAL-M6"
   compat: 5
   speedHacks:
-    dynamicPacing: 1
     eeCycleRate: 3 # Fixes intro audio desync.
   clampModes:
     vuClampMode: 2 # White textures.
@@ -19461,8 +19468,6 @@ SLES-51967:
   name: "Need for Speed - Underground"
   region: "PAL-M4"
   compat: 5
-  speedHacks:
-    dynamicPacing: 1
   gameFixes:
     - EETimingHack # Fixes broken textures.
   gsHWFixes:
@@ -22616,6 +22621,7 @@ SLES-53044:
   compat: 5
   speedHacks:
     instantVU1: 0 # Significantly improves game speed.
+    dynamicPacing: 1
   gsHWFixes:
     preloadFrameData: 1 # Fixes overbrightness.
     cpuSpriteRenderBW: 1 # Fixes broken window and shadow rendering.
@@ -22942,6 +22948,7 @@ SLES-53151:
   region: "PAL-I"
   speedHacks:
     instantVU1: 0 # Significantly improves game speed.
+    dynamicPacing: 1
   gsHWFixes:
     preloadFrameData: 1 # Fixes overbrightness.
     cpuSpriteRenderBW: 1 # Fixes broken window and shadow rendering.
@@ -23392,6 +23399,8 @@ SLES-53363:
   name: "Shin Megami Tensei - Lucifer's Call"
   region: "PAL-M3"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
   roundModes:
     eeRoundMode: 0 # Fixes commands not being visible.
   gsHWFixes:
@@ -25129,6 +25138,8 @@ SLES-53825:
   compat: 5
   speedHacks:
     dynamicPacing: 1
+  clampModes:
+    vu0ClampMode: 3 # Fixes Rei vanishing or walking out of the room after the Amakura tape.
   gsHWFixes:
     halfPixelOffset: 4 # Reduces blurriness.
 SLES-53826:
@@ -28908,8 +28919,6 @@ SLES-55001:
 SLES-55002:
   name: "Need for Speed - ProStreet"
   region: "PAL-E"
-  speedHacks:
-    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 2 # Fixes depth line.
   memcardFilters:
@@ -28936,8 +28945,6 @@ SLES-55002:
 SLES-55003:
   name: "Need for Speed - ProStreet"
   region: "PAL-F-G"
-  speedHacks:
-    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 2 # Fixes depth line.
   memcardFilters:
@@ -28964,8 +28971,6 @@ SLES-55003:
 SLES-55004:
   name: "Need for Speed - ProStreet"
   region: "PAL-I-S"
-  speedHacks:
-    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 2 # Fixes depth line.
   memcardFilters:
@@ -28992,8 +28997,6 @@ SLES-55004:
 SLES-55005:
   name: "Need for Speed - ProStreet"
   region: "PAL-M8"
-  speedHacks:
-    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 2 # Fixes depth line.
   memcardFilters:
@@ -29020,8 +29023,6 @@ SLES-55005:
 SLES-55006:
   name: "Need for Speed - ProStreet"
   region: "PAL-R"
-  speedHacks:
-    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 2 # Fixes depth line.
   memcardFilters:
@@ -30013,8 +30014,6 @@ SLES-55348:
 SLES-55349:
   name: "Need for Speed - Undercover"
   region: "PAL-E"
-  speedHacks:
-    dynamicPacing: 1
   gsHWFixes:
     recommendedBlendingLevel: 3 # Improves car reflections.
     textureInsideRT: 1 # Fixes sun glare.
@@ -30038,8 +30037,6 @@ SLES-55349:
 SLES-55350:
   name: "Need for Speed - Undercover"
   region: "PAL-F-G"
-  speedHacks:
-    dynamicPacing: 1
   gsHWFixes:
     recommendedBlendingLevel: 3 # Improves car reflections.
     textureInsideRT: 1 # Fixes sun glare.
@@ -30063,8 +30060,6 @@ SLES-55350:
 SLES-55351:
   name: "Need for Speed - Undercover"
   region: "PAL-I-S"
-  speedHacks:
-    dynamicPacing: 1
   gsHWFixes:
     recommendedBlendingLevel: 3 # Improves car reflections.
     textureInsideRT: 1 # Fixes sun glare.
@@ -30089,8 +30084,6 @@ SLES-55352:
   name: "Need for Speed - Undercover"
   region: "PAL-SC"
   compat: 5
-  speedHacks:
-    dynamicPacing: 1
   gsHWFixes:
     recommendedBlendingLevel: 3 # Improves car reflections.
     textureInsideRT: 1 # Fixes sun glare.
@@ -30114,8 +30107,6 @@ SLES-55352:
 SLES-55353:
   name: "Need for Speed - Undercover"
   region: "PAL-M6"
-  speedHacks:
-    dynamicPacing: 1
   gsHWFixes:
     recommendedBlendingLevel: 3 # Improves car reflections.
     textureInsideRT: 1 # Fixes sun glare.
@@ -31826,6 +31817,8 @@ SLKA-25076:
   name: "진・여신전생３ ＮＯＣＴＵＲＮＥ"
   name-en: "Jin Yeosin Jeonsaeng 3 - Nocturne"
   region: "NTSC-K"
+  speedHacks:
+    dynamicPacing: 1
   roundModes:
     eeRoundMode: 0 # Ladder glitch in "Assembly of Nihilo B11" level.
   gsHWFixes:
@@ -32097,8 +32090,6 @@ SLKA-25136:
   name: "니드포스피드 언더그라운드"
   name-en: "Need for Speed - Underground"
   region: "NTSC-K"
-  speedHacks:
-    dynamicPacing: 1
   gameFixes:
     - EETimingHack # Fixes broken textures.
   gsHWFixes:
@@ -32215,6 +32206,8 @@ SLKA-25160:
   name: "진・여신전생Ⅲ－ＮＯＣＴＵＲＮＥ 매니악스"
   name-en: "Jin Yeosin Jeonsaeng III - Nocturne Maniax"
   region: "NTSC-K"
+  speedHacks:
+    dynamicPacing: 1
   roundModes:
     eeRoundMode: 0 # Ladder glitch in "Assembly of Nihilo B11" level.
   gsHWFixes:
@@ -32372,8 +32365,6 @@ SLKA-25192:
   name: "니드포스피드 언더그라운드"
   name-en: "Need for Speed - Underground"
   region: "NTSC-K"
-  speedHacks:
-    dynamicPacing: 1
   gameFixes:
     - EETimingHack # Fixes broken textures.
   gsHWFixes:
@@ -33659,8 +33650,6 @@ SLKA-25411:
   name: "니드 포 스피드: 프로스트리트" # Undumped on ReDump as of 2025-08-28
   name-en: "Need for Speed - ProStreet"
   region: "NTSC-K"
-  speedHacks:
-    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 2 # Fixes depth line.
   memcardFilters:
@@ -33822,8 +33811,6 @@ SLKA-25446:
   name: "니드 포 스피드 - 언더커버"
   name-en: "Need for Speed - Undercover"
   region: "NTSC-K"
-  speedHacks:
-    dynamicPacing: 1
   gsHWFixes:
     recommendedBlendingLevel: 3 # Improves car reflections.
     textureInsideRT: 1 # Fixes sun glare.
@@ -34106,8 +34093,6 @@ SLKA-90502:
 SLKA-90503:
   name: "Need for Speed - Underground" # No listed Korean name on ReDump
   region: "NTSC-K"
-  speedHacks:
-    dynamicPacing: 1
   gameFixes:
     - EETimingHack # Broken textures.
   gsHWFixes:
@@ -34871,8 +34856,6 @@ SLPM-55127:
   name-sort: "にーど・ふぉー・すぴーど あんだーかばー"
   name-en: "Need for Speed - Undercover"
   region: "NTSC-J"
-  speedHacks:
-    dynamicPacing: 1
   gsHWFixes:
     recommendedBlendingLevel: 3 # Improves car reflections.
     textureInsideRT: 1 # Fixes sun glare.
@@ -35028,8 +35011,6 @@ SLPM-55151:
   name-sort: "にーど・ふぉー・すぴーど ぷろすとりーと [EA:SY! 1980]"
   name-en: "Need for Speed - ProStreet [EA:SY! 1980]"
   region: "NTSC-J"
-  speedHacks:
-    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 2 # Fixes depth line.
   memcardFilters:
@@ -35527,8 +35508,6 @@ SLPM-55244:
   name-sort: "にーど・ふぉー・すぴーど あんだーかばー [EA:SY! 1980]"
   name-en: "Need for Speed - Undercover [EA:SY! 1980]"
   region: "NTSC-J"
-  speedHacks:
-    dynamicPacing: 1
   gsHWFixes:
     recommendedBlendingLevel: 3 # Improves car reflections.
     textureInsideRT: 1 # Fixes sun glare.
@@ -42822,8 +42801,6 @@ SLPM-65180:
 SLPM-65181:
   name: "Need for Speed - Hot Pursuit 2"
   region: "NTSC-C"
-  speedHacks:
-    dynamicPacing: 1
   clampModes:
     vuClampMode: 2 # White textures.
   gsHWFixes:
@@ -43223,6 +43200,8 @@ SLPM-65241:
   name-sort: "しんめがみてんせい3 - NOCTURNE [でらっくすぱっく]"
   name-en: "Shin Megami Tensei III - Nocturne [Limited Edition]"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   roundModes:
     eeRoundMode: 0 # Ladder glitch in "Assembly of Nihilo B11" level.
   gsHWFixes:
@@ -43232,6 +43211,8 @@ SLPM-65242:
   name-sort: "しんめがみてんせい3 - NOCTURNE"
   name-en: "Shin Megami Tensei III - Nocturne"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   roundModes:
     eeRoundMode: 0 # Ladder glitch in "Assembly of Nihilo B11" level.
   gsHWFixes:
@@ -43341,6 +43322,8 @@ SLPM-65259:
   name-sort: "しんめがみてんせい3 - NOCTURNE [TSUTAYAおりじなるばーじょん]"
   name-en: "Shin Megami Tensei III - Nocturne [TSUTAYA Original Version]"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   roundModes:
     eeRoundMode: 0 # Ladder glitch in "Assembly of Nihilo B11" level.
   gsHWFixes:
@@ -44524,6 +44507,8 @@ SLPM-65462:
   name-en: "Shin Megami Tensei III - Nocturne Maniax"
   region: "NTSC-J"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
   roundModes:
     eeRoundMode: 0 # Ladder glitch in "Assembly of Nihilo B11" level.
   gsHWFixes:
@@ -44577,8 +44562,6 @@ SLPM-65471:
   name-sort: "にーど・ふぉー・すぴーど あんだーぐらうんど"
   name-en: "Need for Speed - Underground"
   region: "NTSC-J"
-  speedHacks:
-    dynamicPacing: 1
   gameFixes:
     - EETimingHack # Broken textures.
   gsHWFixes:
@@ -45389,8 +45372,6 @@ SLPM-65614:
   name-sort: "にーど・ふぉー・すぴーど あんだーぐらうんど [EA BEST HITS]"
   name-en: "Need for Speed - Underground [EA Best Hits]"
   region: "NTSC-J"
-  speedHacks:
-    dynamicPacing: 1
   gameFixes:
     - EETimingHack # Broken textures.
   gsHWFixes:
@@ -49565,6 +49546,7 @@ SLPM-66277:
   region: "NTSC-J"
   speedHacks:
     instantVU1: 0 # Significantly improves game speed.
+    dynamicPacing: 1
   gsHWFixes:
     preloadFrameData: 1 # Fixes overbrightness.
     cpuSpriteRenderBW: 1 # Fixes broken window and shadow rendering.
@@ -52147,6 +52129,8 @@ SLPM-66681:
   name-en: "Shin Megami Tensei III - Nocturne Maniax Chronicle Edition"
   region: "NTSC-J"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
   roundModes:
     eeRoundMode: 0 # Ladder glitch in "Assembly of Nihilo B11" level.
   gsHWFixes:
@@ -53643,8 +53627,6 @@ SLPM-66932:
   name-sort: "にーど・ふぉー・すぴーど ぷろすとりーと"
   name-en: "Need for Speed - ProStreet"
   region: "NTSC-J"
-  speedHacks:
-    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 2 # Fixes depth line.
   memcardFilters:
@@ -54309,7 +54291,6 @@ SLPM-67527:
   region: "NTSC-K"
   compat: 5
   speedHacks:
-    dynamicPacing: 1
     eeCycleRate: 3 # Fixes intro audio desync.
   clampModes:
     vuClampMode: 2 # White textures.
@@ -54728,6 +54709,8 @@ SLPM-74205:
   name-sort: "しんめがみてんせい3 - NOCTURNE [PlayStation2 the Best]"
   name-en: "Shin Megami Tensei III - Nocturne [PlayStation2 the Best]"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   roundModes:
     eeRoundMode: 0 # Ladder glitch in "Assembly of Nihilo B11" level.
   gsHWFixes:
@@ -61490,6 +61473,8 @@ SLPS-25544:
   compat: 5
   speedHacks:
     dynamicPacing: 1
+  clampModes:
+    vu0ClampMode: 3 # Fixes Rei vanishing or walking out of the room after the Amakura tape.
   gsHWFixes:
     halfPixelOffset: 4 # Reduces blurriness.
 SLPS-25545:
@@ -64263,6 +64248,8 @@ SLPS-29001:
   name-sort: "ぜのさーが えぴそーど1 ちからへのいし [ぷれみあむぼっくす]"
   name-en: "Xenosaga Episode 1 - Der Wille zur Macht [Premium Box]"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     autoFlush: 1 # Fixes shadows in cutscenes.
     halfPixelOffset: 4 # Removes puppet lines shadows.
@@ -64289,6 +64276,8 @@ SLPS-29002:
   name-en: "Xenosaga Episode 1 - Der Wille zur Macht"
   region: "NTSC-J"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     autoFlush: 1 # Fixes shadows in cutscenes.
     halfPixelOffset: 4 # Removes puppet lines shadows.
@@ -64335,6 +64324,8 @@ SLPS-29005:
   name-sort: "ぜのさーが えぴそーど1 りろーでぃっど [ちからへのいし]"
   name-en: "Xenosaga Episode 1 - Der Wille zur Macht [Reloaded]"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     autoFlush: 1 # Fixes shadows in cutscenes.
     halfPixelOffset: 4 # Removes puppet lines shadows.
@@ -64938,6 +64929,8 @@ SLPS-73245:
   region: "NTSC-J"
   speedHacks:
     dynamicPacing: 1
+  clampModes:
+    vu0ClampMode: 3 # Fixes Rei vanishing or walking out of the room after the Amakura tape.
   gsHWFixes:
     halfPixelOffset: 4 # Reduces blurriness.
 SLPS-73246:
@@ -65061,6 +65054,8 @@ SLPS-73257:
   region: "NTSC-J"
   speedHacks:
     dynamicPacing: 1
+  clampModes:
+    vu0ClampMode: 3 # Fixes Rei vanishing or walking out of the room after the Amakura tape.
   gsHWFixes:
     halfPixelOffset: 4 # Reduces blurriness.
 SLPS-73258:
@@ -65335,6 +65330,8 @@ SLPS-73901:
   name-sort: "ぜのさーが えぴそーど1 ちからへのいし [PlayStation2 the Best]"
   name-en: "Xenosaga Episode 1 - Der Wille zur Macht [PlayStation2 the Best]"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     autoFlush: 1 # Fixes shadows in cutscenes.
     halfPixelOffset: 4 # Removes puppet lines shadows.
@@ -66953,7 +66950,6 @@ SLUS-20362:
   region: "NTSC-U"
   compat: 5
   speedHacks:
-    dynamicPacing: 1
     eeCycleRate: 3 # Fixes intro audio desync.
   clampModes:
     vuClampMode: 2 # White textures.
@@ -67542,6 +67538,8 @@ SLUS-20469:
   name-sort: "Xenosaga Episode 1 - Der Wille zur Macht"
   region: "NTSC-U"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     autoFlush: 2 # Fixes shadows in cutscenes.
     halfPixelOffset: 2 # Removes puppet lines shadows.
@@ -69413,8 +69411,6 @@ SLUS-20811:
   name: "Need for Speed - Underground"
   region: "NTSC-U"
   compat: 5
-  speedHacks:
-    dynamicPacing: 1
   gameFixes:
     - EETimingHack # Broken textures.
   gsHWFixes:
@@ -69985,6 +69981,8 @@ SLUS-20911:
   name: "Shin Megami Tensei - Nocturne"
   region: "NTSC-U"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
   roundModes:
     eeRoundMode: 0 # Ladder glitch in "Assembly of Nihilo B11" level.
   gsHWFixes:
@@ -72088,6 +72086,8 @@ SLUS-21244:
   compat: 5
   speedHacks:
     dynamicPacing: 1
+  clampModes:
+    vu0ClampMode: 3 # Fixes Rei vanishing or walking out of the room after the Amakura tape.
   gsHWFixes:
     halfPixelOffset: 4 # Reduces blurriness.
 SLUS-21245:
@@ -74693,8 +74693,6 @@ SLUS-21658:
   name: "Need for Speed - ProStreet"
   region: "NTSC-U"
   compat: 5
-  speedHacks:
-    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 2 # Fixes depth line.
   memcardFilters:
@@ -75490,8 +75488,6 @@ SLUS-21801:
   name: "Need for Speed - Undercover"
   region: "NTSC-U"
   compat: 5
-  speedHacks:
-    dynamicPacing: 1
   gsHWFixes:
     recommendedBlendingLevel: 3 # Improves car reflections.
     textureInsideRT: 1 # Fixes sun glare.
@@ -76961,6 +76957,7 @@ SLUS-29147:
   region: "NTSC-U"
   speedHacks:
     instantVU1: 0 # Significantly improves game speed.
+    dynamicPacing: 1
   gsHWFixes:
     preloadFrameData: 1 # Fixes overbrightness.
     cpuSpriteRenderBW: 1 # Fixes broken window and shadow rendering.

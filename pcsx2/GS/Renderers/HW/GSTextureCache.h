@@ -195,6 +195,7 @@ public:
 		u64 mismatches = 0; ///< Of those, how many differed.
 		u64 sweeps = 0; ///< Frame boundaries at which the pages of local memory were hashed.
 		u64 missed_writers = 0; ///< Pages whose bytes changed between two sweeps with no mark in between.
+		u64 wrong_fills = 0; ///< Pages that did not hold the word a fill was known to have left in them.
 	};
 
 	/// The block hash cache: a 64-bit hash for each 256-byte block of local memory. A window keyed by its blocks
@@ -358,10 +359,18 @@ public:
 		{
 			return r + GSVector4i(z_pos.x - rt_pos.x, z_pos.y - rt_pos.y).xyxy();
 		}
-		/// A rectangle of the depth target, in the temporary buffer.
-		GSVector4i FromDepthTarget(const GSVector4i& r) const
+		/// The device pixels of a rectangle of the depth target, in both textures. Pixels it covers only in part are included.
+		/// The two rectangles have the same size, so a copy between them does not stretch.
+		struct Pixels
 		{
-			return r - GSVector4i(z_pos.x - rt_pos.x, z_pos.y - rt_pos.y).xyxy();
+			GSVector4i depth_target;
+			GSVector4i temporary;
+		};
+		Pixels ToPixels(const GSVector4i& r, float scale) const
+		{
+			const GSVector4 scaled = GSVector4(r) * scale;
+			const GSVector4i pixels(scaled.blend32<0xc>(scaled.ceil()));
+			return {pixels, pixels - GSVector4i(GSVector4(ToDepthTarget(GSVector4i::zero())) * scale)};
 		}
 	};
 
@@ -370,6 +379,7 @@ public:
 		u32 ZBP;
 		int offset; ///< pages from the depth target's start to ZBUF
 		int rt_offset; ///< pages from the colour target's start to FRAME
+		GSVector2i size; ///< unscaled, as Target::m_unscaled_size
 		TempZLayout layout; ///< of the draw it was made for
 		/// The part of the depth target the buffer stands in for: what was copied in, and what lay past the target's edge
 		/// then. The rest of the buffer never held the target's depth.
@@ -1061,8 +1071,9 @@ public:
 	static bool IsHashMemoVerify() { return s_hash_memo_verify; }
 	static HashMemoVerifyReport GetHashMemoVerifyReport();
 	/// Hashes every page of `mem` and reports each page whose bytes changed since the previous call while
-	/// its stamp did not, which is a store that was not marked. Call at a frame boundary, on the thread that
-	/// writes `mem`, with no writer in flight.
+	/// its stamp did not, which is a store that was not marked, and each page that does not hold the word
+	/// GSLocalMemory::KnownFill() says it does. Call at a frame boundary, on the thread that writes `mem`,
+	/// with no writer in flight.
 	void VerifyWriteStamps(const GSLocalMemory& mem);
 
 	/// Verify mode for the block hash cache (pcsx2-gsrunner -verify-block-hash), off by default. While on,
@@ -1383,10 +1394,12 @@ public:
 	void SetTemporaryZ(GSTexture* temp_z);
 	GSTexture* GetTemporaryZ();
 	TempZAddress GetTemporaryZInfo();
-	void SetTemporaryZInfo(u32 address, int offset, int rt_offset, const TempZLayout& layout, const GSVector4i& area);
+	void SetTemporaryZInfo(u32 address, int offset, int rt_offset, const GSVector2i& size, const TempZLayout& layout, const GSVector4i& area);
 	void SetTemporaryZInfo(TempZAddress address_info);
 	/// Invalidates a temporary Z, a partial copy only created from the current DS for the current draw when Z is not offset but RT is.
 	void InvalidateTemporaryZ();
+	/// Gives the temporary depth buffer the size of the depth target. What it holds stays in its place.
+	void ResizeTemporaryZ(const Target* ds);
 	/// Copies `rect` of the depth target back from the temporary depth buffer, as far as the buffer stands in for it.
 	void CopyBackTemporaryZ(Target* ds, const TempZLayout& layout, const GSVector4i& rect);
 

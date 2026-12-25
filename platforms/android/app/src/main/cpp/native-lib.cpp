@@ -208,6 +208,7 @@ static JavaVM*    s_jvm              = nullptr;
 static jclass     s_NativeApp_class  = nullptr;  // GlobalRef
 static jmethodID  s_vmSetPaused_mid  = nullptr;
 static jmethodID  s_onDiscProgramStarted_mid = nullptr;
+static jmethodID  s_onStateLoaded_mid = nullptr;
 static jmethodID  s_onPadRumble_mid  = nullptr;
 static jmethodID  s_playSound_mid    = nullptr;
 static jmethodID  s_onAutoTuneCommitted_mid = nullptr;
@@ -465,6 +466,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_initialize(JNIEnv *env, jclass clazz,
         env->DeleteLocalRef(local);
         s_vmSetPaused_mid = env->GetStaticMethodID(s_NativeApp_class, "vmSetPaused", "(Z)V");
         s_onDiscProgramStarted_mid = env->GetStaticMethodID(s_NativeApp_class, "onDiscProgramStarted", "(Ljava/lang/String;)V");
+        s_onStateLoaded_mid = env->GetStaticMethodID(s_NativeApp_class, "onStateLoaded", "()V");
         s_onPadRumble_mid = env->GetStaticMethodID(s_NativeApp_class, "onPadRumble", "(III)V");
         s_playSound_mid   = env->GetStaticMethodID(s_NativeApp_class, "playSound", "(Ljava/lang/String;)V");
         s_onAutoTuneCommitted_mid = env->GetStaticMethodID(s_NativeApp_class, "onAutoTuneCommitted",
@@ -839,18 +841,18 @@ Java_kr_co_iefriends_pcsx2_NativeApp_loginAchievements(JNIEnv *env, jclass clazz
     return nullptr;
 }
 
+// Waits for the CPU thread, which can be busy for seconds. Call it off the UI thread.
 extern "C"
 JNIEXPORT void JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_logoutAchievements(JNIEnv *env, jclass clazz) {
     Host::RunOnCPUThread([]() { Achievements::Logout(); }, /*block=*/true);
-    // Achievements::Logout clears Token from SECRETS but leaves the
-    // Username we co-stored there. Drop it too so a fresh launch doesn't
-    // re-mirror a stale username back to BASE.
-    if (s_secrets_settings_interface)
-    {
-        s_secrets_settings_interface->DeleteValue("Achievements", "Username");
-        s_secrets_settings_interface->Save();
-    }
+}
+
+// Waits for the server, for up to that many seconds. Call it off the UI thread.
+extern "C"
+JNIEXPORT jboolean JNICALL
+Java_kr_co_iefriends_pcsx2_NativeApp_flushAchievements(JNIEnv *env, jclass clazz, jfloat seconds) {
+    return Achievements::FlushPendingRequests(seconds) ? JNI_TRUE : JNI_FALSE;
 }
 
 // Persist the base layer if anything changed. Under the settings lock because the base layer is
@@ -2766,6 +2768,10 @@ Java_kr_co_iefriends_pcsx2_NativeApp_setEnabledPatches(
         return JNI_TRUE;
     }
 
+    // No file was found for the game. With its card out that says nothing.
+    if (!serial.empty() && !FileSystem::DirectoryIsReadable(EmuFolders::GameSettings.c_str()))
+        return JNI_FALSE;
+
     // The base list is matched BY NAME against every game, so a name added here would arm the
     // identically-named group in any of them. Names are only taken out.
     if (!enabled.empty() || !disabled.empty())
@@ -4077,7 +4083,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_setFreeSoftwareNotice(JNIEnv*, jclass, jboo
     s_show_free_software_notice.store(show == JNI_TRUE, std::memory_order_relaxed);
 }
 
-// Whether the app's driver list offers malisx2 for this device's GPU (CustomDriver.offersMaliSX2,
+// Whether there is a malisx2 release for this device's GPU (CustomDriver.hasMaliSX2Release,
 // keyed on the GL_RENDERER the app probes at startup). The app pushes it once at startup, like the GL
 // strings for the Auto renderer (setAutoRendererGpuStrings). The notice below pairs it with the driver
 // the open Vulkan device is on, which only native can read.
@@ -5270,7 +5276,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_recoverAutosaves(JNIEnv *env, jclass clazz,
 
 extern "C"
 JNIEXPORT jboolean JNICALL
-Java_kr_co_iefriends_pcsx2_NativeApp_saveAutosaveState(JNIEnv *env, jclass clazz, jint p_keep) {
+Java_kr_co_iefriends_pcsx2_NativeApp_saveAutosaveState(JNIEnv *env, jclass clazz, jint p_keep, jboolean p_interim) {
     if (!VMManager::HasValidVM())
         return false;
     if (!SaveStatesHaveName())
@@ -5291,10 +5297,10 @@ Java_kr_co_iefriends_pcsx2_NativeApp_saveAutosaveState(JNIEnv *env, jclass clazz
     // The VM can end while this waits in the queue (CloseCPUThreadQueue runs it then), which is NoGame.
     Autosave::SaveResult result = Autosave::SaveResult::NoGame;
     std::string error;
-    Host::RunOnCPUThread([&result, &error, p_keep]() {
-        result = Autosave::SaveNow(p_keep, &error);
-        // To the player the game goes on during an autosave (isAutosaveHoldingGame).
-        s_android_pause.keep_taps = true;
+    Host::RunOnCPUThread([&result, &error, p_keep, interim = (p_interim == JNI_TRUE)]() {
+        result = Autosave::SaveNow(p_keep, &error, interim);
+        // To the player the game goes on during an autosave (isAutosaveHoldingGame), but not when the app is out of sight.
+        s_android_pause.keep_taps = !interim;
     }, /*block=*/true);
     if (result != Autosave::SaveResult::Saved)
         Console.Error("saveAutosaveState: result=%d %s", static_cast<int>(result), error.c_str());
@@ -5622,6 +5628,14 @@ void Host::OnSaveStateLoading(const std::string_view filename)
 
 void Host::OnSaveStateLoaded(const std::string_view filename, bool was_successful)
 {
+    // The CPU thread, which the app created in Java.
+    JNIEnv* env = nullptr;
+    if (was_successful && s_jvm && s_onStateLoaded_mid &&
+        s_jvm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) == JNI_OK) {
+        env->CallStaticVoidMethod(s_NativeApp_class, s_onStateLoaded_mid);
+        if (env->ExceptionCheck())
+            env->ExceptionClear();
+    }
 }
 
 void Host::OnSaveStateSaved(const std::string_view filename)
@@ -6435,9 +6449,6 @@ static void FillGameIniClaims(INISettingsInterface& ini, const GameIniClaims& cl
 // Finish a per-game write: claims filled in, empty sections dropped, and the file deleted when
 // nothing is left in it (FullscreenUI parity). [what] only labels the log line.
 static bool CommitGameIniExport(INISettingsInterface& ini, const GameIniClaims& claims, const char* what) {
-    Error error;
-    bool ok = true;
-
     FillGameIniClaims(ini, claims);
 
     // The [Patches]/[Cheats] enable lists are preserved by loading the file instead of starting
@@ -6448,14 +6459,9 @@ static bool CommitGameIniExport(INISettingsInterface& ini, const GameIniClaims& 
 
     ini.RemoveEmptySections();
     const bool empty = ini.IsEmpty();
-    if (empty) {
-        // No per-game overrides — remove the file entirely (FullscreenUI parity).
-        const std::string fn = ini.GetFileName();
-        if (FileSystem::FileExists(fn.c_str()))
-            ok = FileSystem::DeleteFilePath(fn.c_str(), &error);
-    } else {
-        ok = ini.Save(&error);
-    }
+    // With no per-game overrides the file goes entirely (FullscreenUI parity).
+    Error error;
+    const bool ok = ini.SaveOrDelete(&error);
     Console.WriteLnFmt("@@ANDROID_GAMEINI@@ {} {} patches={} cheats={} claims={}",
         what, empty ? "removed" : "saved", kept_patches, kept_cheats, claims.size());
     if (!ok)
@@ -7997,7 +8003,8 @@ Java_kr_co_iefriends_pcsx2_NativeApp_zstdDecoderDecode(
 // The 8 MB file memory card [p_file] as a folder card at [p_folder] (which must not exist yet).
 // False when the card is not an 8 MB card with ECC, could not be read or was not converted. As the
 // desktop's conversion does, a dry run first, so a damaged card fails before anything is written.
-// Not every file the storage had no room for shows here: the caller compares the card it makes.
+// Not every file the storage had no room for shows here, so true does not say that the folder card is
+// whole: the caller compares what it takes from it with the card.
 extern "C" JNIEXPORT jboolean JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_memcardFileToFolder(JNIEnv* env, jclass, jstring p_file, jstring p_folder) {
     const std::string file = GetJavaString(env, p_file);

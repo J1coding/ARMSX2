@@ -828,12 +828,12 @@ static __fi void OpMula(VURegs* VU, const VECTOR& fs, const VECTOR& ft, u32 xyzw
 {
 #if VU_NEON_INTERP
 	const uint32x4_t fsRot = detail::RotateFs(vld1q_u32(fs.UL));
-	const uint32x4_t ftRot = detail::RotateFt(vld1q_u32(ft.UL));
+	const uint32x4_t ftRot = vsetq_lane_u32(VU->VI[REG_I].UL, detail::RotateFt(vld1q_u32(ft.UL)), 3);
 	detail::MulVec(VU, &VU->ACC, fsRot, ftRot, xyzw);
 #else
 	VECTOR fsRot, ftRot;
 	fsRot.UL[0] = fs.UL[1]; fsRot.UL[1] = fs.UL[2]; fsRot.UL[2] = fs.UL[0]; fsRot.UL[3] = fs.UL[3];
-	ftRot.UL[0] = ft.UL[2]; ftRot.UL[1] = ft.UL[0]; ftRot.UL[2] = ft.UL[1]; ftRot.UL[3] = 0u;
+	ftRot.UL[0] = ft.UL[2]; ftRot.UL[1] = ft.UL[0]; ftRot.UL[2] = ft.UL[1]; ftRot.UL[3] = VU->VI[REG_I].UL;
 	Mul(VU, &VU->ACC, fsRot, ftRot, xyzw);
 #endif
 }
@@ -842,12 +842,12 @@ static __fi void OpMsub(VURegs* VU, VECTOR* dst, const VECTOR& acc, const VECTOR
 {
 #if VU_NEON_INTERP
 	const uint32x4_t fsRot = detail::RotateFs(vld1q_u32(fs.UL));
-	const uint32x4_t ftRot = detail::RotateFt(vld1q_u32(ft.UL));
+	const uint32x4_t ftRot = vsetq_lane_u32(VU->VI[REG_I].UL, detail::RotateFt(vld1q_u32(ft.UL)), 3);
 	detail::MaddSubVec(VU, dst, vld1q_u32(acc.UL), fsRot, ftRot, xyzw, true);
 #else
 	VECTOR fsRot, ftRot;
 	fsRot.UL[0] = fs.UL[1]; fsRot.UL[1] = fs.UL[2]; fsRot.UL[2] = fs.UL[0]; fsRot.UL[3] = fs.UL[3];
-	ftRot.UL[0] = ft.UL[2]; ftRot.UL[1] = ft.UL[0]; ftRot.UL[2] = ft.UL[1]; ftRot.UL[3] = 0u;
+	ftRot.UL[0] = ft.UL[2]; ftRot.UL[1] = ft.UL[0]; ftRot.UL[2] = ft.UL[1]; ftRot.UL[3] = VU->VI[REG_I].UL;
 	MaddSub(VU, dst, acc, fsRot, ftRot, xyzw, true);
 #endif
 }

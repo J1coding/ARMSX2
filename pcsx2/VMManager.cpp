@@ -196,10 +196,10 @@ namespace VMManager
 	static void DoSaveState(const char* filename, s32 slot_for_message, bool zip_on_thread, bool backup_old_state, std::function<void(const std::string&)> error_callback);
 	static void ZipSaveState(std::unique_ptr<ArchiveEntryList> elist,
 		std::unique_ptr<SaveStateScreenshotData> screenshot, const char* filename,
-		s32 slot_for_message, std::function<void(const std::string&)> error_callback);
+		s32 slot_for_message, bool backup_old_state, std::function<void(const std::string&)> error_callback);
 	static void ZipSaveStateInTurn(std::unique_ptr<ArchiveEntryList> elist,
 		std::unique_ptr<SaveStateScreenshotData> screenshot, std::list<std::string>::iterator save,
-		s32 slot_for_message, std::function<void(const std::string&)> error_callback);
+		s32 slot_for_message, bool backup_old_state, std::function<void(const std::string&)> error_callback);
 
 	static void LoadSettings();
 	static void LoadCoreSettings(SettingsInterface& si);
@@ -980,6 +980,11 @@ void VMManager::Internal::CPUThreadShutdown()
 
 #ifdef _WIN32
 	CoUninitialize();
+#endif
+
+#if !defined(__ANDROID__) && !(defined(__APPLE__) && TARGET_OS_IPHONE)
+	// On Android and iOS the app lives on after this. It calls FlushPendingRequests() before it ends or sleeps.
+	Achievements::WaitForSubmissions(10.0f);
 #endif
 
 	// Ensure emulog gets flushed.
@@ -1774,10 +1779,21 @@ void VMManager::Internal::UpdateEmuFolders()
 	const std::string old_patches_directory(EmuFolders::Patches);
 	const std::string old_memcards_directory(EmuFolders::MemoryCards);
 	const std::string old_textures_directory(EmuFolders::Textures);
+	const std::string old_game_settings_directory(EmuFolders::GameSettings);
+	const std::string old_input_profiles_directory(EmuFolders::InputProfiles);
 
 	auto lock = Host::GetSettingsLock();
 	EmuFolders::LoadConfig(*Host::Internal::GetBaseSettingsLayer());
-	EmuFolders::EnsureFoldersExist();
+
+	// These folders were made at the start. When one is gone, and no other was chosen for it, its card was taken out. A new
+	// one in its place would pass for the one on the card, with nothing in it.
+	const auto gone = [](const std::string& folder) { return !folder.empty() && !FileSystem::DirectoryExists(folder.c_str()); };
+	if (!gone(EmuFolders::Settings) &&
+		!(EmuFolders::GameSettings == old_game_settings_directory && gone(EmuFolders::GameSettings)) &&
+		!(EmuFolders::InputProfiles == old_input_profiles_directory && gone(EmuFolders::InputProfiles)))
+	{
+		EmuFolders::EnsureFoldersExist();
+	}
 
 	if (VMManager::HasValidVM())
 	{
@@ -1882,6 +1898,14 @@ std::string VMManager::GetSerialForGameSettings()
 void (*g_android_before_game_settings_load)(const std::string& serial, const std::string& path) = nullptr;
 #endif
 
+// A running game keeps the settings it has while their file cannot be read, as when its card was taken out. Without them
+// it would go on with the global ones in the middle of play. Settings of another file are not kept.
+static std::unique_ptr<INISettingsInterface> KeepSettingsOf(
+	const std::string_view filename, std::unique_ptr<INISettingsInterface>& in_use)
+{
+	return (in_use && in_use->GetFileName() == filename) ? std::move(in_use) : nullptr;
+}
+
 bool VMManager::UpdateGameSettingsLayer()
 {
 	std::unique_ptr<INISettingsInterface> new_interface;
@@ -1894,10 +1918,10 @@ bool VMManager::UpdateGameSettingsLayer()
 			g_android_before_game_settings_load(serial, GetGameSettingsPath(serial, s_disc_crc));
 #endif
 		std::string filename(FindGameSettingsPath(serial, s_disc_crc));
-		if (FileSystem::FileExists(filename.c_str()))
+		if (!FileSystem::FileIsAbsent(filename.c_str()))
 		{
 			Console.WriteLn("Loading game settings from '%s'...", filename.c_str());
-			new_interface = std::make_unique<INISettingsInterface>(std::move(filename));
+			new_interface = std::make_unique<INISettingsInterface>(filename);
 #ifdef __ANDROID__
 			const bool editable = new_interface->LoadForEdit();
 #else
@@ -1905,8 +1929,18 @@ bool VMManager::UpdateGameSettingsLayer()
 #endif
 			if (!editable && !new_interface->Load())
 			{
-				Console.Error("Failed to parse game settings ini '%s'", new_interface->GetFileName().c_str());
-				new_interface.reset();
+				Console.Error("Failed to read game settings ini '%s'", filename.c_str());
+				new_interface = KeepSettingsOf(filename, s_game_settings_interface);
+				// The file of the old name is not found while nothing can be found.
+				if (!new_interface && s_disc_crc != 0)
+					new_interface = KeepSettingsOf(GetGameSettingsPath({}, s_disc_crc), s_game_settings_interface);
+				if (new_interface || FileSystem::FileExists(filename.c_str()))
+				{
+					Host::AddIconOSDMessage("GameSettingsUnread", ICON_FA_TRIANGLE_EXCLAMATION,
+						new_interface ? TRANSLATE_SV("VMManager", "The settings of this game cannot be read. It keeps the ones it has.") :
+										TRANSLATE_SV("VMManager", "The settings of this game cannot be read. It runs with the global settings."),
+						Host::OSD_WARNING_DURATION);
+				}
 			}
 #ifdef __ANDROID__
 			else if (!editable)
@@ -1940,15 +1974,16 @@ bool VMManager::UpdateGameSettingsLayer()
 	if (!input_profile_name.empty())
 	{
 		const std::string filename(GetInputProfilePath(input_profile_name));
-		if (FileSystem::FileExists(filename.c_str()))
+		if (!FileSystem::FileIsAbsent(filename.c_str()))
 		{
 			Console.WriteLn("Loading input profile from '%s'...", filename.c_str());
-			input_interface = std::make_unique<INISettingsInterface>(std::move(filename));
+			input_interface = std::make_unique<INISettingsInterface>(filename);
 			if (!input_interface->Load())
 			{
-				Console.Error("Failed to parse input profile ini '%s'", input_interface->GetFileName().c_str());
-				input_interface.reset();
-				input_profile_name = {};
+				Console.Error("Failed to read input profile ini '%s'", filename.c_str());
+				input_interface = KeepSettingsOf(filename, s_input_settings_interface);
+				if (!input_interface)
+					input_profile_name = {};
 			}
 		}
 		else
@@ -3537,19 +3572,6 @@ void VMManager::DoSaveState(const char* filename, s32 slot_for_message, bool zip
 
 	std::unique_ptr<SaveStateScreenshotData> screenshot = SaveState_SaveScreenshot();
 
-	if (FileSystem::FileExists(filename) && backup_old_state)
-	{
-		const std::string backup_filename(fmt::format("{}.backup", filename));
-		Console.WriteLn(fmt::format("Creating save state backup {}...", backup_filename));
-		if (!FileSystem::RenamePath(filename, backup_filename.c_str()))
-		{
-			error_callback(fmt::format(
-				TRANSLATE_FS("VMManager", "Cannot back up old save state '{}'."),
-				Path::GetFileName(filename)));
-			return;
-		}
-	}
-
 	std::unique_lock lock(s_pending_saves_mutex);
 	const auto save = s_pending_saves.emplace(s_pending_saves.end(), filename);
 	lock.unlock();
@@ -3557,12 +3579,13 @@ void VMManager::DoSaveState(const char* filename, s32 slot_for_message, bool zip
 	if (zip_on_thread)
 	{
 		std::thread(&VMManager::ZipSaveStateInTurn, std::move(elist), std::move(screenshot), save, slot_for_message,
-			std::move(error_callback))
+			backup_old_state, std::move(error_callback))
 			.detach();
 	}
 	else
 	{
-		ZipSaveStateInTurn(std::move(elist), std::move(screenshot), save, slot_for_message, std::move(error_callback));
+		ZipSaveStateInTurn(std::move(elist), std::move(screenshot), save, slot_for_message, backup_old_state,
+			std::move(error_callback));
 	}
 
 	Host::OnSaveStateSaved(filename);
@@ -3585,16 +3608,48 @@ static_assert(DisplaySaveSlot(0) == 1 && DisplaySaveSlot(9) == 10);
 static_assert(DisplaySaveSlot(VMManager::SAVESTATE_SLOT_AUTOSAVE) == VMManager::SAVESTATE_SLOT_AUTOSAVE);
 #endif
 
+// Moves a complete state from [written] to [filename]. The state that was there becomes the .backup, in place of an older
+// one. If the program ends between the two moves, that state is the .backup and there is none at [filename].
+static bool ReplaceStateKeepingBackup(const std::string& written, const char* filename, Error* error)
+{
+	const std::string backup(fmt::format("{}.backup", filename));
+	const bool replaces = FileSystem::FileExists(filename);
+	if (replaces)
+	{
+		Console.WriteLn(fmt::format("Creating save state backup {}...", backup));
+		if (!FileSystem::RenamePath(filename, backup.c_str()))
+		{
+			Error::SetString(error, fmt::format(TRANSLATE_FS("VMManager", "Cannot back up old save state '{}'."), Path::GetFileName(filename)));
+			return false;
+		}
+	}
+	if (FileSystem::RenamePath(written.c_str(), filename, error))
+		return true;
+
+	if (replaces)
+		FileSystem::RenamePath(backup.c_str(), filename);
+	return false;
+}
+
 void VMManager::ZipSaveState(std::unique_ptr<ArchiveEntryList> elist,
 	std::unique_ptr<SaveStateScreenshotData> screenshot, const char* filename,
-	s32 slot_for_message, std::function<void(const std::string&)> error_callback)
+	s32 slot_for_message, bool backup_old_state, std::function<void(const std::string&)> error_callback)
 {
 	Common::Timer timer;
 
+	// The older state stays in its place until this one is complete. Without a backup, libzip does it that way by itself.
+	const std::string written = backup_old_state ? fmt::format("{}.new", filename) : std::string(filename);
 	Error error;
-	if (!SaveState_ZipToDisk(std::move(elist), std::move(screenshot), filename, &error))
+	bool saved = SaveState_ZipToDisk(std::move(elist), std::move(screenshot), written.c_str(), &error);
+	if (saved && backup_old_state && !ReplaceStateKeepingBackup(written, filename, &error))
 	{
-		error_callback(error.GetDescription());
+		FileSystem::DeleteFilePath(written.c_str());
+		saved = false;
+	}
+	if (!saved)
+	{
+		// The player knows the state by the name it was to have.
+		error_callback(StringUtil::ReplaceAll(error.GetDescription(), written, filename));
 		return;
 	}
 
@@ -3622,7 +3677,7 @@ void VMManager::ZipSaveState(std::unique_ptr<ArchiveEntryList> elist,
 
 void VMManager::ZipSaveStateInTurn(std::unique_ptr<ArchiveEntryList> elist,
 	std::unique_ptr<SaveStateScreenshotData> screenshot, std::list<std::string>::iterator save,
-	s32 slot_for_message, std::function<void(const std::string&)> error_callback)
+	s32 slot_for_message, bool backup_old_state, std::function<void(const std::string&)> error_callback)
 {
 	std::unique_lock lock(s_pending_saves_mutex);
 	// Older saves to the same file go first. Otherwise one that takes longer to pack would replace this one.
@@ -3633,7 +3688,7 @@ void VMManager::ZipSaveStateInTurn(std::unique_ptr<ArchiveEntryList> elist,
 	lock.unlock();
 
 	ZipSaveState(
-		std::move(elist), std::move(screenshot), save->c_str(), slot_for_message, std::move(error_callback));
+		std::move(elist), std::move(screenshot), save->c_str(), slot_for_message, backup_old_state, std::move(error_callback));
 
 	lock.lock();
 	s_pending_saves.erase(save);
@@ -3655,6 +3710,11 @@ u32 VMManager::DeleteSaveStates(const char* game_serial, u32 game_crc, bool also
 	{
 		std::string filename(GetSaveStateFileName(game_serial, game_crc, i));
 		if (FileSystem::FileExists(filename.c_str()) && FileSystem::DeleteFilePath(filename.c_str()))
+			deleted++;
+
+		// A complete state that the program had no time to move into the slot.
+		const std::string written = filename + ".new";
+		if (FileSystem::FileExists(written.c_str()) && FileSystem::DeleteFilePath(written.c_str()))
 			deleted++;
 
 		if (also_backups)

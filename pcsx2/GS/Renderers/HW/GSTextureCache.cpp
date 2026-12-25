@@ -123,6 +123,15 @@ void GSTextureCache::VerifyWriteStamps(const GSLocalMemory& mem)
 
 		sweep.hash[page] = hash;
 		sweep.stamp[page] = stamp;
+
+		// A fill's word is taken for the page's bytes without reading them (GSLocalMemory::PageHolds).
+		const auto [bits, word] = mem.KnownFill(page);
+		const u32* const words = reinterpret_cast<const u32*>(mem.m_vm8 + page * GS_PAGE_SIZE);
+		if (std::any_of(words, words + GS_PAGE_SIZE / sizeof(u32), [bits, word](u32 w) { return ((w ^ word) & bits) != 0; }))
+		{
+			if (++s_hash_memo_verify_report.wrong_fills <= HASH_MEMO_VERIFY_PRINT_LIMIT)
+				Console.Error("TC: page %u does not hold the word it was filled with (frame %u, word %08x, bits %08x)", page, static_cast<u32>(g_perfmon.GetFrame()), word, bits);
+		}
 	}
 	sweep.primed = true;
 }
@@ -4855,7 +4864,9 @@ bool GSTextureCache::CopyRGBFromDepthToColor(Target* dst, Target* depth_src)
 		}, dst->m_TEX0.PSM, dst->m_TEX0.TBW);
 	}
 
-	if (depth_src->m_texture->GetState() == GSTexture::State::Cleared)
+	// A clear writes all of the texture and its alpha too, so it can stand in for the copy only in a new texture, which gets
+	// its alpha below.
+	if (needs_new_tex && depth_src->m_texture->GetState() == GSTexture::State::Cleared)
 	{
 		g_gs_device->ClearRenderTarget(tex, ConvertDepthToColor(depth_src->m_texture->GetClearDepth(), 32));
 	}
@@ -9593,16 +9604,28 @@ bool GSTextureCache::Target::Update(bool cannot_scale)
 	const GSVector4i t_size(total_rect - t_offset);
 	const GSVector4 t_sizef(t_size.zwzw());
 
+	const bool is_depth = m_type == DepthStencil;
+
+	// There are cases where the alpha gets populated with font data, and the target has previously been PSMCT32 (or will be) so we need to make sure it gets filled in.
+	const u32 psm = (m_TEX0.PSM == PSMCT24) ? PSMCT32 : m_TEX0.PSM;
+	const GSOffset off(g_gs_renderer->m_mem.GetOffset(m_TEX0.TBP0, m_TEX0.TBW, psm));
+	const u32 bpp = GSLocalMemory::m_psm[m_TEX0.PSM].bpp;
+
+	// Local memory that still holds zero from a clear, loaded into a depth target that is still clear itself, changes no
+	// pixel, so it is neither read nor drawn. The marks a load leaves on the target are set below all the same.
+	const bool zero_over_zero = is_depth && m_texture->GetState() == GSTexture::State::Cleared && m_texture->GetClearDepth() == 0.0f &&
+		g_gs_renderer->m_mem.PagesHold(off, total_rect, 0, (bpp == 16) ? 0xFFFFFFFFu : GSLocalMemory::m_psm[psm].fmsk);
+
 	// This'll leave undefined data in pixels that we're not reading from... shouldn't hurt anything.
-	GSTexture* const t = g_gs_device->CreateTexture(t_size.z, t_size.w, 1, GSTexture::Format::Color);
-	if (!t) [[unlikely]]
+	GSTexture* const t = zero_over_zero ? nullptr : g_gs_device->CreateTexture(t_size.z, t_size.w, 1, GSTexture::Format::Color);
+	if (!t && !zero_over_zero) [[unlikely]]
 	{
 		Console.Error("Failed to allocate %dx%d for update source", t_size.z, t_size.w);
 		return false;
 	}
 
 	// FetchSurface can clamp a request to the device limit.
-	if (t->GetWidth() != t_size.z || t->GetHeight() != t_size.w) [[unlikely]]
+	if (t && (t->GetWidth() != t_size.z || t->GetHeight() != t_size.w)) [[unlikely]]
 	{
 		g_gs_device->Recycle(t);
 		return false;
@@ -9616,18 +9639,12 @@ bool GSTextureCache::Target::Update(bool cannot_scale)
 	// Bilinear filtering this is probably not a good thing, at least in native, but upscaling Nearest can be gross and messy.
 	// It's needed for depth, though.. filtering depth doesn't make much sense, but SMT3 needs it..
 	const bool upscaled = (m_scale != 1.0f);
-	const bool is_depth = m_type == DepthStencil;
 	const bool override_linear = (upscaled && GSConfig.UserHacks_BilinearHack == GSBilinearDirtyMode::ForceBilinear);
 	const bool linear = (upscaled && ((!is_depth && GSConfig.UserHacks_BilinearHack != GSBilinearDirtyMode::ForceNearest) || is_depth));
 
 	GSDevice::MultiStretchRect* drects = static_cast<GSDevice::MultiStretchRect*>(
 		alloca(sizeof(GSDevice::MultiStretchRect) * static_cast<u32>(m_dirty.size())));
 	u32 ndrects = 0;
-
-	// There are cases where the alpha gets populated with font data, and the target has previously been PSMCT32 (or will be) so we need to make sure it gets filled in.
-	const u32 psm = (m_TEX0.PSM == PSMCT24) ? PSMCT32 : m_TEX0.PSM;
-	const GSOffset off(g_gs_renderer->m_mem.GetOffset(m_TEX0.TBP0, m_TEX0.TBW, psm));
-	const u32 bpp = GSLocalMemory::m_psm[m_TEX0.PSM].bpp;
 
 	std::pair<u8, u8> alpha_minmax = {255, 0};
 	bool transferring_alpha = false;
@@ -9644,6 +9661,15 @@ bool GSTextureCache::Target::Update(bool cannot_scale)
 			continue;
 
 		transferring_alpha |= m_dirty[i].rgba.c.a;
+		const bool read_alpha = ((m_TEX0.PSM & 0xf) != PSMCT24 || m_valid_alpha_high || m_valid_alpha_low) &&
+			m_dirty[i].rgba.c.a && bpp >= 16;
+		if (zero_over_zero)
+		{
+			// The range of zeros. alpha_minmax starts as (255, 0).
+			if (read_alpha)
+				alpha_minmax.first = 0;
+			continue;
+		}
 
 		const GSVector4i read_r = m_dirty.GetDirtyRect(i, m_TEX0, total_rect, true);
 
@@ -9663,8 +9689,6 @@ bool GSTextureCache::Target::Update(bool cannot_scale)
 			}
 		}
 
-		const bool read_alpha = ((m_TEX0.PSM & 0xf) != PSMCT24 || m_valid_alpha_high || m_valid_alpha_low) &&
-			m_dirty[i].rgba.c.a && bpp >= 16;
 		s_unswizzled_level.valid = false;
 		for (int y = read_r.top; y < read_r.bottom; y += rows)
 		{
@@ -10401,11 +10425,12 @@ GSTextureCache::TempZAddress GSTextureCache::GetTemporaryZInfo()
 	return m_temporary_z_info;
 }
 
-void GSTextureCache::SetTemporaryZInfo(u32 address, int offset, int rt_offset, const TempZLayout& layout, const GSVector4i& area)
+void GSTextureCache::SetTemporaryZInfo(u32 address, int offset, int rt_offset, const GSVector2i& size, const TempZLayout& layout, const GSVector4i& area)
 {
 	m_temporary_z_info.ZBP = address;
 	m_temporary_z_info.offset = offset;
 	m_temporary_z_info.rt_offset = rt_offset;
+	m_temporary_z_info.size = size;
 	m_temporary_z_info.layout = layout;
 	m_temporary_z_info.area = area;
 	m_temporary_z_info.rect_since = GSVector4i::zero();
@@ -10428,6 +10453,26 @@ GSTexture* GSTextureCache::GetTemporaryZ()
 	return m_temporary_z;
 }
 
+void GSTextureCache::ResizeTemporaryZ(const Target* ds)
+{
+	const GSVector2i size = ds->m_texture->GetSize();
+	if (m_temporary_z->GetSize() == size)
+		return;
+
+	GSTexture* const tex = g_gs_device->CreateDepthStencil(size, true);
+	if (!tex)
+	{
+		DevCon.Warning("HW: Temporary depth buffer creation failed.");
+		return;
+	}
+
+	// Its old size at the depth target's scale, which can have changed since the buffer was made.
+	const GSVector2i old_size = ScaleRenderTargetSize(m_temporary_z_info.size, ds->m_scale);
+	g_gs_device->StretchRectAuto(m_temporary_z, tex, GSVector4(GSVector4i::loadh(old_size)), Nearest);
+	InvalidateTemporaryZ();
+	SetTemporaryZ(tex);
+	m_temporary_z_info.size = ds->m_unscaled_size;
+}
 
 void GSTextureCache::CopyBackTemporaryZ(Target* ds, const TempZLayout& layout, const GSVector4i& rect)
 {
@@ -10435,9 +10480,7 @@ void GSTextureCache::CopyBackTemporaryZ(Target* ds, const TempZLayout& layout, c
 	if (area.rempty())
 		return;
 
-	// Both in whole pixels of their texture, so the copy is one to one at a fractional scale too.
-	const GSVector4i dRect(GSVector4(area) * ds->m_scale);
-	const GSVector4i sRect(GSVector4(layout.FromDepthTarget(area)) * ds->m_scale);
+	const auto [dRect, sRect] = layout.ToPixels(area, ds->m_scale);
 
 	GL_CACHE("TC: RT in RT Z copy back to 0x%x at %d,%d from %d,%d", ds->m_TEX0.TBP0, dRect.x, dRect.y, sRect.x, sRect.y);
 	g_gs_device->StretchRectAuto(m_temporary_z, GSVector4(sRect) / GSVector4(m_temporary_z->GetSize()).xyxy(), ds->m_texture,

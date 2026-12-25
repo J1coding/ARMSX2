@@ -16,6 +16,7 @@
 #include "VuAotDecode.h"
 #include "VuAotMvuTrace.h"
 
+#include "arm64/VuPackedAdd.h"
 #include "common/Pcsx2Defs.h"
 
 #include <array>
@@ -50,7 +51,8 @@ namespace vuaot
 					u8 xgkick;
 					u8 viBackUp;
 					u8 blockType;
-					u8 r;
+					u8 r : 7;
+					u8 packLimit : 1;
 				};
 				u64 quick64[1];
 				u32 quick32[2];
@@ -82,6 +84,7 @@ namespace vuaot
 		bool xgkickHack = false; // Gamefix XgKickHack
 		bool ibitHack = false;   // Gamefix IbitHack (only affects IADDI const-prop, which is off)
 		bool splitBranches = false; // the caller makes blocks of a branch in a delay slot: maxPairs can end one between the two
+		bool packedAdds = false; // find the adds that pack an integer: not under IbitHack or at clamp mode 4
 
 		u32 microMemSize() const { return vuIndex ? 0x4000u : 0x1000u; }
 		u32 progMemMask() const { return microMemSize() / 4 - 1; }
@@ -102,7 +105,7 @@ namespace vuaot
 	};
 	struct MvuUpper
 	{
-		bool eBit, iBit, mBit, tBit, dBit;
+		bool eBit, iBit, mBit, tBit, dBit, packedAdd;
 		MvuVFReg VF_write;
 		MvuVFReg VF_read[2];
 	};
@@ -202,12 +205,16 @@ namespace vuaot
 		// A block with no end in its first maxPairs pairs is cut there, with every flag instance live.
 		BlockResult Analyze(u32 startPC, const PipeState& entry, u32 maxPairs = ~0u);
 
+		// Drops what Analyze keeps from one block to the next about the program.
+		void MicroMayHaveChanged() { packedAdds_.Reset(); }
+
 		const PipeConfig& Config() const { return cfg_; }
 
 	private:
 		// microVU state, same names
 		const u8* micro_;
 		std::vector<u32> passed_; // flagPass's visited start PCs (kept to reuse its buffer)
+		VuPackedAdd::Finder packedAdds_;
 		PipeConfig cfg_;
 		std::vector<MvuOp> info_;
 		PipeState regs_;      // mVUregs
