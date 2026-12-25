@@ -3452,9 +3452,9 @@ TEST(EeInterpBlockCache, TapeCop2FmacChainsKeepEveryFlag)
 			default: return sign | (0x3C000000u + (rng() & 0x07FFFFFFu)); // near enough to each other to cancel
 		}
 	};
-	// ADD, SUB, MADD, MSUB and MUL with a lane of ft or all of it. MAXx, MINIx, MAX and MINI leave the flags alone.
+	// ADD, SUB, MADD, MSUB and MUL with a lane of ft or all of it, OPMULA and OPMSUB. MAXx, MINIx, MAX and MINI leave the flags alone.
 	static constexpr u32 fmacs[] = {0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F,
-		0x18, 0x19, 0x1A, 0x1B, 0x28, 0x29, 0x2A, 0x2C, 0x2D};
+		0x18, 0x19, 0x1A, 0x1B, 0x28, 0x29, 0x2A, 0x2C, 0x2D, 0x2E};
 	static constexpr u32 quiet[] = {0x10, 0x15, 0x2B, 0x2F};
 	const auto vf = [&below]() { return below(8); };
 	const auto mask = [&below]() { return below(2) ? 0xFu : below(16); };
@@ -3512,6 +3512,7 @@ TEST(EeInterpBlockCache, TapeCop2FmacChainsKeepEveryFlag)
 			}
 			for (u32& lane : seeded->ACC.UL)
 				lane = operand();
+			seeded->VI[REG_I].UL = operand();
 
 			u32 pass = 0;
 			RunAndCompare(

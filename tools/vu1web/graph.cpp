@@ -135,6 +135,7 @@ Graph BuildGraph(const u8* micro, u32 pc, const vuaot::PipeState& entry, bool st
 	pc_cfg.vuIndex = 1;
 	pc_cfg.flagHack = cfg.flagHack;
 	pc_cfg.splitBranches = true;
+	pc_cfg.packedAdds = cfg.fast;
 	vuaot::PipeAnalyzer an(micro, pc_cfg);
 	vuaot::g_pipeReadMask = g.readMask.data();
 
@@ -281,7 +282,7 @@ static std::vector<u32> Signature(const Node& n)
 		s.push_back(flag(o.sFlag) | (flag(o.mFlag) << 7) | (flag(o.cFlag) << 14) | (n.div[i] << 21) | (o.doDivFlag << 29) | (o.doXGKICK << 30));
 		s.push_back((o.readQ & 1) | ((o.writeQ & 1) << 1) | ((o.readP & 1) << 2) | ((o.writeP & 1) << 3) | (o.swapOps << 4) | (o.backupVF << 5) | (o.uOp.iBit << 6) |
 		            (o.lOp.isNOP << 7) | (o.lOp.isFSSET << 8) | (o.lOp.noWriteVF << 9) | (o.lOp.backupVI << 10) | (o.lOp.memReadIs << 11) | (o.lOp.memReadIt << 12) |
-		            (o.lOp.VF_write.reg << 16));
+		            (o.lOp.VF_write.reg << 16) | (o.uOp.packedAdd << 21));
 	}
 	if (br.endKind == BlockEnd::EBit)
 	{

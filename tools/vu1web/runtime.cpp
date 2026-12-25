@@ -550,6 +550,7 @@ bool Execute(u32 pc)
 	vuaot::PipeState state{};
 	state.needExactMatch = 7;
 	state.xgkick = c.kickAddr >= 0;
+	state.packLimit = g_fast && ((c.i >> 23) & 0xFF) == 0x96; // I still holds a packing limit (VuPackedAdd.h)
 	bool set = (c.endStatus & 0xC0) == 0xC0;
 	g_stats.runs++;
 	if (s_code > kMaxCode)

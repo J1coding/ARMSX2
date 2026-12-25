@@ -12,6 +12,7 @@
 #include "VUops.h"
 #include "VuEfuModel.h"
 #include "VuNeonInterp.h"
+#include "arm64/VuPackedAdd.h"
 #include "arm64/vuaot/VuAotDecode.h"
 #include "arm64/vuaot/VuAotPipe.h"
 
@@ -179,6 +180,51 @@ struct EndPipes
 	u16 vi[4];
 };
 
+// Lines of micro memory (64 bytes) as they were, in line order.
+struct MicroLines
+{
+	u64 mask[4] = {};
+	std::unique_ptr<u8[]> src;
+
+	__fi bool Match(const u8* micro) const
+	{
+		const u8* at = src.get();
+		for (u32 i = 0; i < 4; i++)
+		{
+			for (u64 bits = mask[i]; bits; bits &= bits - 1u, at += 64)
+			{
+				if (std::memcmp(at, micro + (i * 64u + static_cast<u32>(std::countr_zero(bits))) * 64u, 64u) != 0)
+					return false;
+			}
+		}
+		return true;
+	}
+
+	// The lines in which wordMask, a byte for every word, marks one, but for those that other has.
+	void Keep(const u8* wordMask, const u8* micro, u32 memSize, const MicroLines* other = nullptr)
+	{
+		u32 count = 0;
+		std::fill_n(mask, 4, 0);
+		for (u32 line = 0; line < memSize / 64u; line++)
+		{
+			u64 words[2];
+			std::memcpy(words, wordMask + line * 16u, sizeof(words));
+			if ((words[0] | words[1]) && !(other && ((other->mask[line >> 6] >> (line & 63u)) & 1u)))
+			{
+				mask[line >> 6] |= UINT64_C(1) << (line & 63u);
+				count++;
+			}
+		}
+		src = std::make_unique<u8[]>(count * 64u);
+		u8* to = src.get();
+		for (u32 i = 0; i < 4; i++)
+		{
+			for (u64 bits = mask[i]; bits; bits &= bits - 1u, to += 64)
+				std::memcpy(to, micro + (i * 64u + static_cast<u32>(std::countr_zero(bits))) * 64u, 64u);
+		}
+	}
+};
+
 // What a block end reads comes first, so that it shares one cache line.
 struct alignas(64) VuTapeBlock
 {
@@ -202,7 +248,7 @@ struct alignas(64) VuTapeBlock
 	u32 takenPC = 0;
 	u32 fallPC = 0;
 	u32 endTPC = 0;
-	u64 readMask[4] = {};
+	MicroLines source; // what it was compiled from: a cleared block comes back only if it matches
 	u8 endKind = 0;
 	bool stickySet = false; // compiled for sticky Z and S set, in every status instance
 	bool endStickySet = false;
@@ -221,8 +267,11 @@ struct alignas(64) VuTapeBlock
 	u8 refusals = 0;
 	u32 pairs = 0;
 	std::vector<VuTapeBlock*> cuts;
-	// The readMask lines as compiled, in line order: a cleared block comes back only if these match.
-	std::unique_ptr<u8[]> src;
+	std::vector<u32> packedAdds; // the pairs whose add packs an integer, with vu1FastMath
+	u32 sumsAtEnd = 0; // the VF registers that may hold one of the block's sums at its end
+	bool packLimitAtEnd = false; // I holds a packing limit there
+	bool packsByCodeAfter = false; // whether PacksDependOnCodeAfter held when packedAdds was found
+	MicroLines codeAfter; // the code after the block that packedAdds was last found right for
 #ifdef PCSX2_RECOMPILER_TESTS
 	u32 prepareFtCount = 0;
 #endif
@@ -384,6 +433,7 @@ static __fi void ApplyBlockRemap(VuExecCtx* ctx, const VuTapeBlock* blk, u8 oldF
 // Where an FMAC finds its second operand. The Lane forms read the prepared ft.
 enum class FtSource
 {
+	CrossI = -1, // Cross for an op that writes lane w, which multiplies by I
 	Reg,
 	Cross, // OPMULA and OPMSUB: both operands rotated
 	Broadcast,
@@ -445,8 +495,8 @@ static __fi void CommitFast(VuExecCtx* ctx, const VuTapeOp* op, VURegs* vu, VuVe
 }
 
 // vu1FastMath: host fmul and fadd, rounded and flushed by the FPCR, with operands and results clamped to the largest
-// finite value as the JIT's clamping does.
-template <FmacKind Kind, FtSource Ft>
+// finite value as the JIT's clamping does. Guarded: the sum keeps the PS2's guard bit, see Op_FmacGuarded.
+template <FmacKind Kind, FtSource Ft, bool Guarded>
 static __fi uint32x4_t HostFmacLanes(uint32x4_t a, uint32x4_t b, const FtParts& parts, uint32x4_t acc, uint32x4_t& product)
 {
 	constexpr bool isSub = Kind == FmacKind::Sub || Kind == FmacKind::Msub;
@@ -455,7 +505,9 @@ static __fi uint32x4_t HostFmacLanes(uint32x4_t a, uint32x4_t b, const FtParts& 
 		return vbslq_u32(big, vorrq_u32(vandq_u32(v, vdupq_n_u32(0x80000000u)), vdupq_n_u32(0x7F7FFFFFu)), v);
 	};
 	const auto addSub = [](uint32x4_t x, uint32x4_t y) {
-		const float32x4_t fx = vreinterpretq_f32_u32(x), fy = vreinterpretq_f32_u32(y);
+		float32x4_t fx = vreinterpretq_f32_u32(x), fy = vreinterpretq_f32_u32(y);
+		if constexpr (Guarded)
+			VuNeonInterp::detail::GuardLanes(x, y, fx, fy);
 		return vreinterpretq_u32_f32(isSub ? vsubq_f32(fx, fy) : vaddq_f32(fx, fy));
 	};
 	if constexpr (Ft >= FtSource::Lane0)
@@ -480,7 +532,7 @@ static __fi void Prepare(VuVecs& vec, FtParts& parts, uint32x4_t b)
 	vec.shortScale = VuNeonInterp::detail::PrepareShortScale(b);
 }
 
-template <FmacKind Kind, FtSource Ft, bool Host>
+template <FmacKind Kind, FtSource Ft, bool Host, bool Guarded = false>
 static __fi uint32x4_t FmacLanes(const VuExecCtx* ctx, const VuTapeOp* op, const VURegs* vu, const VuVecs& vec, const FtParts& parts,
 	uint32x4_t& product, uint32x4_t& undecided)
 {
@@ -488,21 +540,23 @@ static __fi uint32x4_t FmacLanes(const VuExecCtx* ctx, const VuTapeOp* op, const
 	constexpr bool isSub = Kind == FmacKind::Sub || Kind == FmacKind::Msub;
 	uint32x4_t a = vld1q_u32(vu->VF[op->fs].UL);
 	uint32x4_t b = vdupq_n_u32(0u);
-	if constexpr (Ft == FtSource::Reg || Ft == FtSource::Cross)
+	if constexpr (Ft <= FtSource::Cross)
 		b = vld1q_u32(vu->VF[op->ft].UL);
 	else if constexpr (Ft == FtSource::Broadcast)
 		b = vld1q_dup_u32(reinterpret_cast<const u32*>(reinterpret_cast<const u8*>(vu) + op->ftOffset));
 	else if constexpr (Ft == FtSource::Q)
 		b = vld1q_dup_u32(&ctx->qPipe[op->ftOffset & 1u]);
-	if constexpr (Ft == FtSource::Cross)
+	if constexpr (Ft == FtSource::Cross || Ft == FtSource::CrossI)
 	{
 		a = RotateFs(a);
 		b = RotateFt(b);
+		if constexpr (Ft == FtSource::CrossI)
+			b = vld1q_lane_u32(&vu->VI[REG_I].UL, b, 3);
 	}
 	if constexpr (Host)
 	{
 		undecided = vdupq_n_u32(0u);
-		return HostFmacLanes<Kind, Ft>(a, b, parts, vec.acc, product);
+		return HostFmacLanes<Kind, Ft, Guarded>(a, b, parts, vec.acc, product);
 	}
 
 	if constexpr (Kind == FmacKind::Add || Kind == FmacKind::Sub)
@@ -530,14 +584,14 @@ static __noinline VU_RET_TYPE Op_FmacSlow(VU_ARGS)
 	constexpr bool accumulate = Kind == FmacKind::Madd || Kind == FmacKind::Msub;
 	Words a = std::bit_cast<Words>(vu->VF[op->fs]);
 	Words b;
-	if constexpr (Ft == FtSource::Reg || Ft == FtSource::Cross)
+	if constexpr (Ft <= FtSource::Cross)
 		b = std::bit_cast<Words>(vu->VF[op->ft]);
 	else
 		b.fill(BroadcastFt(ctx, op, vu));
-	if constexpr (Ft == FtSource::Cross)
+	if constexpr (Ft == FtSource::Cross || Ft == FtSource::CrossI)
 	{
 		a = {a[1], a[2], a[0], a[3]};
-		b = {b[2], b[0], b[1], 0u};
+		b = {b[2], b[0], b[1], vu->VI[REG_I].UL};
 	}
 
 	Words res{};
@@ -617,6 +671,22 @@ static VU_RET_TYPE Op_Fmac(VU_ARGS)
 	VU_NEXT();
 #else
 	VU_TAIL((Op_FmacSlow<Kind, Ft, IsAcc, SlowFlags(Flags)>));
+#endif
+}
+
+// vu1FastMath's form of an add that packs an integer into a float (VuPackedAdd.h).
+template <FmacKind Kind, FtSource Ft, int Flags, bool Full>
+static VU_RET_TYPE Op_FmacGuarded(VU_ARGS)
+{
+#if VU_NEON_INTERP
+	uint32x4_t product;
+	uint32x4_t undecided;
+	const uint32x4_t res = FmacLanes<Kind, Ft, true, true>(ctx, op, vu, vec, parts, product, undecided);
+	const uint32x4_t lanes = Full ? vdupq_n_u32(~0u) : ActiveLanes(op);
+	CommitFast<false, Flags, Full>(ctx, op, vu, vec, lanes, res, product, Kind == FmacKind::Madd || Kind == FmacKind::Msub);
+	VU_NEXT();
+#else
+	VU_TAIL((Op_FmacSlow<Kind, Ft, false, SlowFlags(Flags)>));
 #endif
 }
 
@@ -1491,10 +1561,23 @@ static VU_RET_TYPE Op_Term_EBit(VU_ARGS)
 
 // Set by Compile for the tape it emits: VU1 with vu1FastMath. The setting applies when the tapes are next compiled.
 static thread_local bool s_emitHostMath = false;
+// Whether VU1's adds that pack an integer (VuPackedAdd.h) are to be found. As in the recompiler not under IbitHack,
+// for games that change the limit's constant all the time.
+static bool PacksIntegers()
+{
+	return EmuConfig.Speedhacks.vu1FastMath && !EmuConfig.Gamefixes.IbitHack;
+}
+// Set by EmitFmac for the op it picks: with s_emitHostMath, one of those adds.
+static thread_local bool s_emitGuarded = false;
 
 template <FmacKind Kind, FtSource Ft, int Flags>
 static VuTapeFn PickFmac(bool acc, bool full)
 {
+	if constexpr (Kind != FmacKind::Mul)
+	{
+		if (s_emitGuarded && !acc)
+			return full ? Op_FmacGuarded<Kind, Ft, Flags, true> : Op_FmacGuarded<Kind, Ft, Flags, false>;
+	}
 	if (s_emitHostMath)
 	{
 		if (full)
@@ -1521,6 +1604,7 @@ static VuTapeFn PickFmac(FtSource ft, bool acc, bool full)
 	{
 		switch (ft)
 		{
+			case FtSource::CrossI: return PickFmac<Kind, FtSource::CrossI, Flags>(acc, full);
 			case FtSource::Cross: return PickFmac<Kind, FtSource::Cross, Flags>(acc, full);
 			case FtSource::Broadcast: return PickFmac<Kind, FtSource::Broadcast, Flags>(acc, full);
 			case FtSource::Q: return PickFmac<Kind, FtSource::Q, Flags>(acc, full);
@@ -1760,7 +1844,7 @@ static void EmitFmac(std::vector<VuTapeOp>& tape, std::vector<FlagFmac>& fmacs, 
 
 	// vf00 is 0, 0, 0, 1.
 	const bool addsZero = kind == FmacKind::Add && u.ft == 0 && (isReg ? !(u.mask & 1u) : (u.form == FtForm::Bc && u.bc != 3));
-	FtSource ft = cross ? FtSource::Cross : isReg ? FtSource::Reg : (u.form == FtForm::Q) ? FtSource::Q : FtSource::Broadcast;
+	FtSource ft = cross ? ((u.mask & 1u) ? FtSource::CrossI : FtSource::Cross) : isReg ? FtSource::Reg : (u.form == FtForm::Q) ? FtSource::Q : FtSource::Broadcast;
 	if (!isReg && u.form == FtForm::Bc && u.ft == 0 && u.bc == 3 && (kind == FmacKind::Madd || kind == FmacKind::Msub))
 	{
 		ft = FtSource::One;
@@ -1778,6 +1862,7 @@ static void EmitFmac(std::vector<VuTapeOp>& tape, std::vector<FlagFmac>& fmacs, 
 	}
 
 	const bool full = u.mask == 0xFu && (isAcc || u.fd);
+	s_emitGuarded = s_emitHostMath && o.uOp.packedAdd;
 	op.fn = needFlags ? PickFmac<kFlagsFull>(kind, ft, addsZero, isAcc, full) : PickFmac<kFlagsNone>(kind, ft, addsZero, isAcc, full);
 	if (needFlags)
 	{
@@ -2479,6 +2564,9 @@ public:
 		m_opCursor = 0;
 		m_resetGen++;
 		m_analyzer.reset();
+		m_microChanged = true;
+		std::fill_n(m_changedLines, 4, ~UINT64_C(0));
+		m_packLimitCarried = false;
 	}
 
 	u32 ResetGen() const { return m_resetGen; }
@@ -2488,8 +2576,12 @@ public:
 		if (size == 0)
 			return;
 		m_stats.invalidations++;
+		m_microChanged = true;
 		if (m_live.empty())
+		{
+			std::fill_n(m_changedLines, 4, ~UINT64_C(0));
 			return;
+		}
 
 		addr &= (m_memSize - 1u);
 		if (size >= m_memSize)
@@ -2498,7 +2590,7 @@ public:
 			return;
 		}
 
-		// Fold cleared range into 256-bit (64-byte line) mask matching readMask.
+		// Fold cleared range into 256-bit (64-byte line) mask matching a block's source.
 		u64 clearMask[4] = {};
 		const u32 numLines = m_memSize / 64u;
 		u32 pos = addr & ~63u;
@@ -2511,46 +2603,15 @@ public:
 			pos = (pos + 64u) & (m_memSize - 1u);
 			rem -= step;
 		}
+		for (u32 i = 0; i < 4; i++)
+			m_changedLines[i] |= clearMask[i];
 
-		// A block the clear touches moves from its bucket to the retired list at the same slot.
-		bool anyInvalid = false;
-		for (size_t i = 0; i < m_live.size();)
-		{
-			VuTapeBlock* bp = m_live[i];
-			if (!((bp->readMask[0] & clearMask[0]) | (bp->readMask[1] & clearMask[1]) |
-					(bp->readMask[2] & clearMask[2]) | (bp->readMask[3] & clearMask[3])))
-			{
-				i++;
-				continue;
-			}
-			bp->invalid = true;
-			anyInvalid = true;
-			const u32 slot = (bp->startPC / 8u) & (m_numSlots - 1u);
-			VuTapeBlock** pp = &m_buckets[slot];
-			while (*pp != bp)
-				pp = &((*pp)->nextInBucket);
-			*pp = bp->nextInBucket;
-			bp->nextInBucket = m_retired[slot];
-			m_retired[slot] = bp;
-			m_live[i] = m_live.back();
-			m_live.pop_back();
-		}
-		if (!anyInvalid)
-			return;
-
-		for (VuTapeBlock* bp : m_live)
-		{
-			if (bp->takenLink && bp->takenLink->invalid)
-				bp->takenLink = nullptr;
-			if (bp->fallLink && bp->fallLink->invalid)
-				bp->fallLink = nullptr;
-			for (VuTapeBlock* cut : bp->cuts)
-			{
-				if (cut && cut->takenLink && cut->takenLink->invalid)
-					cut->takenLink = nullptr;
-			}
-		}
-		m_analyzer.reset();
+		const bool any = Retire([&](const VuTapeBlock* bp) {
+			const u64* const mask = bp->source.mask;
+			return ((mask[0] & clearMask[0]) | (mask[1] & clearMask[1]) | (mask[2] & clearMask[2]) | (mask[3] & clearMask[3])) != 0;
+		});
+		if (any)
+			m_analyzer.reset();
 	}
 
 	VuTapeBlock* LookupOrCompile(u32 pc, const vuaot::PipeState& entry, bool stickySet, const u8* micro)
@@ -2561,6 +2622,8 @@ public:
 			m_lastXgKickHack = curXgHack;
 			Reset();
 		}
+		if (m_microChanged)
+			MicroChanged(micro);
 
 		const u32 slot = (pc / 8u) & (m_numSlots - 1u);
 		for (VuTapeBlock* b = m_buckets[slot]; b; b = b->nextInBucket)
@@ -2576,7 +2639,7 @@ public:
 		for (VuTapeBlock** pp = &m_retired[slot]; *pp; pp = &((*pp)->nextInBucket))
 		{
 			VuTapeBlock* b = *pp;
-			if (!(b->entry == entry) || b->stickySet != stickySet || !SourceMatches(b, micro))
+			if (!(b->entry == entry) || b->stickySet != stickySet || !b->source.Match(micro) || !PacksAlike(b, micro))
 				continue;
 			// Blocks it linked to may have been retired or replaced since.
 			*pp = b->nextInBucket;
@@ -2644,19 +2707,136 @@ public:
 #endif
 
 private:
-	static bool SourceMatches(const VuTapeBlock* b, const u8* micro)
+	// Moves the live blocks for which gone() holds from their buckets to the retired list at the same slot.
+	template <typename F>
+	bool Retire(const F& gone)
 	{
-		const u8* src = b->src.get();
-		for (u32 i = 0; i < 4; i++)
+		bool anyInvalid = false;
+		for (size_t i = 0; i < m_live.size();)
 		{
-			for (u64 bits = b->readMask[i]; bits; bits &= bits - 1u)
+			VuTapeBlock* bp = m_live[i];
+			if (!gone(bp))
 			{
-				if (std::memcmp(src, micro + (i * 64u + static_cast<u32>(std::countr_zero(bits))) * 64u, 64u) != 0)
-					return false;
-				src += 64;
+				i++;
+				continue;
+			}
+			bp->invalid = true;
+			anyInvalid = true;
+			const u32 slot = (bp->startPC / 8u) & (m_numSlots - 1u);
+			VuTapeBlock** pp = &m_buckets[slot];
+			while (*pp != bp)
+				pp = &((*pp)->nextInBucket);
+			*pp = bp->nextInBucket;
+			bp->nextInBucket = m_retired[slot];
+			m_retired[slot] = bp;
+			m_live[i] = m_live.back();
+			m_live.pop_back();
+		}
+		if (!anyInvalid)
+			return false;
+
+		for (VuTapeBlock* bp : m_live)
+		{
+			if (bp->takenLink && bp->takenLink->invalid)
+				bp->takenLink = nullptr;
+			if (bp->fallLink && bp->fallLink->invalid)
+				bp->fallLink = nullptr;
+			for (VuTapeBlock* cut : bp->cuts)
+			{
+				if (cut && cut->takenLink && cut->takenLink->invalid)
+					cut->takenLink = nullptr;
 			}
 		}
 		return true;
+	}
+
+	// Looks through new code for packing limits (exponent 0x96 in I, as VuPackedAdd.h has it) and for what MINIi and
+	// MAXi read. Most games load no such limit, and in the others these ops read few registers.
+	void MicroChanged(const u8* micro)
+	{
+		m_microChanged = false;
+		if (m_vuIndex == 0)
+			return;
+		for (u32 i = 0; i < 4; i++)
+		{
+			for (u64 bits = std::exchange(m_changedLines[i], 0); bits; bits &= bits - 1u)
+			{
+				const u32 line = i * 64u + static_cast<u32>(std::countr_zero(bits));
+				const u32* const words = reinterpret_cast<const u32*>(micro) + line * 16u;
+				u32 found = 0;
+#pragma clang loop vectorize_width(4) unroll(disable)
+				for (u32 w = 0; w < 16; w += 2)
+				{
+					const u32 lower = words[w], upper = words[w + 1];
+					found |= (static_cast<u32>((upper & 0x3Du) == 0x1Du) << ((upper >> 11) & 31u)) & ~1u;
+					found |= static_cast<u32>((lower & 0x7F800000u) == 0x4B000000u) & (upper >> 31);
+				}
+				m_lineLimits[line] = found;
+			}
+		}
+
+		u32 all = 0;
+		if (PacksIntegers())
+		{
+			for (const u32 found : m_lineLimits)
+				all |= found;
+		}
+		const bool had = std::exchange(m_packLimits, (all & 1u) != 0);
+		m_limited = all & ~1u;
+		if (had || m_packLimits || m_packLimitCarried)
+			Retire([&](VuTapeBlock* b) { return !PacksAlike(b, micro); });
+	}
+
+	bool PacksDependOnCodeAfter(const VuTapeBlock* b) const
+	{
+		return (m_packLimits && (b->sumsAtEnd & m_limited)) || (b->packLimitAtEnd && m_limited);
+	}
+
+	// Leaves the block's adds in m_packs and returns packLimit for its successors. wordMask gets the words after the
+	// block that this depends on.
+	bool FindPacks(const VuTapeBlock* b, const u8* micro, u8* wordMask)
+	{
+		m_packs.Reset();
+		return m_packs.Find({reinterpret_cast<const u32*>(micro), m_memSize / 8u, b->startPC / 8u, b->pairs,
+			b->entry.blockType != 0, b->entry.packLimit != 0, wordMask});
+	}
+
+	// Whether packedAdds and end.packLimit are right for the code that is after the block now.
+	bool PacksAlike(VuTapeBlock* b, const u8* micro)
+	{
+		if (!b->packsByCodeAfter && !PacksDependOnCodeAfter(b))
+			return true;
+		if (b->codeAfter.src && b->codeAfter.Match(micro))
+			return true;
+		u8 wordMask[4096] = {};
+		if (FindPacks(b, micro, wordMask) != (b->end.packLimit != 0) || m_packs.Adds() != b->packedAdds)
+			return false;
+		b->codeAfter.Keep(wordMask, micro, m_memSize, &b->source);
+		return true;
+	}
+
+	// Marks the adds of a new block that pack an integer.
+	void MarkPacks(VuTapeBlock* b, vuaot::BlockResult& br, const u8* micro)
+	{
+		bool anyLimit = b->packLimitAtEnd = b->entry.packLimit;
+		for (const vuaot::InstPair& p : br.insts)
+		{
+			const vuaot::UpperInst& u = p.upper;
+			if (u.iBit)
+				anyLimit |= b->packLimitAtEnd = ((p.lower.word >> 23) & 0xFFu) == 0x96u;
+			if (!u.isAcc && (u.kind == FmacKind::Add || u.kind == FmacKind::Sub || u.kind == FmacKind::Madd || u.kind == FmacKind::Msub))
+				b->sumsAtEnd |= (1u << u.fd) & ~1u;
+		}
+		b->packsByCodeAfter = PacksDependOnCodeAfter(b);
+		if (!b->packsByCodeAfter && !anyLimit)
+			return;
+		u8 wordMask[4096] = {};
+		b->end.packLimit = FindPacks(b, micro, wordMask);
+		b->packedAdds = m_packs.Adds();
+		b->codeAfter.Keep(wordMask, micro, m_memSize, &b->source);
+		for (const u32 i : b->packedAdds)
+			br.ops[i].uOp.packedAdd = true;
+		m_packLimitCarried |= b->entry.packLimit != 0;
 	}
 
 	// Where a cut may go: a branch looks back over three cycles of VI writes, which the next block would not see.
@@ -2717,29 +2897,9 @@ private:
 		blk->pLane = static_cast<u8>(br.pLane & 1);
 		blk->remapMask = br.end.needExactMatch & 7u;
 
-		// Fold wordMask (1 byte per 32-bit word) into 64-byte line bitmask (16 words per line).
-		const u32 numWords = m_memSize / 4u;
-		for (u32 w = 0; w < numWords; ++w)
-		{
-			if (wordMask[w])
-			{
-				const u32 line = w >> 4;
-				blk->readMask[line >> 6] |= (UINT64_C(1) << (line & 63u));
-			}
-		}
-		u32 numReadLines = 0;
-		for (const u64 bits : blk->readMask)
-			numReadLines += static_cast<u32>(std::popcount(bits));
-		blk->src = std::make_unique<u8[]>(numReadLines * 64u);
-		u8* srcOut = blk->src.get();
-		for (u32 i = 0; i < 4; i++)
-		{
-			for (u64 bits = blk->readMask[i]; bits; bits &= bits - 1u)
-			{
-				std::memcpy(srcOut, micro + (i * 64u + static_cast<u32>(std::countr_zero(bits))) * 64u, 64u);
-				srcOut += 64;
-			}
-		}
+		blk->source.Keep(wordMask, micro, m_memSize);
+		if (m_vuIndex != 0 && PacksIntegers() && br.count != 0)
+			MarkPacks(blk.get(), br, micro);
 
 		bool fallback = false;
 		bool hasDT = false;
@@ -3055,6 +3215,14 @@ private:
 	bool m_lastXgKickHack = false;
 	const u8* m_analyzerMicro = nullptr;
 	std::unique_ptr<vuaot::PipeAnalyzer> m_analyzer;
+	VuPackedAdd::Finder m_packs;
+	// For every line of micro memory the VF registers its MINIi and MAXi read, and in bit 0 whether it has a packing limit.
+	std::array<u32, VU1_PROGSIZE / 64u> m_lineLimits;
+	u64 m_changedLines[4] = {~UINT64_C(0), ~UINT64_C(0), ~UINT64_C(0), ~UINT64_C(0)}; // lines m_lineLimits is old for
+	bool m_microChanged = true;
+	bool m_packLimits = false; // an I constant somewhere in micro memory is a packing limit
+	u32 m_limited = 0; // the VF registers a MINIi or MAXi somewhere in there reads
+	bool m_packLimitCarried = false; // a block was made for an I from before it
 	std::unique_ptr<VuTapeOp[]> m_opArena;
 	std::vector<VuTapeBlock*> m_buckets;
 	std::vector<VuTapeBlock*> m_retired; // per slot, chained through nextInBucket
@@ -3288,6 +3456,8 @@ static bool InitCtxFromVuRegs(VuExecCtx& ctx, vuaot::PipeState& entryState, cons
 		return false;
 
 	entryState = vuaot::PipeState{};
+	// A packing limit loaded into I before the run stopped still holds (exponent 0x96, as VuPackedAdd.h has it).
+	entryState.packLimit = vuIndex != 0 && PacksIntegers() && ((vu->VI[REG_I].UL >> 23) & 0xFFu) == 0x96u;
 	if (IsScalarPipeClean(vu))
 	{
 		InitCtxFromCleanVuRegs(ctx, vu, vuIndex, remaining);

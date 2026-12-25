@@ -28,7 +28,7 @@ enum : u32 // SIMD opcodes
 	I64X2_EXTRACT = 29, I32X4_EQ = 55, I32X4_NE = 56, I32X4_LT_U = 58, I32X4_GT_S = 59, I32X4_GE_S = 63, I32X4_GE_U = 64, V_AND = 78,
 	V_ANDNOT = 79, V_OR = 80, V_XOR = 81, V_SELECT = 82, V_ANY = 83, DEMOTE = 94, PROMOTE = 95, I32X4_SHL = 171, I32X4_SHR_S = 172,
 	I32X4_SHR_U = 173, I32X4_ADD = 174, I32X4_SUB = 177, I32X4_MUL = 181, I32X4_MIN_S = 182, I32X4_MIN_U = 183, I32X4_MAX_S = 184, EXT_LO_U = 201,
-	EXT_HI_U = 202, I64X2_SHR_S = 204, I64X2_ADD = 206, I64X2_SUB = 209, F32X4_ADD = 228, F32X4_SUB = 229, F32X4_MUL = 230, F64X2_ADD = 240, F64X2_SUB = 241, F64X2_MUL = 242, TRUNC_F32 = 248,
+	EXT_HI_U = 202, I64X2_SHR_S = 204, I64X2_ADD = 206, I64X2_SUB = 209, F32X4_ADD = 228, F32X4_SUB = 229, F32X4_MUL = 230, F64X2_ADD = 240, F64X2_SUB = 241, F64X2_MUL = 242, F64X2_TRUNC = 122, TRUNC_F32 = 248,
 	F64_FROM_I32 = 254,
 };
 
@@ -373,6 +373,8 @@ private:
 	const Form& Ft(u32 r, bool lo, bool hi);
 	int OddLanes(u32 r, u32 lanes);
 	u32 OddWords(u32 v);
+	int OddI();
+	void CrossW(u32 mask);
 	u32 FtLane(u32 r, u32 lane, const vuaot::UpperInst& u, const vuaot::MvuOp& o);
 	u32 FtLow(u32 b);
 	void PrepareFtLanes(u32 b, u32 low, Form& f, bool lo, bool hi);
@@ -485,6 +487,31 @@ int Gen::OddLanes(u32 r, u32 lanes)
 	S(V_AND);
 	m_odd[r].push_back({lanes, static_cast<int>(SetNewV())});
 	return m_odd[r].back().v;
+}
+
+int Gen::OddI()
+{
+	if (m_oddI < 0)
+	{
+		GetI(I_I);
+		S(I32X4_SPLAT);
+		m_oddI = static_cast<int>(OddWords(SetNewV()));
+	}
+	return m_oddI;
+}
+
+// What lane w of OPMULA and OPMSUB multiplies by: I, where the lane counts.
+void Gen::CrossW(u32 mask)
+{
+	if (mask & 1)
+	{
+		GetI(I_I);
+		S(I32X4_SPLAT);
+	}
+	else
+	{
+		Vs(0);
+	}
 }
 
 // Where the multiplier comes out one unit short, in the steps PrepareFt() of fmac_simd.h takes off.
@@ -649,6 +676,7 @@ void Gen::Clamp()
 }
 
 // vu1FastMath: products and sums rounded to a single, without the multiplier's and the adder's own last bits. No overflow or underflow flags.
+// The adds of VuPackedAdd.h do keep the adder's one guard bit.
 void Gen::FmacFast(const Node& n, const vuaot::MvuOp& o, const vuaot::UpperInst& u, FmacKind kind, bool isAcc, bool cross)
 {
 	const bool flags = o.sFlag.doFlag || o.mFlag.doFlag;
@@ -686,12 +714,33 @@ void Gen::FmacFast(const Node& n, const vuaot::MvuOp& o, const vuaot::UpperInst&
 		return static_cast<int>(SetNewV());
 	};
 
+	// Cuts x and y below half of the last place of the larger one, as the adder does.
+	const auto guard = [&](int& x, int& y) {
+		const auto expo = [&](int v) { GetV(static_cast<u32>(v)); Vc(0, 0x7FF00000, 0, 0x7FF00000); S(V_AND); };
+		expo(x); expo(y); S(I32X4_MAX_S); Vc(0, (1023 - 150) << 20, 0, (1023 - 150) << 20); S(I32X4_MAX_S);
+		const u32 e = SetNewV();
+		GetV(e); Vc(0, 24 << 20, 0, 24 << 20); S(I32X4_SUB);
+		const u32 unit = SetNewV();
+		Vc(0, (2046 + 24) << 20, 0, (2046 + 24) << 20); GetV(e); S(I32X4_SUB);
+		const u32 perUnit = SetNewV();
+		for (int* v : {&x, &y})
+		{
+			GetV(static_cast<u32>(*v)); GetV(perUnit); S(F64X2_MUL); S(F64X2_TRUNC); GetV(unit); S(F64X2_MUL);
+			*v = static_cast<int>(SetNewV());
+		}
+	};
+
 	Form a, b;
 	if (cross)
 	{
-		Operand(u.fs, 0xE); Operand(u.fs, 0xE); Shuffle(1, 2, 0, 3);
+		const u32 fsLanes = 0xE | (mask & 1);
+		Operand(u.fs, fsLanes); Operand(u.fs, fsLanes); Shuffle(1, 2, 0, 3);
 		const u32 aw = SetNewV();
-		Operand(u.ft, 0xE); Vs(0); Shuffle(2, 0, 1, 4);
+		Operand(u.ft, 0xE);
+		CrossW(mask);
+		if (mask & 1)
+			Clamp();
+		Shuffle(2, 0, 1, 4);
 		const u32 bw = SetNewV();
 		a.lo = half(aw, false); b.lo = half(bw, false);
 		if (hi)
@@ -718,7 +767,12 @@ void Gen::FmacFast(const Node& n, const vuaot::MvuOp& o, const vuaot::UpperInst&
 	res = prod;
 	if (kind != FmacKind::Mul)
 	{
-		const Form x = accumulate ? Form{V_ACC, V_ACC + 1} : a, y = accumulate ? prod : b;
+		Form x = accumulate ? Form{V_ACC, V_ACC + 1} : a, y = accumulate ? prod : b;
+		if (o.uOp.packedAdd)
+		{
+			if (lo) guard(x.lo, y.lo);
+			if (hi) guard(x.hi, y.hi);
+		}
 		if (lo) res.lo = both(x.lo, y.lo, isSub ? F64X2_SUB : F64X2_ADD);
 		if (hi) res.hi = both(x.hi, y.hi, isSub ? F64X2_SUB : F64X2_ADD);
 	}
@@ -842,7 +896,7 @@ void Gen::Fmac(const Node& n, const vuaot::MvuOp& o, const vuaot::UpperInst& u, 
 	{
 		VF(u.fs); VF(u.fs); Shuffle(1, 2, 0, 3);
 		aWords = static_cast<int>(SetNewV());
-		VF(u.ft); Vs(0); Shuffle(2, 0, 1, 4);
+		VF(u.ft); CrossW(mask); Shuffle(2, 0, 1, 4);
 		bWords = static_cast<int>(SetNewV());
 		GetV(static_cast<u32>(aWords)); S(PROMOTE);
 		a.lo = static_cast<int>(SetNewV());
@@ -858,11 +912,13 @@ void Gen::Fmac(const Node& n, const vuaot::MvuOp& o, const vuaot::UpperInst& u, 
 	}
 
 	// Every operand is looked at once, where it is first used, so what is left to settle here is the multiplier's tail.
-	std::array<int, 3> odd{-1, -1, -1};
-	odd[0] = OddLanes(u.fs, cross ? 0xEu : mask);
+	std::array<int, 4> odd{-1, -1, -1, -1};
+	odd[0] = OddLanes(u.fs, cross ? 0xEu | (mask & 1) : mask);
 	if (cross)
 	{
 		odd[1] = OddLanes(u.ft, 0xE);
+		if (mask & 1)
+			odd[3] = OddI();
 	}
 	else if (isReg)
 	{
@@ -872,12 +928,16 @@ void Gen::Fmac(const Node& n, const vuaot::MvuOp& o, const vuaot::UpperInst& u, 
 	{
 		odd[1] = OddLanes(u.ft, 8u >> u.bc);
 	}
+	else if (u.form == FtForm::I)
+	{
+		odd[1] = OddI();
+	}
 	else
 	{
-		int& kept = u.form == FtForm::I ? m_oddI : m_oddQ[o.readQ & 1];
+		int& kept = m_oddQ[o.readQ & 1];
 		if (kept < 0)
 		{
-			GetI(u.form == FtForm::I ? static_cast<u32>(I_I) : I_Q + (o.readQ & 1));
+			GetI(I_Q + (o.readQ & 1));
 			S(I32X4_SPLAT);
 			const u32 t = SetNewV();
 			kept = static_cast<int>(OddWords(t));

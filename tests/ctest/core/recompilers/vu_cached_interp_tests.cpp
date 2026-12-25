@@ -11,6 +11,7 @@
 #include "VU.h"
 #include "VUmicro.h"
 #include "VuCachedInterp.h"
+#include "vu_packed_add_programs.h"
 
 #include <array>
 #include <cstring>
@@ -1343,6 +1344,195 @@ TEST(VuCachedInterp, Vu1FastMathClampsAndVu0StaysExact)
 			lane = 0x7F7FFFFFu;
 		VU1.VF[2].f = {2.0f, 2.0f, 2.0f, 2.0f};
 	}, 20000, true).regs.VF[3].UL[0], 0x7FFFFFFFu);
+	EmuConfig.Speedhacks.vu1FastMath = saved;
+}
+
+// The adds that pack an integer into a float keep the PS2's guard bit under fast VU1 math too, in every shape and round
+// mode, and the sums of the other adds stay the host's.
+TEST(VuCachedInterp, Vu1FastMathPacksIntegersAsTheConsole)
+{
+	using namespace packed;
+	ASSERT_TRUE(RecompilerTestEnvironment::IsReady());
+	const bool saved = EmuConfig.Speedhacks.vu1FastMath;
+	const FPControlRegister savedFpcr = EmuConfig.Cpu.VU1FPCR;
+	EmuConfig.Speedhacks.vu1FastMath = true;
+	const auto limited = [](std::vector<VuOp> p, u32 limit) {
+		p.insert(p.end(), {LoadI(limit), U(VMINIi_U(mask::xyzw, 8, 7)), EBit(Nop())});
+		return p;
+	};
+	const std::vector<VuOp> sums[] = {
+		{U(VADD_U(mask::xyzw, 7, 31, 6))},
+		{U(VADD_U(mask::xyzw, 7, 6, 31))},
+		{U(VSUB_U(mask::xyzw, 7, 31, 16))},
+		{U(VADDAx_U(mask::xyzw, 31, 0)), U(VMADD_U(mask::xyzw, 7, 30, 6))},
+		{U(VADDAx_U(mask::xyzw, 31, 0)), U(VMSUB_U(mask::xyzw, 7, 30, 16))},
+		{U(VADDAx_U(mask::xyzw, 31, 0)), U(VMADDw_U(mask::xyzw, 7, 6, 0))},
+	};
+	for (const std::vector<VuOp>& sum : sums)
+	{
+		SCOPED_TRACE(::testing::Message() << "sum " << (&sum - sums));
+		for (const u32 limit : {kLimit, kPlain})
+		{
+			VuTestHarness h(1);
+			SeedPacked(h);
+			h.LoadProgram(limited(sum, limit));
+			h.RunInterpOnly();
+			for (u32 l = 0; l < 4; l++)
+				EXPECT_EQ(h.GetVfBitsInterp(7, "xyzw"[l]), limit == kLimit ? kSum[l] : kSumTowardZero - (l == 3)) << "lane " << l << " limit " << std::hex << limit;
+		}
+	}
+	for (const FPRoundMode mode : {FPRoundMode::Nearest, FPRoundMode::PositiveInfinity, FPRoundMode::ChopZero})
+	{
+		EmuConfig.Cpu.VU1FPCR.SetRoundMode(mode);
+		VuTestHarness h(1);
+		SeedPacked(h);
+		h.LoadProgram(limited(sums[0], kLimit));
+		h.RunInterpOnly();
+		EXPECT_EQ(h.GetVfBitsInterp(7, 'x'), kBias);
+	}
+	EmuConfig.Cpu.VU1FPCR = savedFpcr;
+
+	for (const auto& build : {+[](u32 n) { return PipelinedLoop(n); }, +[](u32 n) { return ConstantFromAnEarlierBlock(n); },
+			 +[](u32 n) { return ConstantFromTheEndOfTheLoop(n + 1); }})
+	{
+		for (const u32 passes : {1u, 2u, 3u, 9u})
+		{
+			std::vector<u32> words[2];
+			for (const bool fast : {false, true})
+			{
+				EmuConfig.Speedhacks.vu1FastMath = fast;
+				VuTestHarness h(1);
+				SeedPacked(h);
+				h.LoadProgram(build(passes));
+				h.RunInterpOnly();
+				for (u32 at = 0x200; at < 0x300; at += 4)
+					words[fast].push_back(h.GetMemU32Interp(at));
+			}
+			EXPECT_EQ(words[0], words[1]) << "passes " << passes;
+		}
+	}
+	EmuConfig.Speedhacks.vu1FastMath = saved;
+}
+
+// Only the constant in the block after the add's changes: a limit that packs an integer comes and goes.
+TEST(VuCachedInterp, Vu1FastMathFollowsTheLimitOfTheNextBlock)
+{
+	using namespace packed;
+	ASSERT_TRUE(RecompilerTestEnvironment::IsReady());
+	ScopedCachedEnable mode(true);
+	const bool saved = EmuConfig.Speedhacks.vu1FastMath;
+	EmuConfig.Speedhacks.vu1FastMath = true;
+	std::vector<VuOp> prog = {U(VADD_U(mask::xyzw, 7, 31, 6)), L(VB_L(20 - 1 - 1)), Nop()};
+	prog.resize(20, Nop());
+	prog.insert(prog.end(), {LoadI(kPlain), U(VMINIi_U(mask::xyzw, 8, 7)), EBit(Nop()), Nop()});
+	CpuIntVU1.Reset();
+	for (const u32 limit : {kPlain, kLimit, kPlain, kLimit})
+	{
+		prog[20] = LoadI(limit);
+		ClearThenUpload(prog);
+		ResetVuFresh(1);
+		for (u32 l = 0; l < 4; l++)
+		{
+			VU1.VF[31].UL[l] = kBias;
+			VU1.VF[6].UL[l] = kColour[l];
+		}
+		CpuIntVU1.Execute(4096);
+		EXPECT_EQ(VU1.VF[7].UL[0], limit == kLimit ? kBias : kSumTowardZero) << std::hex << limit;
+	}
+	EmuConfig.Speedhacks.vu1FastMath = saved;
+	CpuIntVU1.Reset();
+}
+
+// New code after a block that packs nothing else leaves the block's tape as it is.
+TEST(VuCachedInterp, Vu1FastMathKeepsBlocksBeforeNewCode)
+{
+	using namespace packed;
+	ASSERT_TRUE(RecompilerTestEnvironment::IsReady());
+	ScopedCachedEnable mode(true);
+	const bool saved = EmuConfig.Speedhacks.vu1FastMath;
+	EmuConfig.Speedhacks.vu1FastMath = true;
+	std::vector<VuOp> prog = {U(VADD_U(mask::xyzw, 7, 31, 6)), L(VB_L(40 - 1 - 1)), Nop()};
+	prog.resize(40, Nop());
+	prog.insert(prog.end(), {LoadI(kLimit), U(VMINIi_U(mask::xyzw, 8, 7)), U(VADD_U(mask::xyzw, 9, 0, 0))});
+	prog.resize(56, Nop()); // past the add, up to which the first block's flags depend on the code
+	prog.insert(prog.end(), {LoadI(0), EBit(Nop()), Nop()});
+	CpuIntVU1.Reset();
+	VuCachedInterp::ResetStats(1);
+	constexpr u32 uploads = 20;
+	for (u32 i = 0; i < uploads; i++)
+	{
+		prog[56] = LoadI(0x3F800000u + i);
+		ClearThenUpload(prog);
+		ResetVuFresh(1);
+		for (u32 l = 0; l < 4; l++)
+		{
+			VU1.VF[31].UL[l] = kBias;
+			VU1.VF[6].UL[l] = kColour[l];
+		}
+		CpuIntVU1.Execute(4096);
+		EXPECT_EQ(VU1.VF[7].UL[0], kBias);
+	}
+	EXPECT_EQ(VuCachedInterp::GetStats(1).blockCompiles, uploads + 1u);
+	EmuConfig.Speedhacks.vu1FastMath = saved;
+	CpuIntVU1.Reset();
+}
+
+// The limit's constant stays in I where a run stops and the next one goes on, whatever the length of the slices.
+TEST(VuCachedInterp, Vu1FastMathPacksIntegersInSlices)
+{
+	using namespace packed;
+	ASSERT_TRUE(RecompilerTestEnvironment::IsReady());
+	ScopedCachedEnable mode(true);
+	const bool saved = EmuConfig.Speedhacks.vu1FastMath;
+	EmuConfig.Speedhacks.vu1FastMath = true;
+	std::vector<VuOp> prog = {LoadI(kLimit), L(VB_L(1)), Nop()};
+	prog.resize(20, Nop());
+	prog.insert(prog.end(), {U(VADD_U(mask::xyzw, 7, 31, 6)), Nop(), Nop(), Nop(), U(VMINIi_U(mask::xyzw, 8, 7)), EBit(Nop()), Nop()});
+	for (u32 slice = 2; slice < 40; slice++)
+	{
+		CpuIntVU1.Reset();
+		ClearThenUpload(prog);
+		ResetVuFresh(1);
+		for (u32 l = 0; l < 4; l++)
+		{
+			VU1.VF[31].UL[l] = kBias;
+			VU1.VF[6].UL[l] = kColour[l];
+		}
+		for (u32 i = 0; i < 100; i++)
+			CpuIntVU1.Execute(slice);
+		EXPECT_EQ(VU1.VF[7].UL[0], kBias) << "slice " << slice;
+	}
+	EmuConfig.Speedhacks.vu1FastMath = saved;
+	CpuIntVU1.Reset();
+}
+
+// OPMULA and OPMSUB multiply lane w by I, with exact and with fast math.
+TEST(VuCachedInterp, OuterProductsMultiplyLaneWByI)
+{
+	ASSERT_TRUE(RecompilerTestEnvironment::IsReady());
+	const bool saved = EmuConfig.Speedhacks.vu1FastMath;
+	const std::vector<VuOp> prog = {{0, VOPMULA_U(mask::xyzw, vf::vf1, vf::vf2)}, {0, VOPMSUB_U(mask::xyzw, vf::vf3, vf::vf2, vf::vf1)}, EBitNopPair(), NopPair()};
+	const auto run = [&](int vuIdx, bool tape) {
+		return RunSinglePass(vuIdx, prog, [vuIdx] {
+			vuRegs[vuIdx].VF[1].f = {2.0f, 3.0f, 5.0f, 7.0f};
+			vuRegs[vuIdx].VF[2].f = {11.0f, 13.0f, 17.0f, 19.0f};
+			vuRegs[vuIdx].VI[REG_I].F = 3.0f;
+		}, 20000, tape);
+	};
+	for (const bool fast : {false, true})
+	{
+		EmuConfig.Speedhacks.vu1FastMath = fast;
+		for (int vuIdx : {0, 1})
+		{
+			for (const bool tape : {false, true})
+			{
+				const auto r = run(vuIdx, tape);
+				EXPECT_EQ(r.regs.ACC.F[3], 21.0f) << "VU" << vuIdx << " fast " << fast << " tape " << tape;
+				EXPECT_EQ(r.regs.VF[3].F[3], 21.0f - 57.0f) << "VU" << vuIdx << " fast " << fast << " tape " << tape;
+				EXPECT_EQ(r.regs.VF[3].F[0], 3.0f * 17.0f - 13.0f * 5.0f);
+			}
+		}
+	}
 	EmuConfig.Speedhacks.vu1FastMath = saved;
 }
 

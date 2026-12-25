@@ -2348,7 +2348,7 @@ namespace NoJITImprovements
 			if constexpr (kFt == Ft::Cross)
 			{
 				fs = RotateFs(fs);
-				ft = RotateFt(ft);
+				ft = vld1q_lane_u32(&VU0.VI[REG_I].UL, RotateFt(ft), 3);
 			}
 			const u32* const lane = reinterpret_cast<const u32*>(&VU0) + Rt(arg);
 			uint32x4_t undecided, res, product;
