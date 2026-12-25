@@ -136,8 +136,13 @@ struct PS2SettingsHost: View {
         guard var top = windows.lazy.compactMap({ $0.rootViewController?.presentedViewController })
             .first(where: { !$0.isBeingDismissed }) else { return .none }
         while let next = top.presentedViewController, !next.isBeingDismissed { top = next }
-        let isSystem = top is UIAlertController || top is UIDocumentPickerViewController || top is UIActivityViewController
+        let isSystem = top is UIAlertController || top is UIActivityViewController || holdsFilePicker(top)
         return isSystem ? .system : .app
+    }
+
+    /// In a SwiftUI sheet the picker is a child of the sheet's own controller.
+    private static func holdsFilePicker(_ controller: UIViewController) -> Bool {
+        controller is UIDocumentPickerViewController || controller.children.contains(where: holdsFilePicker)
     }
 }
 

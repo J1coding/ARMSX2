@@ -6111,71 +6111,6 @@
         }
       }
     },
-    "How far the game may run ahead of the IOP thread before it waits. Larger waits less often but answers later. Leave it at one frame unless you are testing." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "المدى الذي يمكن أن تسبق به اللعبة خيط IOP قبل أن تنتظر. الأكبر ينتظر أقل لكنه يستجيب لاحقًا. اتركه على إطار واحد إلا إذا كنت تختبر."
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "یارییەکە چەند دەتوانێت پێش دەزووی IOP بکەوێت پێش ئەوەی چاوەڕێ بکات. گەورەتر کەمتر چاوەڕێ دەکات بەڵام درەنگتر وەڵام دەداتەوە. لەسەر یەک فرەیم بیهێڵە مەگەر تاقی بکەیتەوە."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wie weit das Spiel dem IOP-Thread vorauslaufen darf, bevor es wartet. Größer wartet seltener, reagiert aber später. Lass es auf einem Bild, außer du testest."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cuánto puede adelantarse el juego al hilo de IOP antes de esperar. Más grande espera menos a menudo pero responde más tarde. Déjalo en un fotograma salvo que estés probando."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "De combien le jeu peut devancer le thread IOP avant d'attendre. Plus grand attend moins souvent mais répond plus tard. Laissez une image sauf pour des tests."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Di quanto il gioco può anticipare il thread IOP prima di attendere. Più grande attende meno spesso ma risponde più tardi. Lascialo a un fotogramma se non stai facendo test."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ゲームが待つ前にIOPスレッドよりどれだけ先に進めるか。大きいほど待つ回数は減りますが応答が遅れます。テスト以外は1フレームのままにしてください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "게임이 기다리기 전에 IOP 스레드보다 얼마나 앞서 갈 수 있는지입니다. 클수록 덜 기다리지만 응답이 늦어집니다. 테스트가 아니면 한 프레임으로 두세요."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Quanto o jogo pode se adiantar à thread do IOP antes de esperar. Maior espera menos vezes, mas responde depois. Deixe em um quadro, a menos que esteja testando."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "游戏在等待前最多可领先 IOP 线程多少。越大等待越少，但响应越慢。除非在测试，否则保持为一帧。"
-          }
-        }
-      }
-    },
     "How large each of the two pictures is." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -7147,136 +7082,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已安装。新纹理现已生效。"
-          }
-        }
-      }
-    },
-    "IOP Thread" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "خيط IOP"
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "دەزووی IOP"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "IOP-Thread"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hilo de IOP"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Thread IOP"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Thread IOP"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "IOPスレッド"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "IOP 스레드"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Thread do IOP"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "IOP 线程"
-          }
-        }
-      }
-    },
-    "IOP Thread Lag" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تأخر خيط IOP"
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "دواکەوتنی دەزووی IOP"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "IOP-Thread-Vorlauf"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Retraso del hilo de IOP"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Avance du thread IOP"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ritardo thread IOP"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "IOPスレッドの遅延"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "IOP 스레드 지연"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Atraso da thread do IOP"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "IOP 线程延迟"
           }
         }
       }
@@ -11632,71 +11437,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在单独的线程上处理声音、光盘和手柄。"
-          }
-        }
-      }
-    },
-    "Runs the PS2's input and output processor, which handles sound, discs, pads and memory cards, on its own thread. Auto lets the emulator decide for each game and device. Restart the game to apply." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "يشغّل معالج الإدخال والإخراج في PS2، المسؤول عن الصوت والأقراص ووحدات التحكم وبطاقات الذاكرة، في خيط خاص. التلقائي يترك المحاكي يقرر لكل لعبة وجهاز. أعد تشغيل اللعبة للتطبيق."
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "پرۆسێسەری هاتنەژوورەوە و چوونەدەرەوەی PS2، کە دەنگ، دیسک، دەسکی یاری و کارتی بیرگە بەڕێوە دەبات، لەسەر دەزووی خۆی کار پێدەکات. خۆکار ڕێگە بە ئیمولەیتەر دەدات بۆ هەر یاری و ئامێرێک بڕیار بدات. بۆ جێبەجێکردن یارییەکە دەست پێبکەرەوە."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lässt den Ein-/Ausgabeprozessor der PS2, der Ton, Discs, Controller und Speicherkarten steuert, in einem eigenen Thread laufen. Auto lässt den Emulator je nach Spiel und Gerät entscheiden. Starte das Spiel neu, damit es gilt."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ejecuta el procesador de entrada y salida de la PS2, que gestiona el sonido, los discos, los mandos y las tarjetas de memoria, en su propio hilo. Auto deja que el emulador decida para cada juego y dispositivo. Reinicia el juego para aplicar."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fait tourner le processeur d'entrées-sorties de la PS2, qui gère le son, les disques, les manettes et les cartes mémoire, dans son propre thread. Auto laisse l'émulateur choisir selon le jeu et l'appareil. Redémarrez le jeu pour appliquer."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Esegue il processore di input e output della PS2, che gestisce audio, dischi, controller e memory card, in un thread a parte. Auto lascia decidere all'emulatore per ogni gioco e dispositivo. Riavvia il gioco per applicare."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "音声・ディスク・コントローラー・メモリーカードを扱うPS2の入出力プロセッサーを専用スレッドで動かします。自動ではゲームと端末ごとにエミュレーターが決めます。反映するにはゲームを再起動してください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "소리, 디스크, 패드, 메모리 카드를 처리하는 PS2의 입출력 프로세서를 별도 스레드에서 실행합니다. 자동은 게임과 기기마다 에뮬레이터가 정합니다. 적용하려면 게임을 재시작하세요."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Roda o processador de entrada e saída do PS2, que cuida do som, discos, controles e cartões de memória, em uma thread própria. Auto deixa o emulador decidir para cada jogo e aparelho. Reinicie o jogo para aplicar."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在单独的线程上运行 PS2 的输入输出处理器，它负责声音、光盘、手柄和记忆卡。自动则由模拟器按游戏和设备决定。重启游戏后生效。"
           }
         }
       }
@@ -83813,67 +83553,67 @@
         }
       }
     },
-    "How fast the PS2's main CPU runs. Below 0 is lighter on your device but can slow a game down. Above 0 can fix slowdown inside a game, but costs speed." : {
+    "How much power the PS2's main CPU gets. -1 is about 75%, -2 about 60%, -3 about 50%.\nBelow 0, your device has less to do. A game with power to spare can run faster. A game that needs it all gets choppy or slows down, even when the speed shows 100%. Sound or timing can also go wrong, mostly at -2 and -3.\nAbove 0 can fix slowdown inside a game, but costs speed.\nPicture quality and saves stay the same." : {
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "سرعة CPU الرئيسي في PS2. أقل من 0 أخف على جهازك لكنه قد يبطئ اللعبة. أعلى من 0 قد يصلح البطء داخل اللعبة، لكنه يكلّف سرعة."
+            "value" : "مقدار القوة التي يحصل عليها CPU الرئيسي في PS2. القيمة ‎-1 نحو 75%، و‎-2 نحو 60%، و‎-3 نحو 50%.\nتحت 0 يقل العمل على جهازك. اللعبة التي لديها قوة فائضة قد تعمل أسرع. أما التي تحتاج إليها كلها فتتقطع أو تبطؤ، حتى لو ظهرت السرعة 100%. وقد يختل الصوت أو التوقيت أيضًا، خصوصًا عند ‎-2 و‎-3.\nفوق 0 قد يصلح البطء داخل اللعبة، لكنه يكلّف سرعة.\nتبقى جودة الصورة والحفظ كما هي."
           }
         },
         "ckb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "‏CPUی سەرەکیی PS2 چەند خێرا کار دەکات. خوار 0 سووکترە لەسەر ئامێرەکەت بەڵام دەتوانێت یارییەک هێواش بکات. سەروو 0 دەتوانێت هێواشیی ناو یارییەک چاک بکات، بەڵام خێرایی دەخوات."
+            "value" : "‏CPUی سەرەکیی PS2 چەند هێز وەردەگرێت. ‎-1 نزیکەی 75%، ‎-2 نزیکەی 60%، ‎-3 نزیکەی 50%.\nلە خوار 0، ئامێرەکەت کاری کەمتری دەبێت. یارییەک کە هێزی زیادەی هەبێت دەتوانێت خێراتر کار بکات. یارییەک کە هەمووی پێویست بێت پچڕپچڕ یان هێواش دەبێت، تەنانەت ئەگەر خێرایی 100% پیشان بدات. دەنگ یان کاتیش دەتوانن تێکبچن، بەزۆری لە ‎-2 و ‎-3.\nسەروو 0 دەتوانێت هێواشیی ناو یارییەک چاک بکات، بەڵام خێرایی دەخوات.\nکوالیتیی وێنە و پاشەکەوتەکان وەک خۆیان دەمێننەوە."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wie schnell die Haupt-CPU der PS2 läuft. Unter 0 schont das Gerät, kann ein Spiel aber verlangsamen. Über 0 kann Verlangsamungen im Spiel beheben, kostet aber Tempo."
+            "value" : "Wie viel Leistung die Haupt-CPU der PS2 bekommt. -1 sind etwa 75 %, -2 etwa 60 %, -3 etwa 50 %.\nUnter 0 hat dein Gerät weniger zu tun. Ein Spiel mit Reserven kann schneller laufen. Ein Spiel, das alles braucht, ruckelt oder wird langsamer, auch wenn 100 % Tempo angezeigt werden. Auch Ton oder Timing können leiden, vor allem bei -2 und -3.\nÜber 0 kann Verlangsamungen im Spiel beheben, kostet aber Tempo.\nBildqualität und Spielstände bleiben gleich."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A qué velocidad va la CPU principal de la PS2. Por debajo de 0 es más ligero para tu dispositivo, pero puede ralentizar el juego. Por encima de 0 puede arreglar ralentizaciones dentro del juego, pero cuesta velocidad."
+            "value" : "Cuánta potencia recibe la CPU principal de la PS2. -1 es cerca del 75 %, -2 cerca del 60 % y -3 cerca del 50 %.\nPor debajo de 0, tu dispositivo trabaja menos. Un juego al que le sobra potencia puede ir más rápido. Uno que la necesita toda va a tirones o se ralentiza, aunque la velocidad marque 100 %. También pueden fallar el sonido o los tiempos, sobre todo con -2 y -3.\nPor encima de 0 puede arreglar ralentizaciones dentro del juego, pero cuesta velocidad.\nLa calidad de imagen y las partidas guardadas no cambian."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La vitesse du CPU principal de la PS2. Sous 0, c'est plus léger pour votre appareil mais un jeu peut ralentir. Au-dessus de 0, cela peut corriger des ralentissements dans un jeu, mais coûte de la vitesse."
+            "value" : "La puissance que reçoit le CPU principal de la PS2. -1 donne environ 75 %, -2 environ 60 %, -3 environ 50 %.\nSous 0, votre appareil a moins à faire. Un jeu qui a de la marge peut aller plus vite. Un jeu qui a besoin de tout saccade ou ralentit, même si la vitesse affiche 100 %. Le son ou le timing peuvent aussi se dérégler, surtout à -2 et -3.\nAu-dessus de 0, cela peut corriger des ralentissements dans un jeu, mais coûte de la vitesse.\nLa qualité d'image et les sauvegardes ne changent pas."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Quanto va veloce la CPU principale della PS2. Sotto 0 è più leggero per il dispositivo ma può rallentare un gioco. Sopra 0 può correggere i rallentamenti in un gioco, ma costa velocità."
+            "value" : "Quanta potenza riceve la CPU principale della PS2. -1 è circa il 75%, -2 circa il 60%, -3 circa il 50%.\nSotto 0 il dispositivo ha meno da fare. Un gioco con potenza in avanzo può andare più veloce. Uno che la usa tutta va a scatti o rallenta, anche se la velocità segna 100%. Anche l'audio o i tempi possono andare storti, soprattutto a -2 e -3.\nSopra 0 può correggere i rallentamenti in un gioco, ma costa velocità.\nQualità dell'immagine e salvataggi restano uguali."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "PS2 のメイン CPU の速さです。0 より下はデバイスの負担が軽くなりますが、ゲームが遅くなることがあります。0 より上はゲーム内の処理落ちが直ることがありますが、速度を使います。"
+            "value" : "PS2 のメイン CPU に与える性能です。-1 は約 75%、-2 は約 60%、-3 は約 50% です。\n0 より下ではデバイスの負担が減ります。性能に余裕があるゲームは速くなることがあります。すべて必要なゲームは、速度が 100% と表示されていてもカクついたり遅くなったりします。音やタイミングがおかしくなることもあり、多くは -2 と -3 で起こります。\n0 より上はゲーム内の処理落ちが直ることがありますが、速度が落ちます。\n画質とセーブデータは変わりません。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "PS2 메인 CPU의 속도입니다. 0보다 낮으면 기기 부담이 줄지만 게임이 느려질 수 있습니다. 0보다 높으면 게임 안의 느려짐이 고쳐질 수 있지만 속도가 듭니다."
+            "value" : "PS2 메인 CPU에 주는 성능입니다. -1은 약 75%, -2는 약 60%, -3은 약 50%입니다.\n0보다 낮으면 기기가 할 일이 줄어듭니다. 성능에 여유가 있는 게임은 더 빨라질 수 있습니다. 성능이 모두 필요한 게임은 속도가 100%로 표시되어도 끊기거나 느려집니다. 소리나 타이밍이 어긋날 수도 있으며, 주로 -2와 -3에서 그렇습니다.\n0보다 높으면 게임 안의 느려짐이 고쳐질 수 있지만 속도가 떨어집니다.\n화질과 저장 데이터는 그대로입니다."
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A velocidade da CPU principal do PS2. Abaixo de 0 é mais leve para o aparelho, mas pode deixar o jogo lento. Acima de 0 pode corrigir lentidão dentro do jogo, mas custa velocidade."
+            "value" : "Quanta potência a CPU principal do PS2 recebe. -1 é cerca de 75%, -2 cerca de 60%, -3 cerca de 50%.\nAbaixo de 0, o aparelho trabalha menos. Um jogo com potência de sobra pode rodar mais rápido. Um que precisa de toda ela engasga ou fica lento, mesmo que a velocidade mostre 100%. O som ou o tempo do jogo também podem falhar, principalmente em -2 e -3.\nAcima de 0 pode corrigir lentidão dentro do jogo, mas custa velocidade.\nA qualidade da imagem e os saves continuam iguais."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "PS2 主 CPU 的运行速度。低于 0 可减轻设备负担，但可能让游戏变慢。高于 0 可修复游戏内的减速，但会降低速度。"
+            "value" : "PS2 主 CPU 获得多少性能。-1 约为 75%，-2 约为 60%，-3 约为 50%。\n低于 0 时，设备的负担更小。性能有富余的游戏可能运行得更快；需要全部性能的游戏会卡顿或变慢，即使速度显示为 100%。声音或时序也可能出错，多见于 -2 和 -3。\n高于 0 可修复游戏内的减速，但会降低速度。\n画质和存档不受影响。"
           }
         }
       }
@@ -243713,6 +243453,71 @@
         }
       }
     },
+    "iOS won't open folders or external games for this copy of ARMSX2. It was signed for the app ID %1$@, but its bundle ID is %2$@. Sign it again so the two match, or copy your games into the iso folder of ARMSX2 in the Files app." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لن يفتح iOS المجلدات أو الألعاب الخارجية لهذه النسخة من ARMSX2. فقد وُقّعت لمعرّف التطبيق %1$@، لكن معرّف الحزمة (bundle ID) الخاص بها هو %2$@. وقّعها مرة أخرى بحيث يتطابق الاثنان، أو انسخ ألعابك إلى مجلد iso الخاص بـ ARMSX2 في تطبيق الملفات."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS بوخچە یان یاریی دەرەکی بۆ ئەم وەشانەی ARMSX2 ناکاتەوە. بۆ ناسنامەی ئەپی %1$@ واژوو کراوە، بەڵام bundle ID ـەکەی %2$@ ـە. دووبارە واژووی بکە بە جۆرێک هەردووکیان یەک بگرنەوە، یان یارییەکانت لە ئەپی Files کۆپی بکە بۆ بوخچەی iso ـی ARMSX2."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS öffnet für diese Kopie von ARMSX2 keine Ordner oder externen Spiele. Sie wurde für die App-ID %1$@ signiert, ihre Bundle-ID ist aber %2$@. Signiere sie neu, sodass beide übereinstimmen, oder kopiere deine Spiele in der App „Dateien“ in den Ordner „iso“ von ARMSX2."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS no abre carpetas ni juegos externos para esta copia de ARMSX2. Se firmó para el ID de app %1$@, pero su bundle ID es %2$@. Vuelve a firmarla para que coincidan, o copia tus juegos en la carpeta iso de ARMSX2 en la app Archivos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS n’ouvre ni dossiers ni jeux externes pour cette copie d’ARMSX2. Elle a été signée pour l’identifiant d’app %1$@, mais son bundle ID est %2$@. Signez-la à nouveau pour que les deux correspondent, ou copiez vos jeux dans le dossier iso d’ARMSX2 dans l’app Fichiers."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS non apre cartelle o giochi esterni per questa copia di ARMSX2. È stata firmata per l’ID app %1$@, ma il suo bundle ID è %2$@. Firmala di nuovo in modo che coincidano, oppure copia i giochi nella cartella iso di ARMSX2 nell’app File."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この ARMSX2 では、iOS がフォルダや外部ゲームを開きません。App ID %1$@ 用に署名されていますが、Bundle ID は %2$@ です。両方が一致するように署名し直すか、「ファイル」アプリで ARMSX2 の iso フォルダにゲームをコピーしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 ARMSX2에서는 iOS가 폴더나 외부 게임을 열지 않습니다. 앱 ID %1$@용으로 서명되었지만 번들 ID는 %2$@입니다. 둘이 일치하도록 다시 서명하거나, 파일 앱에서 ARMSX2의 iso 폴더로 게임을 복사하세요."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O iOS não abre pastas nem jogos externos para esta cópia do ARMSX2. Ela foi assinada para o ID de app %1$@, mas seu bundle ID é %2$@. Assine-a novamente para que os dois coincidam ou copie seus jogos para a pasta iso do ARMSX2 no app Arquivos."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS 不会为此 ARMSX2 副本打开文件夹或外部游戏。它是为 App ID %1$@ 签名的，但其 Bundle ID 是 %2$@。请重新签名使两者一致，或在“文件”App 中将游戏拷贝到 ARMSX2 的 iso 文件夹。"
+          }
+        }
+      }
+    },
     "mVU Flag Hack is not enabled, this may reduce performance." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -244554,6 +244359,71 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "کرتە لە ڕیزێک بکە، پاشان دوگمەیەک یان پەلەپیتکەیەک لەسەر دەسگیرەکەت دابگرە بۆ دانانی. تەنها L2 و R2 بەپێی ڕادەی ڕاکێشانی پەلەپیتکە کار دەکەن. هەر جۆرێک لە دەسگیرە دانانی دوگمەکانی خۆی هەیە."
+          }
+        }
+      }
+    },
+    "Try Anyway" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "المحاولة على أي حال"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هەر هەوڵ بدە"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trotzdem versuchen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Intentar de todos modos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Essayer quand même"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prova comunque"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "それでも試す"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "그래도 시도"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tentar mesmo assim"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仍然尝试"
           }
         }
       }

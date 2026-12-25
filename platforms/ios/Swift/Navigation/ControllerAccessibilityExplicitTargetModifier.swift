@@ -376,22 +376,6 @@ extension View {
         )
     }
 
-    func controllerAccessibilityMenuTarget(id: String, label: String) -> some View {
-        modifier(
-            ControllerAccessibilityExplicitTargetModifier(
-                navigationID: id,
-                label: label,
-                value: nil,
-                focusedColor: nil,
-                focusedNeonCornerRadius: nil,
-                activationFeedback: .activate,
-                onActivate: nil,
-                onIncrement: nil,
-                onDecrement: nil
-            )
-        )
-    }
-
     func controllerAccessibilityToggleTarget(
         id: String? = nil,
         label: String,

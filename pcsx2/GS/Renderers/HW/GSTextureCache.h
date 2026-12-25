@@ -1405,7 +1405,8 @@ public:
 
 	/// Injects a texture into the hash cache, by using GSTexture::Swap(), transitively applying to all sources. Ownership of tex is transferred.
 	/// generated says it is an upscale made by the texture upscaler rather than a pack texture.
-	void InjectHashCacheTexture(const HashCacheKey& key, GSTexture* tex, const std::pair<u8, u8>& alpha_minmax, bool generated);
+	void InjectHashCacheTexture(const HashCacheKey& key, GSTexture* tex, const std::pair<u8, u8>& alpha_minmax, bool generated,
+		u8 first_level = 0);
 
 	/// The unscaled texture for a source whose hash cache texture is a generated upscale, for a draw
 	/// that reads texels as colours (GSTexelAddressedDraw.h). It is uploaded from guest memory on

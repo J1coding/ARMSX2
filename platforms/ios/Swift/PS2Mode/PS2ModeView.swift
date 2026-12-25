@@ -53,7 +53,7 @@ struct PS2ModeView: View {
             .sheet(item: $file, onDismiss: { session.controller.isPadTaken = false }) { file in
                 switch file.request {
                 case .open(let types, let done):
-                    ImportDocumentPicker(allowedContentTypes: types, allowsMultipleSelection: false, asCopy: types != [.folder] && !types.contains(.zip)) { result in
+                    ImportDocumentPicker(allowedContentTypes: types, allowsMultipleSelection: false, asCopy: !types.contains(.zip), neverCopies: types == [.folder]) { result in
                         self.file = nil
                         if case .success(let urls) = result, let url = urls.first { done(url) }
                     }

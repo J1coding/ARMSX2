@@ -267,7 +267,10 @@ final class PS2Textures {
         Task { [self, controller] in
             let result = await controller.work(ps2Text("Installing...")) { () -> Result<String, Error> in
                 let isScoped = url.startAccessingSecurityScopedResource()
-                defer { if isScoped { url.stopAccessingSecurityScopedResource() } }
+                defer {
+                    if isScoped { url.stopAccessingSecurityScopedResource() }
+                    ImportFileCopier.discardCopy(url)
+                }
                 return Result { try ARMSX2Bridge.installTexturePack(at: url, serial: "", fallbackSerial: running) }
             }
             switch result {

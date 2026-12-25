@@ -32,7 +32,14 @@ final class PS2Files {
         let rows = [
             PS2Node(key: "files.browse", title: ps2Text(isSave ? "Save to Files" : "Choose from Files"), kind: .action { [unowned self] in
                 controller.close(to: depth)
-                browse(request)
+                if case .open([.folder], _) = request, !AppSignature.opensFolders {
+                    controller.choose(AppSignature.warning, [
+                        PS2Option(title: ps2Text("Try Anyway")) { [unowned self] in browse(request) },
+                        PS2Option(title: ps2Text("Cancel")) {},
+                    ], focus: 1)
+                } else {
+                    browse(request)
+                }
             }),
             node(.documentsDirectory, "ARMSX2", request, depth),
         ] + (PS2Media.music.reachable() + PS2Media.videos.reachable()).reduce(into: []) { known, folder in

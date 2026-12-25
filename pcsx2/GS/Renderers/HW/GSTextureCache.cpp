@@ -8347,7 +8347,7 @@ GSTextureCache::HashCacheEntry* GSTextureCache::LookupHashCache(const GIFRegTEX0
 	if (replace)
 	{
 		const std::optional<HashCacheKey> other = lod ? GetKeyOverOtherLevels(TEXA, clut, *lod, region) : std::nullopt;
-		if (other && GSTextureReplacements::ShareReplacementTexture(key, *other))
+		if (other && GSTextureReplacements::ShareReplacementTexture(key, *other, static_cast<u8>(lod->x)))
 			replacement_first_level = static_cast<u8>(lod->x);
 
 		std::pair<u8, u8> alpha_minmax;
@@ -10497,7 +10497,8 @@ void GSTextureCache::InvalidateTemporaryZ()
 	m_temporary_z = nullptr;
 }
 
-void GSTextureCache::InjectHashCacheTexture(const HashCacheKey& key, GSTexture* tex, const std::pair<u8, u8>& alpha_minmax, bool generated)
+void GSTextureCache::InjectHashCacheTexture(const HashCacheKey& key, GSTexture* tex, const std::pair<u8, u8>& alpha_minmax, bool generated,
+	u8 first_level)
 {
 	// When we insert we update memory usage. Old texture gets removed below.
 	m_hash_cache_replacement_memory_usage += tex->GetMemUsage();
@@ -10508,7 +10509,7 @@ void GSTextureCache::InjectHashCacheTexture(const HashCacheKey& key, GSTexture* 
 		// We must've got evicted before we finished loading. No matter, add it in there anyway;
 		// if it's not used again, it'll get tossed out later. No source holds it, so it starts
 		// unreferenced: AgeHashCache never ages an entry with a reference.
-		const HashCacheEntry entry{tex, 0u, 0u, alpha_minmax, true, true, generated};
+		const HashCacheEntry entry{tex, 0u, 0u, alpha_minmax, true, true, generated, first_level};
 		m_hash_cache.emplace(key, entry);
 		return;
 	}

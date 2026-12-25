@@ -198,8 +198,9 @@ namespace GSTextureReplacements
 	/// Lookup map of texture names to replacements, if they exist.
 	static std::unordered_map<TextureName, std::string> s_replacement_texture_filenames;
 
-	/// Names that use the file of another name, see ShareReplacementTexture(). Written under the cache lock.
-	static std::unordered_map<TextureName, TextureName> s_replacement_texture_owners;
+	/// Names that use the file of another name, and the level they start at in it, see ShareReplacementTexture().
+	/// Written under the cache lock.
+	static std::unordered_map<TextureName, std::pair<TextureName, u8>> s_replacement_texture_owners;
 
 	/// Lookup map of texture names without CLUT hash, to know when we need to disable paltex.
 	static std::unordered_set<TextureName> s_replacement_textures_without_clut_hash;
@@ -860,10 +861,11 @@ bool GSTextureReplacements::HasReplacementTextureWithOtherPalette(const GSTextur
 const TextureName& GSTextureReplacements::GetFileOwner(const TextureName& name)
 {
 	const auto it = s_replacement_texture_owners.find(name);
-	return (it != s_replacement_texture_owners.end()) ? it->second : name;
+	return (it != s_replacement_texture_owners.end()) ? it->second.first : name;
 }
 
-bool GSTextureReplacements::ShareReplacementTexture(const GSTextureCache::HashCacheKey& hash, const GSTextureCache::HashCacheKey& other)
+bool GSTextureReplacements::ShareReplacementTexture(const GSTextureCache::HashCacheKey& hash,
+	const GSTextureCache::HashCacheKey& other, u8 first_level)
 {
 	const TextureName name(CreateTextureName(hash, 0));
 	const TextureName owner(GetFileOwner(CreateTextureName(other, 0)));
@@ -876,7 +878,7 @@ bool GSTextureReplacements::ShareReplacementTexture(const GSTextureCache::HashCa
 	std::unique_lock<std::mutex> lock(s_replacement_texture_cache_mutex);
 	if (s_replacement_texture_owners.size() >= 65536 && s_pending_async_load_textures.empty())
 		s_replacement_texture_owners.clear();
-	s_replacement_texture_owners.insert_or_assign(name, owner);
+	s_replacement_texture_owners.insert_or_assign(name, std::make_pair(owner, first_level));
 	return true;
 }
 
@@ -1251,7 +1253,9 @@ void GSTextureReplacements::ProcessAsyncLoadedTextures()
 		GSTexture* tex = CreateReplacementTexture(it->second);
 		if (tex)
 		{
-			g_texture_cache->InjectHashCacheTexture(HashCacheKeyFromTextureName(name), tex, it->second.alpha_minmax, it->second.generated);
+			const auto oit = s_replacement_texture_owners.find(name);
+			g_texture_cache->InjectHashCacheTexture(HashCacheKeyFromTextureName(name), tex, it->second.alpha_minmax,
+				it->second.generated, (oit != s_replacement_texture_owners.end()) ? oit->second.second : 0);
 			if (it->second.generated)
 				s_upscale_stat_injected.fetch_add(1, std::memory_order_relaxed);
 		}

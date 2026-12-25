@@ -269,6 +269,18 @@ namespace
 		EXPECT_EQ(LodOffset(), 0.0f);
 	}
 
+	TEST_F(GSReplacementLevels, ATextureLoadedAfterItsPlaceWasDroppedStartsAtItsLevel)
+	{
+		AddToPack(0, 2);
+		GSConfig.LoadTextureReplacementsAsync = true;
+		EXPECT_EQ(Draw(kDistant), 32);
+		g_texture_cache->RemoveAll(true, true, true);
+		GSTextureReplacements::SyncWorkerThread();
+		GSTextureReplacements::ProcessAsyncLoadedTextures();
+		EXPECT_EQ(Draw(kDistant), kPackSize);
+		EXPECT_EQ(LodOffset(), 0.0f);
+	}
+
 	// Textures that load faster than they are uploaded push each other out of a small cache. The first one
 	// has to be loaded again, or the game's own texture stays for as long as it is drawn.
 	TEST_F(GSReplacementLevels, ATextureDroppedBeforeItsUploadIsLoadedAgain)
