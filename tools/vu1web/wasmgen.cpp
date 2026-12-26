@@ -143,8 +143,8 @@ static std::vector<Limits> FindLimits(const Graph& g)
 class Gen
 {
 public:
-	Gen(const Graph& g, const Config& cfg, const std::vector<Limits>& limits, u32 ni, u32 nv, u32 constants)
-		: g(g), cfg(cfg), m_limits(limits), m_ni(ni), m_nv(nv), m_maxV(V_FIXED + constants), m_topV(V_FIXED + constants)
+	Gen(const Graph& g, const Config& cfg, const std::vector<Limits>& limits, std::vector<s32>& numbers, u32 ni, u32 nv, u32 constants)
+		: g(g), cfg(cfg), m_limits(limits), m_numbers(numbers), m_ni(ni), m_nv(nv), m_maxV(V_FIXED + constants), m_topV(V_FIXED + constants)
 	{
 	}
 
@@ -159,6 +159,7 @@ private:
 	const Graph& g;
 	const Config& cfg;
 	const std::vector<Limits>& m_limits;
+	std::vector<s32>& m_numbers;
 	Limits m_ok{}; // before the pair at hand
 	Bytes c;
 	u32 m_ni, m_nv; // how many i32 and v128 locals the last pass needed
@@ -283,6 +284,12 @@ private:
 	void SMem(u32 op, u32 off) { S(op); Leb(c, 4); Leb(c, off); }
 	void Call(u32 f) { B(0x10); Leb(c, f); }
 	void LoadCtx(u32 off) { I32(0); Mem(0x28, 2, cfg.ctx + off); }
+	void Number(s32 v) // of Result::numbers
+	{
+		LoadCtx(offsetof(Ctx, numbers));
+		Mem(0x28, 2, static_cast<u32>(m_numbers.size() * 4));
+		m_numbers.push_back(v);
+	}
 	template <typename F> void StoreCtx(u32 off, F value) { I32(0); value(); Mem(0x36, 2, cfg.ctx + off); }
 	void LoadCtxV(u32 off) { I32(0); SMem(V_LOAD, cfg.ctx + off); }
 	template <typename F> void StoreCtxV(u32 off, F value) { I32(0); value(); SMem(V_STORE, cfg.ctx + off); }
@@ -1737,7 +1744,7 @@ void Gen::Lower(const Node& n, const vuaot::MvuOp& o, const vuaot::InstPair& p)
 				return;
 			BackupVI(o, l.it);
 			VI(l.is);
-			I32(l.op == LOp::IADDI ? static_cast<s32>(l.imm5) : l.op == LOp::IADDIU ? static_cast<s32>(l.imm15) : -static_cast<s32>(l.imm15));
+			Number(l.op == LOp::IADDI ? static_cast<s32>(l.imm5) : l.op == LOp::IADDIU ? static_cast<s32>(l.imm15) : -static_cast<s32>(l.imm15));
 			B(0x6A);
 			SetVI(l.it);
 			return;
@@ -1882,7 +1889,7 @@ void Gen::Lower(const Node& n, const vuaot::MvuOp& o, const vuaot::InstPair& p)
 			if (l.it == 0)
 				return;
 			BackupVI(o, l.it);
-			I32(n.link >= 0 ? n.link : static_cast<s32>((p.pc + 16u) / 8u));
+			Number(n.link >= 0 ? n.link : static_cast<s32>((p.pc + 16u) / 8u));
 			SetVI(l.it);
 			return;
 		case LOp::JR:
@@ -1892,7 +1899,7 @@ void Gen::Lower(const Node& n, const vuaot::MvuOp& o, const vuaot::InstPair& p)
 			if (l.op == LOp::JALR && l.it)
 			{
 				BackupVI(o, l.it);
-				I32(static_cast<s32>((p.pc + 16u) / 8u));
+				Number(static_cast<s32>((p.pc + 16u) / 8u));
 				SetVI(l.it);
 			}
 			return;
@@ -1990,7 +1997,7 @@ void Gen::Instructions(int index)
 	const Node& n = *g.nodes[index];
 	if (n.fallback)
 	{
-		I32(static_cast<s32>(n.pc));
+		Number(static_cast<s32>(n.pc));
 		SetI(I_NEXTPC);
 		LeaveJ(index, true);
 		return;
@@ -2123,7 +2130,7 @@ void Gen::Instructions(int index)
 				{
 					if (j.to < 0)
 						continue;
-					GetI(I_JUMP); I32(static_cast<s32>(j.pc)); B(0x46);
+					GetI(I_JUMP); Number(static_cast<s32>(j.pc)); B(0x46);
 					B(0x04); B(0x40);
 					m_labels.push_back({Label::If, -1});
 					Go(index, j.to, j.piece, j.pc, j.cycles);
@@ -2179,7 +2186,7 @@ void Gen::Go(int from, int to, int piece, u32 pc, u32 cycles)
 	}
 	if (to < 0)
 	{
-		I32(static_cast<s32>(pc));
+		Number(static_cast<s32>(pc));
 		SetI(I_NEXTPC);
 		LeaveJ(from, false);
 		return;
@@ -2368,13 +2375,15 @@ Result Translate(const u8* micro, u32 pc, const vuaot::PipeState& entry, bool st
 	const auto generate = [&](const Graph& of, const std::vector<Limits>& limits, std::vector<u32>* sizes) {
 		u32 ni = 0, nv = 0, constants = 0;
 		{
-			Gen first(of, cfg, limits, 64, 64, 0);
+			const size_t numbers = r.numbers.size();
+			Gen first(of, cfg, limits, r.numbers, 64, 64, 0);
 			first.Function();
+			r.numbers.resize(numbers);
 			ni = first.Ints();
 			constants = first.Constants();
 			nv = first.Vecs() + constants;
 		}
-		Gen gen(of, cfg, limits, ni, nv, constants);
+		Gen gen(of, cfg, limits, r.numbers, ni, nv, constants);
 		Bytes code = gen.Function();
 		if (sizes)
 			*sizes = std::move(gen.sizes);
@@ -2388,6 +2397,7 @@ Result Translate(const u8* micro, u32 pc, const vuaot::PipeState& entry, bool st
 	{
 		// The entry, the exits and the switch of each piece come on top of its blocks.
 		functions.clear();
+		r.numbers.clear();
 		std::vector<Graph> pieces = Split(g, sizes, limit - 6000);
 		for (Graph& p : pieces)
 		{

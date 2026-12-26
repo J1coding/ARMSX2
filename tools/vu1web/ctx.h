@@ -36,6 +36,7 @@ struct alignas(16) Ctx
 	u32 top, itop;
 	u32 cycles;
 	u32 nextPC;
+	u32 numbers; // the address of the program's gen::Result::numbers
 	u32 exit; // the node left, twice, plus 1 if it was left before it ran; or the piece of a split program to go on in, << 16, and the door
 	// What an E bit leaves.
 	u32 endStatus, endMac, endClip, endQ, endP, endTPC;

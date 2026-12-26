@@ -73,6 +73,7 @@ struct NodeEnd // what the driver needs of a node once the code is made
 struct Result
 {
 	std::vector<u8> wasm;
+	std::vector<s32> numbers; // addresses and immediates the code reads from here: programs that differ only in them get the same code
 	std::vector<NodeEnd> nodes;
 	std::vector<u8> readMask; // one byte per micro memory word
 	u32 explored = 0, pieces = 1, largest = 0, pairs = 0, fmacs = 0, loops = 0, irreducible = 0;

@@ -303,6 +303,7 @@ struct Program
 	u32 checked; // the micro memory generation it was last known to match
 	bool matches;
 	int (*fn)();
+	std::vector<s32> numbers; // of fn
 
 	struct Next
 	{
@@ -325,7 +326,9 @@ struct Program
 static std::vector<std::unique_ptr<Program>> s_made;
 static std::vector<Program*> s_programs[64][2048]; // by Mode()
 static u32 Mode() { return g_fast | g_allFlags << 1 | (g_fast ? g_round << 2 : 0) | g_stops << 4; }
-static size_t s_code = 0; // bytes made that are still there
+static std::map<std::vector<u8>, int> s_functions; // the code made, and its place in the table
+static size_t s_shared = 0; // bytes of it
+static size_t s_code = 0; // bytes as if every program had code of its own, which bounds the programs too
 static u32 s_generation = 1, s_epoch = 1; // the second one also counts the programs made again
 static constexpr size_t kMaxNext = 256, kMaxWhole = 8;
 static constexpr size_t kMaxCode = 48 << 20; // the browser engine makes several times as much of it
@@ -396,10 +399,18 @@ static Program* Make(u32 pc, const vuaot::PipeState& entry, bool stickySet, cons
 		p->src.insert(p->src.end(), g_micro + line * 8, g_micro + line * 8 + 8);
 	}
 	p->worth = kWorthIt * p->nodes.size();
+	p->numbers = std::move(r.numbers);
 	s_code += r.wasm.size();
-	p->fn = reinterpret_cast<int (*)()>(static_cast<uptr>(HostCompile(r.wasm.data(), r.wasm.size())));
+	auto function = s_functions.find(r.wasm);
+	if (function == s_functions.end())
+	{
+		const int place = HostCompile(r.wasm.data(), r.wasm.size());
+		s_shared += r.wasm.size();
+		g_stats.bytes += r.wasm.size();
+		function = s_functions.emplace(std::move(r.wasm), place).first;
+	}
+	p->fn = reinterpret_cast<int (*)()>(static_cast<uptr>(function->second));
 	g_stats.programs++;
-	g_stats.bytes += r.wasm.size();
 	g_stats.nodes += p->nodes.size();
 	g_stats.pairs += r.pairs;
 	g_stats.explored += r.explored;
@@ -515,8 +526,13 @@ static void Forget()
 		for (auto& list : lists)
 			list.clear();
 	s_made.clear();
+	if (s_shared > kMaxCode / 2) // else the code stays: new code is slow at first
+	{
+		s_functions.clear();
+		s_shared = 0;
+		HostForget();
+	}
 	s_code = 0;
-	HostForget();
 }
 
 static Vec4 LanesFromMac(u32 mac)
@@ -553,7 +569,7 @@ bool Execute(u32 pc)
 	state.packLimit = g_fast && ((c.i >> 23) & 0xFF) == 0x96; // I still holds a packing limit (VuPackedAdd.h)
 	bool set = (c.endStatus & 0xC0) == 0xC0;
 	g_stats.runs++;
-	if (s_code > kMaxCode)
+	if (s_code > kMaxCode || s_shared > kMaxCode)
 		Forget();
 	Program* p = Lookup(pc, state, set);
 	for (;;)
@@ -565,6 +581,7 @@ bool Execute(u32 pc)
 			return false;
 		}
 		g_stats.calls++;
+		c.numbers = static_cast<u32>(reinterpret_cast<uptr>(p->numbers.data()));
 		if (!p->fn())
 			break;
 		pc = c.nextPC;
