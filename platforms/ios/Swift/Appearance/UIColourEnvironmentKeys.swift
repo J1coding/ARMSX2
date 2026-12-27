@@ -180,6 +180,28 @@ extension View {
     }
 }
 
+private struct PanelSmallPrintStyleKey: EnvironmentKey {
+    static let defaultValue = AnyShapeStyle(.secondary)
+}
+
+extension EnvironmentValues {
+    /// The colour of small print on a panel's glass, where `.secondary` is too faint in lists. The system's grey elsewhere.
+    var panelSmallPrintStyle: AnyShapeStyle {
+        get { self[PanelSmallPrintStyleKey.self] }
+        set { self[PanelSmallPrintStyleKey.self] = newValue }
+    }
+}
+
+private struct PanelSmallPrint: ViewModifier {
+    @Environment(\.panelSmallPrintStyle) private var style
+
+    func body(content: Content) -> some View { content.foregroundStyle(style) }
+}
+
+extension View {
+    func panelSmallPrint() -> some View { modifier(PanelSmallPrint()) }
+}
+
 private struct UISecondaryForegroundStyleModifier: ViewModifier {
     let color: Color?
 
