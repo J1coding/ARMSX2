@@ -101,8 +101,8 @@ struct OverlayFrostBackground: View {
     }
 }
 
-/// The glass of a menu or page over a game or the colours of its cover. An even graphite layer keeps its
-/// light text readable on a bright cover; Increase Contrast and Reduce Transparency make that solid.
+/// The glass of a menu or page over a game or the colours of its cover. Dark Game Menus puts an even graphite layer
+/// in it, for light text on a bright cover; Increase Contrast and Reduce Transparency always make the panel solid.
 private struct OverlayPanelSurface: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
@@ -112,9 +112,10 @@ private struct OverlayPanelSurface: ViewModifier {
 
     func body(content: Content) -> some View {
         let isSolid = reduceTransparency || colorSchemeContrast == .increased
+        let isDark = SettingsStore.shared.appearance.darkGameMenus
         content
             .background(
-                OverlayTheme.shell.opacity(isSolid ? 1 : clear ? 0 : OverlayTheme.panelGlassTint),
+                OverlayTheme.shell.opacity(isSolid ? 1 : isDark ? OverlayTheme.panelGlassTint : 0),
                 in: UnevenRoundedRectangle(
                     cornerRadii: cornerRadii ?? RectangleCornerRadii(
                         topLeading: cornerRadius, bottomLeading: cornerRadius,
