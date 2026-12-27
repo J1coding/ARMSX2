@@ -95,7 +95,7 @@ class TestPS2ModeAppStore(unittest.TestCase):
 
     def test_the_app_store_build_has_no_tip_link(self):
         for path in SWIFT.rglob("*.swift"):
-            self.assertNotIn("Tip the creator", built(read(path)), path.name)
+            self.assertNotRegex(built(read(path)), r'"Tip the creator|"tip"', path.name)
         for name in ("PS2Textures.swift", "TextureBrowserView.swift", "TexturePackPage.swift"):
             self.assertIn("Tip the creator", built(read(swift(name)), app_store=False), name)
 
@@ -109,7 +109,8 @@ class TestPS2ModeAppStore(unittest.TestCase):
                                 *["--ps2-mode"] * ps2_mode], check=True)
                 after = json.loads(read(output))
             left_out = before["strings"].keys() - after["strings"].keys()
-            self.assertLessEqual({"Tip the creator ↗", "JIT Script", "From the Apollo Save Database."}, left_out)
+            self.assertLessEqual({"Tip the creator ↗", "JIT Script", "JIT Status", "No JIT", "IOP", "From the Apollo Save Database."}, left_out)
+            self.assertEqual([key for key in after["strings"] if "JIT is" in key], [])
             for key in ("PS2 Mode", "Leave the Browser?"):
                 self.assertEqual(key in left_out, not ps2_mode)
             rest = "".join(built(read(path), ps2_mode) for path in SWIFT.rglob("*.swift"))

@@ -102,8 +102,11 @@ struct TexturePackPage: View {
     }
 
     private var targets: [String] {
-        let links: [(String, URL?)] = [("creator", pack.lead?.page), ("source", pack.source), ("tip", pack.lead?.tip),
-                                       ("socials", pack.lead?.socials)]
+        var links: [(String, URL?)] = [("creator", pack.lead?.page), ("source", pack.source)]
+#if !ARMSX2_APP_STORE
+        links.append(("tip", pack.lead?.tip))
+#endif
+        links.append(("socials", pack.lead?.socials))
         return links.compactMap { $0.1 == nil ? nil : "texture-pack.\($0.0)" }
             + (canUninstall ? ["texture-pack.uninstall"] : []) + ["texture-pack.report", "texture-pack.hide"]
             + (model.active == pack.id && model.progress != nil ? ["texture-pack.cancel"] : [])
