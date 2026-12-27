@@ -330,7 +330,7 @@ struct PerGameSettingsPanel: View {
                             // the panel's glass, so the page gets its own regular Liquid Glass layer.
                             .background {
                                 Color.clear
-                                    .overlayPanelSurface(clear: true, cornerRadius: 0)
+                                    .overlayPanelSurface(cornerRadius: 0)
                                     .ignoresSafeArea()
                             }
                             .navigationTitle(
