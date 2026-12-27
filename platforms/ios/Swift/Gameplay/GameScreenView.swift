@@ -78,17 +78,19 @@ struct GameScreenView: View {
                     ) : nil
                     let canvasSize = CGSize(width: max(0, screen.width - padInsets.leading - padInsets.trailing), height: screen.height)
                     let activeV2 = activeV2Layout(descriptor: effectivePadSkinDescriptor, isLandscape: true, screen: screen)
-                    let screenRect = pad != nil ? activeV2?.resolvedScreenRect(in: canvasSize, fitsDeck: false) : nil
+                    let screenRect = framesGame(pad) ? activeV2?.resolvedScreenRect(in: canvasSize, fitsDeck: false) : nil
                     let hidesDefaultMenuButton = pad != nil && activeV2?.showsPauseButton(in: canvasSize, fitsDeck: false) == true
                     // Landscape: full-screen layout so pad coordinates match the layout editor.
                     ZStack {
-                        if let screenRect, let pad {
+                        if let screenRect {
                             Color.black
                             ZStack {
                                 framedGameSurface(screenRect: screenRect)
-                                virtualPadView(pad: pad, isLandscape: true, screen: screen, activeV2: activeV2)
-                                    .id(padRebuildToken)
-                                    .gameplayLaunchChrome(visible: session.gameplayLaunchControlsVisible)
+                                if let pad {
+                                    virtualPadView(pad: pad, isLandscape: true, screen: screen, activeV2: activeV2)
+                                        .id(padRebuildToken)
+                                        .gameplayLaunchChrome(visible: session.gameplayLaunchControlsVisible)
+                                }
                             }
                             .frame(width: canvasSize.width, height: canvasSize.height)
                             .padding(padInsets)
@@ -132,20 +134,22 @@ struct GameScreenView: View {
                     )
                     let activeV2 = activeV2Layout(descriptor: effectivePadSkinDescriptor, isLandscape: false, screen: screen)
                     let portraitCanvasSize = CGSize(width: geo.size.width, height: deckHeight)
-                    let screenRect = pad != nil ? activeV2?.resolvedScreenRect(in: portraitCanvasSize, fitsDeck: false) : nil
+                    let screenRect = framesGame(pad) ? activeV2?.resolvedScreenRect(in: portraitCanvasSize, fitsDeck: false) : nil
                     let padCanvasSize = screenRect != nil ? portraitCanvasSize
                         : CGSize(width: geo.size.width, height: deckHeight - gameHeight - (fold?.height ?? 0))
                     let hidesDefaultMenuButton = activeV2?.showsPauseButton(in: padCanvasSize, fitsDeck: pad?.scale != nil) == true && pad != nil
 
                     Group {
-                        if let screenRect, let pad {
+                        if let screenRect {
                             ZStack {
                                 Color.black
                                 framedGameSurface(screenRect: screenRect)
-                                virtualPadView(pad: pad, isLandscape: false, screen: screen, activeV2: activeV2, deckTop: gameHeight)
-                                    .frame(width: geo.size.width, height: deckHeight)
-                                    .id(padRebuildToken)
-                                    .gameplayLaunchChrome(visible: session.gameplayLaunchControlsVisible)
+                                if let pad {
+                                    virtualPadView(pad: pad, isLandscape: false, screen: screen, activeV2: activeV2, deckTop: gameHeight)
+                                        .frame(width: geo.size.width, height: deckHeight)
+                                        .id(padRebuildToken)
+                                        .gameplayLaunchChrome(visible: session.gameplayLaunchControlsVisible)
+                                }
                             }
                             .frame(width: geo.size.width, height: deckHeight)
                         } else {
@@ -426,6 +430,11 @@ struct GameScreenView: View {
         }
     }
 
+    /// The game stays in a full skin's frame while the layout editor draws the skin over it.
+    private func framesGame(_ pad: PadPlacement?) -> Bool {
+        pad != nil || overlay.overlayRoute == .pausedPresenting(.padLayout)
+    }
+
     private func framedGameSurface(screenRect: CGRect) -> some View {
         gameSurface
             .overlay { gameOverlays }
@@ -442,6 +451,7 @@ struct GameScreenView: View {
             touchActionSession: touchActionSession,
             largeLayout: usesLargeLayout(windowSize: screen),
             fitScale: pad.scale,
+            unplacedExtras: pad.unplaced,
             onShortcut: runPadShortcut,
             onPauseMenu: openPauseMenu,
             preloadedV2Layout: activeV2,
