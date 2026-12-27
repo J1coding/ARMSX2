@@ -116,6 +116,19 @@ struct GameScreenView: View {
                             .environment(\.layoutDirection, .leftToRight)
                             .padding(padInsets)
                             .gameplayLaunchChrome(visible: session.gameplayLaunchControlsVisible)
+                        if showsToastOverGame {
+                            let foot = canvasSize.height - geo.safeAreaInsets.bottom - 24
+                            GameplayStatusToast(
+                                banner: feedback.statusBanner,
+                                foot: CGPoint(x: screenRect?.midX ?? canvasSize.width / 2, y: min(foot, (screenRect?.maxY ?? .infinity) - 8)),
+                                taken: {
+                                    pad?.frames(
+                                        size: canvasSize, landscape: true, stickScale: settings.controller.analogStickScale, v2: activeV2, deckTop: 0
+                                    ) ?? []
+                                }
+                            )
+                            .padding(padInsets)
+                        }
                     }
                     .ignoresSafeArea()
                 } else {
@@ -190,6 +203,22 @@ struct GameScreenView: View {
                                 .gameplayLaunchChrome(visible: session.gameplayLaunchControlsVisible)
                         }
                     }
+                    .overlay {
+                        if showsToastOverGame {
+                            // The deck under the game, and a fold between the two.
+                            let deckTop = screenRect != nil ? gameHeight : 0, deckY = deckHeight - padCanvasSize.height + deckTop
+                            GameplayStatusToast(
+                                banner: feedback.statusBanner,
+                                foot: CGPoint(x: screenRect?.midX ?? geo.size.width / 2, y: (screenRect?.maxY ?? gameHeight) - 8),
+                                taken: {
+                                    pad?.frames(
+                                        size: CGSize(width: padCanvasSize.width, height: padCanvasSize.height - deckTop), landscape: false,
+                                        stickScale: settings.controller.analogStickScale, v2: activeV2, deckTop: deckTop
+                                    ).map { $0.offsetBy(dx: 0, dy: deckY) } ?? []
+                                }
+                            )
+                        }
+                    }
                     .ignoresSafeArea(.container, edges: .bottom)
                     // Black fills the top safe area the game stays out of. The root is black only after a boot.
                     .background(Color.black.ignoresSafeArea())
@@ -243,11 +272,13 @@ struct GameScreenView: View {
         .overlay(alignment: .top) { topOverlay }
         // Over the pause menu, where a new skin is confirmed.
         .overlay(alignment: messageAtTop ? .top : .bottom) {
-            GameScreenStatusToastOverlay(
-                livePreview: overlay.runtimePerGameLivePreviewToast,
-                fallback: feedback.statusBanner,
-                edge: messageAtTop ? .top : .bottom
-            )
+            if !showsToastOverGame {
+                GameScreenStatusToastOverlay(
+                    livePreview: overlay.runtimePerGameLivePreviewToast,
+                    fallback: feedback.statusBanner,
+                    edge: messageAtTop ? .top : .bottom
+                )
+            }
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: overlay.overlayRoute)
         .onAppear {
@@ -399,11 +430,14 @@ struct GameScreenView: View {
         .persistentSystemOverlays(.hidden)
     }
 
+    /// In play the message keeps clear of the pad's buttons.
+    private var showsToastOverGame: Bool {
+        overlay.overlayRoute == .hidden && !showsGameplayControllerShortcutHelp
+    }
+
     /// Leaves Resume and the controller shortcut bar at the bottom free.
     private var messageAtTop: Bool {
-        overlay.overlayRoute == .hidden
-            ? showsGameplayControllerShortcutHelp
-            : !overlay.runtimePerGameLivePreviewPresentation.hidesSettingsUI
+        overlay.overlayRoute == .hidden || !overlay.runtimePerGameLivePreviewPresentation.hidesSettingsUI
     }
 
     private var runPadShortcut: ((PadShortcut) -> Void)? { overlay.macroSession.isActive ? nil : { shortcuts.run($0) } }

@@ -93,6 +93,12 @@ class PadClearSpot(unittest.TestCase):
         self.assertIn(".placingExtras(", read(swift("VirtualControllerView.swift")))
         self.assertIn(".placingExtras(", block(read(swift("PadEditor.swift")), "var renderSnapshot: PadLayoutSnapshot {"))
 
+    def test_the_message_in_play_keeps_off_the_pad(self):
+        game = read(SWIFT / "Gameplay/GameScreenView.swift")
+        self.assertEqual(game.count("pad?.frames("), 2)
+        self.assertIn("if !showsToastOverGame {", game)
+        self.assertIn("padClearSpot(", read(SWIFT / "Gameplay/GameScreenToasts.swift"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -23,6 +23,20 @@ struct PadPlacement {
     var scale: CGFloat?
     /// The extra buttons that had no place of their own before the Duo's fit.
     var unplaced: Set<String> = []
+
+    /// Where the buttons are in a deck of `size`, with `v2` a full skin's own over a canvas that starts `deckTop` higher.
+    @MainActor
+    func frames(size: CGSize, landscape: Bool, stickScale: Float, v2: SkinManifestRuntimeLayout?, deckTop: CGFloat) -> [CGRect] {
+        guard let v2 else {
+            return layout.controlGeometries(size: size, landscape: landscape, analogStickScale: CGFloat(SettingsStore.clampedAnalogStickScale(stickScale)))
+                .map(\.visibleFrame)
+        }
+        let canvas = CGSize(width: size.width, height: size.height + deckTop)
+        let fixed = v2.fixedAreas(canvasSize: canvas, deckTop: deckTop, fitsDeck: scale != nil && !landscape)
+        let extras = layout.placingExtras(size: size, landscape: landscape, around: fixed, unplaced: unplaced)
+            .controlGeometries(size: size, landscape: landscape, analogStickScale: 1).filter { PadLayoutStore.isExtra($0.id) }
+        return fixed.controls + extras.map(\.visibleFrame)
+    }
 }
 
 /// The portrait game height and the pad in the deck below, which the Duo fits any layout to.
