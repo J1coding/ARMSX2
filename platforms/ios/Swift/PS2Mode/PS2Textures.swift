@@ -169,7 +169,7 @@ final class PS2Textures {
                                 kind: .action { [unowned self] in download(pack) }))
         }
         list += PS2Node.paragraphs("texpack.about", pack.description)
-        list.append(Self.link("texpack.source", ps2Text("Source ↗"), pack.source))
+        if let source = pack.source { list.append(Self.link("texpack.source", ps2Text("Source ↗"), source)) }
         for (index, creator) in pack.creators.enumerated() {
             if let page = creator.page { list.append(Self.link("texpack.creator\(index)", creator.name, page)) }
 #if !ARMSX2_APP_STORE

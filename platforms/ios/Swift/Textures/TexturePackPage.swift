@@ -149,8 +149,10 @@ struct TexturePackPage: View {
         } else {
             tileFace(title: name, subtitle: creatorLine) { creatorFace(lead) }
         }
-        linkTile("source", title: settings.localized("Source ↗"), url: pack.source) {
-            gradient(sourceColours(pack.source), icon: "arrow.up.right.square")
+        if let source = pack.source {
+            linkTile("source", title: settings.localized("Source ↗"), url: source) {
+                gradient(sourceColours(source), icon: "arrow.up.right.square")
+            }
         }
 #if !ARMSX2_APP_STORE
         if let tip = lead?.tip {
