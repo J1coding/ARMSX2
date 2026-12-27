@@ -15,6 +15,7 @@
 #include "EECycleRate.h"
 #include "EECycleRateSampler.h"
 #include "EeFpuModel.h"
+#include "FastForwardResolution.h"
 #include "FW.h"
 #include "GS.h"
 #include "GSPace.h"
@@ -307,6 +308,24 @@ static LimiterModeType s_limiter_mode = LimiterModeType::Nominal;
 static LimiterModeType s_volume_limiter_mode = LimiterModeType::Nominal;
 static bool s_enable_fast_forward_graphics = false;
 static bool s_fast_forward_graphics = false;
+static bool s_fast_forward_requested = false;
+static FastForwardResolution s_fast_forward_resolution;
+static u64 s_fast_forward_last_field = 0;
+
+static void ResetFastForwardResolution()
+{
+	s_fast_forward_resolution = {};
+	s_fast_forward_last_field = 0;
+}
+
+static void RestartFastForwardResolution()
+{
+	const bool restore = s_fast_forward_resolution.Native();
+	ResetFastForwardResolution();
+	if (restore && MTGS::IsOpen())
+		MTGS::ApplySettings();
+}
+
 static s64 s_limiter_ticks_per_frame = 0;
 static u64 s_limiter_frame_start = 0;
 // Processing time of the fields, for Dynamic Pacing's processor-late vote. CPU thread.
@@ -385,6 +404,7 @@ void VMManager::Internal::SetLimiterForTests(LimiterModeType mode, float speed, 
 	s_limiter_mode = mode;
 	s_target_speed = speed;
 	s_enable_fast_forward_graphics = enable_fast_forward_graphics;
+	s_fast_forward_requested = true;
 	UpdateLimiterGraphics(false);
 	s_limiter_ticks_per_frame = static_cast<s64>(GetTickFrequency() / 60);
 	s_limiter_frame_start = 1;
@@ -716,6 +736,9 @@ void VMManager::SetState(VMState state, bool keep_taps)
 		{
 			PerformanceMetrics::Reset();
 			ResetFrameLimiter();
+			s_fast_forward_last_field = 0;
+			if (!s_fast_forward_resolution.Native() && s_fast_forward_resolution.Sampling())
+				ResetFastForwardResolution();
 			// What the player tapped while paused was not for the game.
 			if (!keep_taps)
 				Pad::ForgetUnreadPresses();
@@ -2941,6 +2964,7 @@ VMBootResult VMManager::Initialize(const VMBootParameters& boot_params, Error* e
 	if (Achievements::IsHardcoreModeActive() && (!state_to_load.empty() || DebugInterface::getPauseOnEntry()))
 		return VMBootResult::PromptDisableHardcoreMode;
 
+	s_fast_forward_requested = boot_params.start_turbo.value_or(false);
 	if (boot_params.start_unlimited.value_or(false))
 		s_limiter_mode = LimiterModeType::Unlimited;
 	else if (boot_params.start_turbo.value_or(false))
@@ -3352,6 +3376,7 @@ void VMManager::Reset()
 	}
 
 	ResetFrameLimiter();
+	RestartFastForwardResolution();
 	GSPace::OnBoot();
 	AutoTune::OnSceneChanged();
 	Placement::OnSceneChanged();
@@ -3454,6 +3479,7 @@ static void FinishStateLoad(const char* filename)
 {
 	Host::OnSaveStateLoaded(filename, true);
 	GSPace::OnStateLoaded();
+	RestartFastForwardResolution();
 	// A state taken in the game skips the entry point, which normally reports this.
 	if (s_elf_executed)
 		VMManager::NotifyBootPatchesApplied();
@@ -3862,10 +3888,11 @@ LimiterModeType VMManager::GetLimiterMode()
 	return s_limiter_mode;
 }
 
-void VMManager::SetLimiterMode(LimiterModeType type)
+void VMManager::SetLimiterMode(LimiterModeType type, bool fast_forward_requested)
 {
 	// A new explicit selection supersedes a held hotkey, even when the mode is unchanged.
 	Internal::ResetVMHotkeyState();
+	s_fast_forward_requested = fast_forward_requested;
 	s_limiter_mode = type;
 	UpdateTargetSpeed();
 }
@@ -4225,6 +4252,7 @@ void VMManager::SetAndroidFrameCap(u32 fps)
 
 void VMManager::Internal::FrameRateChanged()
 {
+	RestartFastForwardResolution();
 #ifdef __ANDROID__
 	// A saved cap can become effective or ineffective when the game changes video mode.
 	SetAndroidFrameCap(GSGetMaxPresentFps());
@@ -4821,12 +4849,17 @@ void VMManager::UpdateLimiterGraphics(bool speed_changed)
 		(s_limiter_mode == LimiterModeType::Unlimited ||
 			(s_limiter_mode == LimiterModeType::Turbo && EmuConfig.EmulationSpeed.TurboScalar > 1.0f));
 	const bool changed = fast != s_fast_forward_graphics;
+	const bool was_native = s_fast_forward_resolution.Native();
+	if (changed || speed_changed || !s_fast_forward_requested)
+		ResetFastForwardResolution();
 	s_fast_forward_graphics = fast;
 	if (!MTGS::IsOpen())
 		return;
 
 	// Presentation mode selection must see the new frame generation setting.
-	if (changed && (EmuConfig.GS.UpscaleMultiplier != 1.0f || EmuConfig.GS.LsfgEnabled))
+	const bool change_scale = EmuConfig.GS.FastForwardResolution == FastForwardResolutionMode::Native &&
+		EmuConfig.GS.UpscaleMultiplier != 1.0f;
+	if ((changed && (change_scale || EmuConfig.GS.LsfgEnabled)) || was_native != s_fast_forward_resolution.Native())
 		MTGS::ApplySettings();
 	if (changed || (speed_changed && !fast))
 		MTGS::UpdateVSyncMode();
@@ -4839,7 +4872,9 @@ Pcsx2Config::GSOptions VMManager::GetEffectiveGSOptions()
 	{
 		// Keep the game's geometry fixes. Changing them purges cached targets
 		// that the game may still need for the next picture.
-		options.UpscaleMultiplier = 1.0f;
+		if (options.FastForwardResolution == FastForwardResolutionMode::Native ||
+			(options.FastForwardResolution == FastForwardResolutionMode::Auto && s_fast_forward_resolution.Native()))
+			options.UpscaleMultiplier = 1.0f;
 		options.LsfgEnabled = false;
 	}
 	return options;
@@ -5021,8 +5056,30 @@ void VMManager::Internal::EntryPointCompilingOnCPUThread()
 
 }
 
+static void UpdateFastForwardResolution()
+{
+	if (!s_fast_forward_requested || EmuConfig.GS.FastForwardResolution != FastForwardResolutionMode::Auto ||
+		EmuConfig.GS.UpscaleMultiplier <= 1.0f || !s_fast_forward_resolution.Sampling())
+		return;
+
+	const u64 now = GetCPUTicks();
+	const u64 last = std::exchange(s_fast_forward_last_field, now);
+	if (!last)
+		return;
+
+	const double elapsed = static_cast<double>(now - last) / GetTickFrequency();
+	const double goal = FastForwardResolution::Goal(EmuConfig.EmulationSpeed.NominalScalar, s_target_speed);
+	const bool was_native = s_fast_forward_resolution.Native();
+	s_fast_forward_resolution.OnField(elapsed, 1.0 / VMManager::GetFrameRate(), goal);
+	if (was_native != s_fast_forward_resolution.Native() && MTGS::IsOpen())
+		MTGS::ApplySettings();
+}
+
 void VMManager::Internal::VSyncOnCPUThread()
 {
+	if (s_fast_forward_graphics)
+		UpdateFastForwardResolution();
+
 	Pad::UpdateMacroButtons();
 
 	Patch::ApplyVsyncPatches();
@@ -5186,6 +5243,10 @@ void VMManager::CheckForGSConfigChanges(const Pcsx2Config& old_config)
 	if (EmuConfig.GS == old_config.GS)
 		return;
 
+	if (EmuConfig.GS.FastForwardResolution != old_config.GS.FastForwardResolution ||
+		EmuConfig.GS.UpscaleMultiplier != old_config.GS.UpscaleMultiplier || EmuConfig.GS.Renderer != old_config.GS.Renderer)
+		ResetFastForwardResolution();
+
 #ifdef __ANDROID__
 	if (EmuConfig.GS.LsfgEnabled != old_config.GS.LsfgEnabled ||
 		EmuConfig.GS.VsyncQueueSize != old_config.GS.VsyncQueueSize ||
@@ -5219,6 +5280,8 @@ void VMManager::CheckForEmulationSpeedConfigChanges(const Pcsx2Config& old_confi
 		return;
 
 	Console.WriteLn("Updating emulation speed configuration");
+	if (EmuConfig.EmulationSpeed.NominalScalar != old_config.EmulationSpeed.NominalScalar)
+		RestartFastForwardResolution();
 	UpdateTargetSpeed();
 }
 

@@ -206,6 +206,30 @@ bool GSClut::WriteTest(const GIFRegTEX0& TEX0, const GIFRegTEXCLUT& TEXCLUT)
 	return m_write.IsDirty(TEX0, TEXCLUT);
 }
 
+GSVector4i GSClut::GetLoadRect(const GIFRegTEX0& TEX0, const GIFRegTEXCLUT& TEXCLUT, GIFRegBITBLTBUF& from)
+{
+	// As the constructor picks the function that reads it.
+	const bool four_bit_index = (TEX0.PSM & 7) == 4;
+	const bool sixteen_bit = (TEX0.CPSM & 2) != 0;
+	const bool s_layout = (TEX0.CPSM & 8) != 0;
+	from.SBP = TEX0.CBP;
+	if (TEX0.CSM == 0)
+	{
+		// One to four blocks in a row, whatever their format: as 32-bit pixels, two across and two down.
+		from.SBW = 1;
+		from.SPSM = PSMCT32;
+		return GSVector4i(0, 0, four_bit_index ? 8 : 16, (four_bit_index || sixteen_bit) ? 8 : 16);
+	}
+
+	// A part of one row of pixels. WriteCLUT32_CSM2 says why 256 entries of 32 bits are 128 pixels, and which.
+	const bool wide = !four_bit_index && !sixteen_bit;
+	const int left = static_cast<int>(TEXCLUT.COU << 4) + (wide ? 128 : 0);
+	const int top = static_cast<int>(TEXCLUT.COV);
+	from.SBW = TEXCLUT.CBW;
+	from.SPSM = !sixteen_bit ? PSMCT32 : s_layout ? PSMCT16S : PSMCT16;
+	return GSVector4i(left, top, left + (four_bit_index ? 16 : wide ? 128 : 256), top + 1);
+}
+
 void GSClut::WriteDecision(const GIFRegTEX0& TEX0, const GIFRegTEXCLUT& TEXCLUT)
 {
 	m_write.TEX0 = TEX0;
@@ -217,6 +241,9 @@ void GSClut::WriteLoad(const GIFRegTEX0& TEX0, const GIFRegTEXCLUT& TEXCLUT)
 {
 	m_read.dirty = true;
 
+	GIFRegBITBLTBUF from = {};
+	const GSVector4i r = GetLoadRect(TEX0, TEXCLUT, from);
+	m_mem->BeforeAccess(from.SBP, from.SBW, from.SPSM, r);
 	(this->*m_wc[TEX0.CSM][TEX0.CPSM][TEX0.PSM])(TEX0, TEXCLUT);
 }
 
@@ -362,6 +389,7 @@ void GSClut::Read32(const GIFRegTEX0& TEX0, const GIFRegTEXA& TEXA)
 		m_read.TEXA = TEXA;
 		m_read.dirty = false;
 		m_read.adirty = true;
+		m_read.black_valid = false;
 		m_read_serial++;
 
 		u16* clut = m_clut;
@@ -478,6 +506,20 @@ void GSClut::Read32(const GIFRegTEX0& TEX0, const GIFRegTEXA& TEXA)
 		}
 		m_current_gpu_clut = nullptr;
 	}
+}
+
+bool GSClut::IsBlack32()
+{
+	if (m_read.black_valid)
+		return m_read.black;
+
+	const u32 count = (GSLocalMemory::m_psm[m_read.TEX0.PSM].pal == 256) ? 256 : 16;
+	u32 any = 0;
+	for (u32 i = 0; i < count; i++)
+		any |= m_buff32[i];
+	m_read.black = (any & 0x00FFFFFF) == 0;
+	m_read.black_valid = true;
+	return m_read.black;
 }
 
 void GSClut::GetAlphaMinMax32(int& amin_out, int& amax_out)

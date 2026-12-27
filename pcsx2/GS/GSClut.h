@@ -40,6 +40,8 @@ class alignas(32) GSClut final : public GSAlignedClass<32>
 		GIFRegTEXA TEXA;
 		bool dirty;
 		bool adirty;
+		bool black_valid;
+		bool black;
 		int amin, amax;
 		bool IsDirty(const GIFRegTEX0& TEX0, const GIFRegTEXA& TEXA);
 	} m_read = {};
@@ -110,6 +112,8 @@ public:
 	void SetNextCLUTTEX0(u64 CBP);
 	bool CanLoadCLUT(const GIFRegTEX0& TEX0, const bool update_CBP = false);
 	bool WriteTest(const GIFRegTEX0& TEX0, const GIFRegTEXCLUT& TEXCLUT);
+	/// Where a palette load reads local memory: the buffer, set as the source in `from`, and the rectangle in it.
+	static GSVector4i GetLoadRect(const GIFRegTEX0& TEX0, const GIFRegTEXCLUT& TEXCLUT, GIFRegBITBLTBUF& from);
 	// The two halves of a palette load: the decision state update (front side)
 	// and the read from local memory (which the back thread can execute).
 	void WriteDecision(const GIFRegTEX0& TEX0, const GIFRegTEXCLUT& TEXCLUT);
@@ -122,6 +126,8 @@ public:
 	/// the pin can drive it without a device -- see GSClut.cpp for what the two rules are.
 	static bool GPUPaletteRoadIsExact(u32 PSM, u32 CPSM, u32 CSA, u32 CSM);
 	void GetAlphaMinMax32(int& amin, int& amax);
+	/// Whether every entry's colour is black. Call only after Read32.
+	bool IsBlack32();
 
 	u32 operator[](size_t i) const { return m_buff32[i]; }
 

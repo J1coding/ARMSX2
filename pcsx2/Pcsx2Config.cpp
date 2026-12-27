@@ -883,6 +883,7 @@ bool Pcsx2Config::GSOptions::operator==(const GSOptions& right) const
 		OpEqu(SynchronousMTGS) &&
 		OpEqu(VsyncQueueSize) &&
 		OpEqu(PanelSync) &&
+		OpEqu(FastForwardResolution) &&
 
 		OpEqu(FramerateNTSC) &&
 		OpEqu(FrameratePAL) &&
@@ -1072,6 +1073,9 @@ void Pcsx2Config::GSOptions::LoadSave(SettingsWrapper& wrap)
 	SettingsWrapBitBool(ExtendedUpscalingMultipliers);
 
 	SettingsWrapEntry(VsyncQueueSize);
+	SettingsWrapIntEnumEx(FastForwardResolution, "FastForwardResolution");
+	if (FastForwardResolution > FastForwardResolutionMode::Native)
+		FastForwardResolution = FastForwardResolutionMode::Auto;
 #ifdef __ANDROID__
 	SettingsWrapEntry(PanelSync);
 #endif

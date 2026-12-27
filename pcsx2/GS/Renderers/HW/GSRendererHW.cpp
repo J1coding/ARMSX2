@@ -3154,6 +3154,8 @@ void GSRendererHW::SwSpriteRender()
 
 	if (texture_mapping_enabled && !g_texture_cache->InvalidateLocalMem(spo, GSVector4i(sx, sy, sx + w, sy + h)))
 		return;
+	if (texture_mapping_enabled)
+		m_mem.BeforeAccess(spo, GSVector4i(sx, sy, sx + w, sy + h));
 	// Held words under the frame go in before the frame is read or written in part.
 	g_texture_cache->MaterialiseHeldPages(dpo.bp(), dpo.bw(), dpo.psm(), GSVector4i(dx, dy, dx + w, dy + h));
 
@@ -9344,16 +9346,37 @@ bool GSRendererHW::IsOpaqueDerived()
 	return ALPHA.IsOpaque(amin, amax);
 }
 
+__ri bool GSRendererHW::IsBlackPaletteSource(const GSTextureCache::Source* tex)
+{
+	const GIFRegALPHA& alpha = m_context->ALPHA;
+	if (!tex || !PRIM->TME || !PRIM->ABE || GSLocalMemory::m_psm[m_cached_ctx.TEX0.PSM].pal == 0 ||
+		alpha.A != 0 || alpha.B != 1 || alpha.C != 0 || alpha.D != 1 || !m_draw_env->COLCLAMP.CLAMP)
+	{
+		return false;
+	}
+
+	// HIGHLIGHT adds the vertex alpha to the colour, and a replacement texture has colours of its own.
+	if ((PRIM->FGE && m_draw_env->FOGCOL.U32[0] != 0) ||
+		(m_cached_ctx.TEX0.TFX != TFX_MODULATE && m_cached_ctx.TEX0.TFX != TFX_DECAL) ||
+		m_channel_shuffle || m_texture_shuffle || m_mem.m_clut.GetGPUTexture() ||
+		(tex->m_from_hash_cache && tex->m_from_hash_cache->is_replacement))
+	{
+		return false;
+	}
+
+	return DrawAlpha().max > 128 && m_mem.m_clut.IsBlack32();
+}
+
 void GSRendererHW::EmulateBlending(const GSDrawRows::AlphaRange& rt_alpha, DATEOptions& date_options,
-	GSTextureCache::Target* rt, bool can_scale_rt_alpha, bool& new_rt_alpha_scale)
+	GSTextureCache::Target* rt, bool black_palette, bool can_scale_rt_alpha, bool& new_rt_alpha_scale)
 {
 	const GSDrawRows::AlphaRange draw = DrawAlpha();
 	const GIFRegALPHA& ALPHA = m_context->ALPHA;
 	{
-		// PABE: Check condition early as an optimization, no blending when As < 128.
-		// For Cs*As + Cd*(1 - As) if As is 128 then blending can be disabled as well.
+		// PABE writes Cs below 128. At 128 the blend also gives Cs. With a black palette,
+		// Cd * (1 - As) clamps to black above 128 too, so every pixel can write Cs directly.
 		const bool PABE_skip = m_draw_env->PABE.PABE &&
-			((draw.max < 128) || (draw.max == 128 && ALPHA.A == 0 && ALPHA.B == 1 && ALPHA.C == 0 && ALPHA.D == 1));
+			(black_palette || draw.max < 128 || (draw.max == 128 && ALPHA.A == 0 && ALPHA.B == 1 && ALPHA.C == 0 && ALPHA.D == 1));
 
 		// No blending or coverage anti-aliasing so early exit
 		if (PABE_skip || !(NeedsBlending() || IsCoverageAlpha()))
@@ -9385,22 +9408,23 @@ void GSRendererHW::EmulateBlending(const GSDrawRows::AlphaRange& rt_alpha, DATEO
 	GL_INS("HW: Draw AlphaMinMax: %d-%d, RT AlphaMinMax: %d-%d, AFIX: %u", m_vt.m_alpha.min, m_vt.m_alpha.max, rt_alpha.min.ForLog(), rt_alpha.max.ForLog(), AFIX);
 #endif
 
-	// If the colour is modulated to zero or we're not using a texture and the color is zero, we can replace any Cs with 0
-	if ((!PRIM->TME || m_cached_ctx.TEX0.TFX != TFX_DECAL) && (!PRIM->FGE || m_draw_env->FOGCOL.U32[0] == 0) &&
-		((m_vt.m_max.c == GSVector4i::zero()).mask() & 0xfff) == 0xfff)
+	// Kingdom Hearts layers black over the same pixels in one draw. Replacing Cs with zero lets
+	// the blend unit darken the live target instead of reading one copy for the entire draw.
+	// A shader mask restores protected bits after blending. A hardware blend would overwrite them
+	// regardless of whether the palette or the vertices made the source black.
+	const bool black_vertices = (!PRIM->FGE || m_draw_env->FOGCOL.U32[0] == 0) &&
+		(!PRIM->TME || (m_cached_ctx.TEX0.TFX != TFX_DECAL && (m_cached_ctx.TEX0.TFX == TFX_MODULATE || m_vt.m_max.c.a == 0))) &&
+		((m_vt.m_max.c == GSVector4i::zero()).mask() & 0xfff) == 0xfff;
+	if (!m_conf.ps.fbmask && (black_palette || black_vertices))
 	{
-		// If using modulate or is HIGHLIGHT by the vertex alpha is zero, we should be safe to kill it.
-		if (!PRIM->TME || m_cached_ctx.TEX0.TFX == TFX_MODULATE || m_vt.m_max.c.a == 0)
-		{
-			if (m_conf.ps.blend_a == 0)
-				m_conf.ps.blend_a = 2;
+		if (m_conf.ps.blend_a == 0)
+			m_conf.ps.blend_a = 2;
 
-			if (m_conf.ps.blend_b == 0)
-				m_conf.ps.blend_b = 2;
+		if (m_conf.ps.blend_b == 0)
+			m_conf.ps.blend_b = 2;
 
-			if (m_conf.ps.blend_d == 0)
-				m_conf.ps.blend_d = 2;
-		}
+		if (m_conf.ps.blend_d == 0)
+			m_conf.ps.blend_d = 2;
 	}
 	if (m_conf.ps.blend_c == 1)
 	{
@@ -12751,7 +12775,8 @@ bool GSRendererHW::FillStateKeys(GSDrawRows::RegKey& r, GSDrawRows::VarKey& k, c
 	// The source: what it is, its size and its region.
 	if (tex)
 	{
-		k.w[5] = b(tex->m_target, 32) | b(tex->m_target_direct, 33) | b(tex->m_palette != nullptr, 34) | b(tex->IsFromTarget(), 35) |
+		k.w[5] = b(prep.black_palette, 0) |
+		         b(tex->m_target, 32) | b(tex->m_target_direct, 33) | b(tex->m_palette != nullptr, 34) | b(tex->IsFromTarget(), 35) |
 		         b(tex->m_texture->IsDepthLike(), 36) | b(tex->m_from_hash_cache && tex->m_from_hash_cache->is_replacement, 37) |
 		         b(tex->m_from_target && tex->m_target_direct && tex->m_from_target->m_rt_alpha_scale, 38) |
 		         b(tex->m_32_bits_fmt, 39) | (static_cast<u64>(tex->m_TEX0.PSM) << 40) | (static_cast<u64>(tex->m_TEX0.TW) << 46) |
@@ -12923,6 +12948,7 @@ bool GSRendererHW::DrawState(GSTextureCache::Target* rt, GSTextureCache::Target*
 
 	RegKey reg;
 	VarKey var;
+	prep.black_palette = IsBlackPaletteSource(tex);
 	const bool keyed = FillStateKeys(reg, var, rt, ds, tex, prep, rtscale, rtsize, rt_unscaled_size);
 	if (keyed && s_mode == Mode::On && !s_stats) [[likely]]
 	{
@@ -13222,7 +13248,8 @@ bool GSRendererHW::DeriveDrawState(GSTextureCache::Target* rt, GSTextureCache::T
 	{
 		const GSDrawRows::AlphaRange blend_range{{blend_alpha_min, GSDrawRows::BLEND_MIN, &m_alpha_asked},
 			{blend_alpha_max, GSDrawRows::BLEND_MAX, &m_alpha_asked}};
-		EmulateBlending(blend_range, date_options, rt, can_scale_rt_alpha, new_scale_rt_alpha);
+		const bool black_palette = prep ? prep->black_palette : IsBlackPaletteSource(tex);
+		EmulateBlending(blend_range, date_options, rt, black_palette, can_scale_rt_alpha, new_scale_rt_alpha);
 	}
 	else
 	{
@@ -13766,6 +13793,34 @@ void GSRendererHW::MaterialiseHeldUnderCopy()
 	g_texture_cache->MaterialiseHeldPages(m_cached_ctx.FRAME.Block(), m_cached_ctx.FRAME.FBW, m_cached_ctx.FRAME.PSM, m_r);
 	if (m_cached_ctx.TEST.ZTE)
 		g_texture_cache->MaterialiseHeldPages(m_cached_ctx.ZBUF.Block(), m_cached_ctx.FRAME.FBW, m_cached_ctx.ZBUF.PSM, m_r);
+}
+
+/// The texels of a level that a draw can reach: the texture, or as far as a region of CLAMP puts them.
+static GSVector4i GetLevelExtent(const GIFRegTEX0& TEX0, const GIFRegCLAMP& CLAMP, u32 level)
+{
+	const auto extent = [level](u32 size_log2, u32 mode, u32 min, u32 max) {
+		const u32 last = (mode == CLAMP_REGION_CLAMP) ? max : (mode == CLAMP_REGION_REPEAT) ? (min | max) : 0;
+		return static_cast<int>(std::max(1u << std::min(size_log2, 10u), (last >> level) + 1));
+	};
+	return GSVector4i(0, 0, extent(TEX0.TW, CLAMP.WMS, CLAMP.MINU, CLAMP.MAXU), extent(TEX0.TH, CLAMP.WMT, CLAMP.MINV, CLAMP.MAXV));
+}
+
+void GSRendererHW::BeforeCPUDraw(const GSVector4i& bbox)
+{
+	if (!m_mem.IsBehind())
+		return;
+	if (PRIM->TME)
+	{
+		const u32 last = IsMipMapActive() ? static_cast<u32>(m_context->TEX1.MXL) : 0;
+		for (u32 i = 0; i <= last; i++)
+		{
+			const GIFRegTEX0 TEX0 = i ? GetTex0Layer(i) : m_context->TEX0;
+			m_mem.BeforeAccess(TEX0.TBP0, TEX0.TBW, TEX0.PSM, GetLevelExtent(TEX0, m_context->CLAMP, i));
+		}
+	}
+	m_mem.BeforeAccess(m_context->offset.fb, bbox);
+	if (m_context->TEST.ZTE || !m_context->ZBUF.ZMSK)
+		m_mem.BeforeAccess(m_context->offset.zb, bbox);
 }
 
 void GSRendererHW::MaterialiseHeldLocalMemory()

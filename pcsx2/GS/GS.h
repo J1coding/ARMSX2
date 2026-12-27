@@ -153,6 +153,11 @@ void GSDrainBackQueue();
 // (a paused game draws no frames, and an open dump refuses the next request).
 void GSStopGSDump(bool close_now = false);
 void GSPresentCurrentFrame();
+
+/// For the GS thread without work: whether a present waits for the GPU (GSDevice::PresentHeld), and a look at it. The look
+/// takes up to a millisecond, or as long as the GPU needs with `at_once`, after which none is held.
+bool GSIsPresentHeld();
+void GSPresentHeld(bool at_once);
 void GSThrottlePresentation();
 void GSGameChanged(const std::string& serial, u32 crc);
 void GSSetPortraitRenderTopAlign(bool enabled);
