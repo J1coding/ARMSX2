@@ -42,6 +42,7 @@ struct SettingsRootView: View {
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
 #if targetEnvironment(macCatalyst)
     @State private var selectedPane: SettingsPane? = .emulator
 #endif
@@ -496,7 +497,7 @@ struct SettingsRootView: View {
             .settingsPageSurface()
             .toolbar {
                 // The bar's own title is always white.
-                if let pane, backgroundActive, settings.appearance.usesDarkText {
+                if let pane, backgroundActive, settings.appearance.usesDarkText, colorSchemeContrast != .increased {
                     ToolbarItem(placement: .principal) {
                         Text(settings.localized(pane.title))
                             .font(.headline)
