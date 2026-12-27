@@ -222,6 +222,11 @@ extension View {
     }
 }
 
+extension EnvironmentValues {
+    /// Increase Contrast and Reduce Transparency darken the glass and the background, where a light theme's dark text can't be read.
+    var isBackgroundDarkened: Bool { accessibilityReduceTransparency || colorSchemeContrast == .increased }
+}
+
 /// Black or white, whichever reads better on the accent.
 func onAccent(_ accent: Color) -> Color {
     var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0

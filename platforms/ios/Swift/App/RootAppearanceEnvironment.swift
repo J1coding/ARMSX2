@@ -7,11 +7,10 @@ struct RootAppearanceEnvironment: ViewModifier {
     @State private var settings = SettingsStore.shared
     @State private var frameRates = UIFrameRateSettings.shared
     @State private var gameCoverThemePreview = GameCoverThemePreviewStore.shared
-    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+    @Environment(\.isBackgroundDarkened) private var isBackgroundDarkened
 
-    /// Increase Contrast turns the glass and the background dark, where a light theme's dark text can't be read.
     private func readable(_ text: Color) -> Color {
-        colorSchemeContrast == .increased && onAccent(text) == .white ? .white : text
+        isBackgroundDarkened && onAccent(text) == .white ? .white : text
     }
 
     private var coverPreviewAccentColor: Color {
