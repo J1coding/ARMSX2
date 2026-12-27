@@ -155,8 +155,9 @@ fi
 
 XCODEBUILD_ACTION=(CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build)
 if [[ "$APP_STORE_EXPORT" == 1 ]]; then
-	rm -rf "$ARCHIVE_PATH"
-	XCODEBUILD_ACTION=(${PROVISIONING_UPDATES[@]+"${PROVISIONING_UPDATES[@]}"} ${ASC_AUTH[@]+"${ASC_AUTH[@]}"} -archivePath "$ARCHIVE_PATH" archive)
+	rm -rf "$ARCHIVE_PATH" "${APP_PATH%/*}"/*.dSYM
+	# CMake turns this off for Release, and then Xcode makes no dSYM to read a crash report with. The archive's app is still stripped.
+	XCODEBUILD_ACTION=(GCC_GENERATE_DEBUGGING_SYMBOLS=YES ${PROVISIONING_UPDATES[@]+"${PROVISIONING_UPDATES[@]}"} ${ASC_AUTH[@]+"${ASC_AUTH[@]}"} -archivePath "$ARCHIVE_PATH" archive)
 fi
 
 set +e
@@ -182,6 +183,10 @@ if [[ "$XCODEBUILD_STATUS" -ne 0 ]]; then
 fi
 
 if [[ "$APP_STORE_EXPORT" == 1 ]]; then
+	# CMake's project puts them beside the app, where an archive doesn't look.
+	for dsym in ARMSX2iOS.app.dSYM ${ARMSX2_DISCORD_SDK:+ARMSX2Discord.framework.dSYM}; do
+		cp -R "${APP_PATH%/*}/$dsym" "$ARCHIVE_PATH/dSYMs/$dsym"
+	done
 	rm -rf "$EXPORT_DIR"
 	mkdir -p "$EXPORT_DIR"
 	cat > "$BUILD_DIR/ExportOptions.plist" <<EOF
