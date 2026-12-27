@@ -519,7 +519,11 @@ private extension MenuAudioPackManager.Sound {
         case .launchGame:
             return "Launch Game"
         case .noJIT:
+#if ARMSX2_APP_STORE
+            return ""
+#else
             return "No JIT"
+#endif
         }
     }
 }

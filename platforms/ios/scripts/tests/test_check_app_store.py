@@ -48,7 +48,13 @@ def _make_clean_bundle(root, info=None, binary_bytes=b"clean binary payload"):
     }
     with open(app / "PrivacyInfo.xcprivacy", "wb") as fh:
         plistlib.dump(privacy, fh)
+    _write_texts(app, {"Settings": "Einstellungen"})
     return app
+
+
+def _write_texts(app, texts):
+    (app / "de.lproj").mkdir(exist_ok=True)
+    (app / "de.lproj" / "Localizable.strings").write_bytes(plistlib.dumps(texts, fmt=plistlib.FMT_BINARY))
 
 
 def _mock_run(nm_output=b"_printf\n_malloc\n", otool_output=b"    ret\n"):
@@ -202,11 +208,30 @@ class CheckAppStoreTests(unittest.TestCase):
     def test_a_build_with_ps2_mode_may_name_it(self):
         with tempfile.TemporaryDirectory() as tmp:
             app = _make_clean_bundle(tmp)
-            (app / "de.lproj").mkdir()
-            (app / "de.lproj" / "Localizable.strings").write_bytes(plistlib.dumps({"PS2 Mode": "PS2-Modus"}))
-            self.assertEqual(len(list(check_app_store.check_bundle(str(app), _clean_info()))), 1)
+            _write_texts(app, {"PS2 Mode": "PS2-Modus"})
+            self.assertEqual(len(self._texts(app)), 1)
             (app / "icon_shapes.txt").write_bytes(b"")
-            self.assertEqual(list(check_app_store.check_bundle(str(app), _clean_info())), [])
+            self.assertEqual(self._texts(app), [])
+
+    @staticmethod
+    def _texts(app):
+        return list(check_app_store.check_texts(str(app), str(app / "ARMSX2iOS")))
+
+    def test_language_files_hold_no_texts_of_what_the_build_leaves_out(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app = _make_clean_bundle(tmp, binary_bytes=b"Without JIT, VU1 is exact.")
+            for texts, found in (
+                ({"Without JIT, VU1 is exact.": "Ohne JIT ist VU1 genau."}, 0),
+                ({"Index jitter": "Schwankung"}, 0),
+                ({"JIT Off": "JIT aus"}, 1),
+                ({"Open it": "\u00d6ffne StikDebug"}, 1),
+                ({"Tip the creator \u2197": "Trinkgeld \u2197"}, 1),
+                ({"From the Apollo Save Database.": "Von dort."}, 1),
+            ):
+                _write_texts(app, texts)
+                self.assertEqual(len(self._texts(app)), found, texts)
+            (app / "de.lproj" / "Localizable.strings").unlink()
+            self.assertEqual(len(self._texts(app)), 1)
 
     def test_dirty_synthetic_bundle_fails_main(self):
         xml = plistlib.dumps({"com.apple.developer.kernel.extended-virtual-addressing": True})
@@ -215,8 +240,7 @@ class CheckAppStoreTests(unittest.TestCase):
             info = _clean_info()
             info["LSApplicationQueriesSchemes"] = ["AltStore"]
             app = _make_clean_bundle(tmp, info=info, binary_bytes=b"LiveContainer")
-            (app / "de.lproj").mkdir()
-            (app / "de.lproj" / "Localizable.strings").write_bytes(plistlib.dumps({"PS2 Mode": "PS2-Modus"}))
+            _write_texts(app, {"PS2 Mode": "PS2-Modus"})
             out = io.StringIO()
             with (
                 mock.patch.object(

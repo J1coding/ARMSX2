@@ -564,6 +564,7 @@ struct GameScreenView: View {
 
     @ViewBuilder
     private var noJITLabel: some View {
+#if !ARMSX2_APP_STORE
         if noJITFallbackActive {
             Text(settings.localized("No JIT"))
                 .font(.caption.weight(.semibold))
@@ -574,6 +575,7 @@ struct GameScreenView: View {
                 .allowsHitTesting(false)
                 .accessibilityLabel(settings.localized("No JIT mode"))
         }
+#endif
     }
 
     private func enterEmulationOnlyModeIfReady() {

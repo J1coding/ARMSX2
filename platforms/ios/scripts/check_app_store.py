@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail when an App Store app still holds JIT code, private calls or sideload settings.
+"""Fail when an App Store app still holds JIT code, private calls, sideload settings or texts about them.
 
     python3 check_app_store.py <ARMSX2iOS.app> [<project.pbxproj>]
 
@@ -24,7 +24,7 @@ STRINGS = (
     "xpc_pipe_", "/var/jb", "iokit.framework/iokit", "pthread_jit_write_protect_np",
     "stikdebug", "stikjit", "stosdebug", "livecontainer", "altstore", "sidestore",
     "jit script", "after the jit", "match the stikdebug", "map_jit_probe",
-    "jit session expired",
+    "jit session expired", "apollo save database", "tip the creator",
 )
 ENTITLEMENTS = (
     "cs.allow-jit", "allow-unsigned-executable-memory", "dynamic-codesigning",
@@ -64,18 +64,32 @@ def check_bundle(app, info):
         yield "version %r is not only numbers and dots" % version
     if not os.path.exists(os.path.join(app, "Assets.car")):
         yield "no Assets.car"
-    # Only a build with PS2 Mode has the list.
-    if not os.path.exists(os.path.join(app, "icon_shapes.txt")):
-        for table in sorted(glob.glob(os.path.join(app, "*.lproj", "Localizable.strings"))):
-            with open(table, "rb") as fh:
-                if b"PS2 Mode" in fh.read():
-                    yield "%s names PS2 Mode, which it doesn't have" % os.path.relpath(table, app)
     try:
         with open(os.path.join(app, "PrivacyInfo.xcprivacy"), "rb") as fh:
             declared = {t["NSPrivacyAccessedAPIType"] for t in plistlib.load(fh)["NSPrivacyAccessedAPITypes"]}
         yield from ("PrivacyInfo.xcprivacy lacks " + c for c in sorted(PRIVACY - declared))
     except FileNotFoundError:
         yield "no PrivacyInfo.xcprivacy"
+
+
+def check_texts(app, binary):
+    tables = sorted(glob.glob(os.path.join(app, "*.lproj", "*.strings")))
+    if not tables:
+        yield "no language files, so their texts cannot be checked"
+    with open(binary, "rb") as fh:
+        code = fh.read()
+    # Only a build with PS2 Mode has the list.
+    ps2_mode = os.path.exists(os.path.join(app, "icon_shapes.txt"))
+    for table in tables:
+        name = os.path.relpath(table, app)
+        with open(table, "rb") as fh:
+            texts = plistlib.load(fh)
+        every = "\n".join([*texts, *texts.values()])
+        yield from ("%s holds the text %r" % (name, s) for s in STRINGS if s in every.lower())
+        yield from ("%s has %r, which the app never shows" % (name, key) for key in texts
+                    if re.search(r"\bJIT\b", key) and key.encode() not in code)
+        if not ps2_mode and "PS2 Mode" in every:
+            yield "%s names PS2 Mode, which it doesn't have" % name
 
 
 def check_entitlements(app, project):
@@ -105,9 +119,11 @@ def main(argv):
     app = bundle_path(argv[0])
     with open(os.path.join(app, "Info.plist"), "rb") as fh:
         info = plistlib.load(fh)
+    binary = os.path.join(app, info["CFBundleExecutable"])
     problems = [
-        *check_binary(os.path.join(app, info["CFBundleExecutable"])),
+        *check_binary(binary),
         *check_bundle(app, info),
+        *check_texts(app, binary),
         *check_entitlements(app, argv[1] if len(argv) == 2 else None),
     ]
     for problem in problems:

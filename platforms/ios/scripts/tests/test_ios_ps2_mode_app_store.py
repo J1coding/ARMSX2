@@ -11,24 +11,13 @@ from pathlib import Path
 
 from ios_source import IOS_ROOT, SWIFT, block, read, swift, without_comments
 
+sys.path.insert(0, str(IOS_ROOT / "scripts"))
+import app_store_strings  # noqa: E402
+
 
 def built(text, ps2_mode=True, app_store=True):
     """The lines of a Swift file which a build compiles."""
-    switches = {"ARMSX2_PS2_MODE": ps2_mode, "ARMSX2_APP_STORE": app_store}
-    kept, stack = [], []
-    for line in without_comments(text).split("\n"):
-        word = line.strip()
-        if word.startswith("#if"):
-            gate = re.fullmatch(r"#if (!?)(\w+)", word)
-            on = switches.get(gate[2]) if gate else None
-            stack.append(on if on is None else on != bool(gate[1]))
-        elif word.startswith("#else") and stack[-1] is not None:
-            stack[-1] = not stack[-1]
-        elif word.startswith("#endif"):
-            stack.pop()
-        elif False not in stack:
-            kept.append(line)
-    return "\n".join(kept)
+    return app_store_strings.built(without_comments(text), {"ARMSX2_PS2_MODE": ps2_mode, "ARMSX2_APP_STORE": app_store})
 
 
 class TestPS2ModeAppStore(unittest.TestCase):
@@ -37,6 +26,8 @@ class TestPS2ModeAppStore(unittest.TestCase):
         self.assertEqual(built(text).split(), ["a", "b", "c", "e"])
         self.assertEqual(built(text, app_store=False).split(), ["a", "b", "c", "f", "e"])
         self.assertEqual(built(text, ps2_mode=False).split(), ["a", "d", "e"])
+        text = "#ifdef ARMSX2_APP_STORE\na\n#else\nb\n#endif\n#ifndef ARMSX2_APP_STORE\nc\n#elif X\nd\n#else\ne\n#endif"
+        self.assertEqual(built(text).split(), ["a", "d", "e"])
 
     def test_sources_are_empty_without_ps2_mode(self):
         files = sorted((SWIFT / "PS2Mode").glob("*.swift"))
@@ -108,19 +99,23 @@ class TestPS2ModeAppStore(unittest.TestCase):
         for name in ("PS2Textures.swift", "TextureBrowserView.swift", "TexturePackPage.swift"):
             self.assertIn("Tip the creator", built(read(swift(name)), app_store=False), name)
 
-    def test_the_catalogue_without_ps2_mode_only_loses_its_texts(self):
+    def test_the_app_store_catalogue_only_loses_texts_of_code_it_leaves_out(self):
         source = SWIFT.parent / "assets/resources/Localizable.xcstrings"
-        with tempfile.TemporaryDirectory() as folder:
-            output = Path(folder) / "Localizable.xcstrings"
-            subprocess.run([sys.executable, SWIFT.parent / "scripts/app_store_strings.py", source, output], check=True)
-            before, after = (json.loads(read(path)) for path in (source, output))
-        left_out = before["strings"].keys() - after["strings"].keys()
-        self.assertIn("PS2 Mode", left_out)
-        self.assertIn("Leave the Browser?", left_out)
-        rest = "".join(read(path) for path in SWIFT.rglob("*.swift") if "PS2Mode" not in path.parts)
-        self.assertEqual([key for key in left_out if "PS2 Mode" not in key and f'"{key}"' in rest], [])
-        self.assertEqual(before | {"strings": {}}, after | {"strings": {}})
-        self.assertTrue(all(before["strings"][key] == value for key, value in after["strings"].items()))
+        before = json.loads(read(source))
+        for ps2_mode in (True, False):
+            with tempfile.TemporaryDirectory() as folder:
+                output = Path(folder) / "Localizable.xcstrings"
+                subprocess.run([sys.executable, SWIFT.parent / "scripts/app_store_strings.py", source, output,
+                                *["--ps2-mode"] * ps2_mode], check=True)
+                after = json.loads(read(output))
+            left_out = before["strings"].keys() - after["strings"].keys()
+            self.assertLessEqual({"Tip the creator ↗", "JIT Script", "From the Apollo Save Database."}, left_out)
+            for key in ("PS2 Mode", "Leave the Browser?"):
+                self.assertEqual(key in left_out, not ps2_mode)
+            rest = "".join(built(read(path), ps2_mode) for path in SWIFT.rglob("*.swift"))
+            self.assertEqual([key for key in left_out if (ps2_mode or "PS2 Mode" not in key) and f'"{key}"' in rest], [])
+            self.assertEqual(before | {"strings": {}}, after | {"strings": {}})
+            self.assertTrue(all(before["strings"][key] == value for key, value in after["strings"].items()))
 
 
 if __name__ == "__main__":

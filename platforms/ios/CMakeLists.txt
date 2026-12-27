@@ -716,12 +716,16 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
 	file(GLOB_RECURSE IOS_UPSCALE_RESOURCES "${ARMSX2_SHARED_RESOURCES}/upscale/*")
 	armsx2_require_files(IOS_UPSCALE_RESOURCES)
 	set(IOS_STRING_CATALOG "${CMAKE_SOURCE_DIR}/assets/resources/Localizable.xcstrings")
-	if(ARMSX2_APP_STORE AND NOT ARMSX2_PS2_MODE)
+	if(ARMSX2_APP_STORE)
 		# App Review reads the texts of a feature that isn't there too.
 		set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${IOS_STRING_CATALOG}")
+		set(IOS_STRING_OPTIONS "")
+		if(ARMSX2_PS2_MODE)
+			set(IOS_STRING_OPTIONS --ps2-mode)
+		endif()
 		execute_process(
 			COMMAND ${ARMSX2_PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/app_store_strings.py
-				"${IOS_STRING_CATALOG}" "${CMAKE_BINARY_DIR}/Localizable.xcstrings"
+				"${IOS_STRING_CATALOG}" "${CMAKE_BINARY_DIR}/Localizable.xcstrings" ${IOS_STRING_OPTIONS}
 			COMMAND_ERROR_IS_FATAL ANY
 		)
 		set(IOS_STRING_CATALOG "${CMAKE_BINARY_DIR}/Localizable.xcstrings")

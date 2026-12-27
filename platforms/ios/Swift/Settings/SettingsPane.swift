@@ -153,7 +153,11 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .emulationOnly:
             return "Emulation-Only Mode"
         case .jitStatus:
+#if ARMSX2_APP_STORE
+            return ""
+#else
             return "JIT Status"
+#endif
         case .compressGames:
             return "Compress Games"
         case .graphicsScreen:

@@ -11,6 +11,10 @@ enum SettingsHelp {
 #else
     private static let jitTexts: [String: String] = [
         "Auto-open StikDebug/StosDebug": "Opens StikDebug or StosDebug for you when a game needs JIT and it is off. It waits a while before trying again.",
+        "EE Core": "The PS2's main CPU. JIT translates its code ahead and is far faster. Interpreter runs one instruction at a time and is only for finding a bug.",
+        "IOP": "The PS2's input and output CPU, for discs, controllers and memory cards. JIT is far faster than Interpreter.",
+        "VU0": "Vector unit 0, used for game maths and physics. JIT is far faster than Interpreter.",
+        "VU1": "Vector unit 1, which prepares the 3D graphics. JIT is far faster. Interpreter here alone fixes some games that crash or look wrong.",
     ]
 #endif
 
@@ -110,10 +114,6 @@ enum SettingsHelp {
         "Skipdraw End": skipdraw,
 
         // CPU and Speedhacks
-        "EE Core": "The PS2's main CPU. JIT translates its code ahead and is far faster. Interpreter runs one instruction at a time and is only for finding a bug.",
-        "IOP": "The PS2's input and output CPU, for discs, controllers and memory cards. JIT is far faster than Interpreter.",
-        "VU0": "Vector unit 0, used for game maths and physics. JIT is far faster than Interpreter.",
-        "VU1": "Vector unit 1, which prepares the 3D graphics. JIT is far faster. Interpreter here alone fixes some games that crash or look wrong.",
         "EE FPU Round Mode": roundMode,
         "VU0 Round Mode": roundMode,
         "VU1 Round Mode": roundMode,
