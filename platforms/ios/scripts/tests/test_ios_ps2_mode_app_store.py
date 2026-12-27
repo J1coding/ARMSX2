@@ -102,6 +102,12 @@ class TestPS2ModeAppStore(unittest.TestCase):
                 self.assertEqual(len(re.findall(r"^\s*layoutItems$", bar, re.M)), 1)
                 self.assertEqual(bar.count("PS2Mode.shared.enter()"), int(ps2_mode))
 
+    def test_the_app_store_build_has_no_tip_link(self):
+        for path in SWIFT.rglob("*.swift"):
+            self.assertNotIn("Tip the creator", built(read(path)), path.name)
+        for name in ("PS2Textures.swift", "TextureBrowserView.swift", "TexturePackPage.swift"):
+            self.assertIn("Tip the creator", built(read(swift(name)), app_store=False), name)
+
     def test_the_catalogue_without_ps2_mode_only_loses_its_texts(self):
         source = SWIFT.parent / "assets/resources/Localizable.xcstrings"
         with tempfile.TemporaryDirectory() as folder:

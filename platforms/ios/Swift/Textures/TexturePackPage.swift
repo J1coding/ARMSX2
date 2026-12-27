@@ -149,11 +149,13 @@ struct TexturePackPage: View {
         linkTile("source", title: settings.localized("Source ↗"), url: pack.source) {
             gradient(sourceColours(pack.source), icon: "arrow.up.right.square")
         }
+#if !ARMSX2_APP_STORE
         if let tip = lead?.tip {
             linkTile("tip", title: settings.localized("Tip the creator ↗"), url: tip) {
                 gradient([Color(red: 0.85, green: 0.23, blue: 0.45), Color(red: 1, green: 0.61, blue: 0.33)], icon: "heart.fill")
             }
         }
+#endif
         if let socials = lead?.socials {
             let youtube = ["youtube.com", "youtu.be"].contains(host(socials))
             linkTile("socials", title: settings.localized("Socials ↗"), url: socials) {

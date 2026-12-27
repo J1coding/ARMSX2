@@ -320,9 +320,12 @@ struct TextureBrowserView: View {
             }
         }
         Button { openURL(pack.source) } label: { Label(settings.localized("Source ↗"), systemImage: "link") }
+#if !ARMSX2_APP_STORE
+        // App Review wants a tip to a creator to be an in-app purchase.
         if let tip = pack.lead?.tip {
             Button { openURL(tip) } label: { Label(settings.localized("Tip the creator ↗"), systemImage: "heart") }
         }
+#endif
         if let socials = pack.lead?.socials {
             Button { openURL(socials) } label: { Label(settings.localized("Socials ↗"), systemImage: "person.2") }
         }

@@ -172,7 +172,9 @@ final class PS2Textures {
         list.append(Self.link("texpack.source", ps2Text("Source ↗"), pack.source))
         for (index, creator) in pack.creators.enumerated() {
             if let page = creator.page { list.append(Self.link("texpack.creator\(index)", creator.name, page)) }
+#if !ARMSX2_APP_STORE
             if let tip = creator.tip { list.append(Self.link("texpack.tip\(index)", "\(ps2Text("Tip the creator ↗")): \(creator.name)", tip)) }
+#endif
             if let socials = creator.socials {
                 list.append(Self.link("texpack.socials\(index)", "\(ps2Text("Socials ↗")): \(creator.name)", socials))
             }
