@@ -152,6 +152,7 @@ set(pcsx2Sources
 	GSPace.cpp
 	GameList.cpp
 	GamePanels/GamePanels.cpp
+	GamePanels/Copies.cpp
 	GamePanels/GamePanelArt.cpp
 	GamePanels/GrandTheftAuto.cpp
 	GamePanels/GodOfWar.cpp
@@ -163,6 +164,25 @@ set(pcsx2Sources
 	GamePanels/Jak.cpp
 	GamePanels/JakX.cpp
 	GamePanels/Katamari.cpp
+	GamePanels/Ultraman.cpp
+	GamePanels/Fifa.cpp
+	GamePanels/WarriorWithin.cpp
+	GamePanels/TekkenFour.cpp
+	GamePanels/HotPursuit.cpp
+	GamePanels/JustCause.cpp
+	GamePanels/GuitarHero.cpp
+	GamePanels/KungFuPanda.cpp
+	GamePanels/FatalFrame.cpp
+	GamePanels/SmackDown.cpp
+	GamePanels/Budokai.cpp
+	GamePanels/BurnoutRevenge.cpp
+	GamePanels/Nascar.cpp
+	GamePanels/Bully.cpp
+	GamePanels/Dokapon.cpp
+	GamePanels/WrathOfCortex.cpp
+	GamePanels/PaRappa.cpp
+	GamePanels/TekkenTag.cpp
+	GamePanels/Tenkaichi.cpp
 	GamePanels/Sly3.cpp
 	GamePanels/SlyCooper.cpp
 	GamePanels/UltimateAlliance.cpp
@@ -371,6 +391,7 @@ set(pcsx2Headers
 	GamePanels/Enlarge.h
 	GamePanels/GuestMemory.h
 	GamePanels/ModelPicture.h
+	GamePanels/GodOfWarLevel.h
 	GamePanels/Snowblind.h
 	GamePanels/Atlus.h
 	GamePanels/NeedForSpeed.h
@@ -813,6 +834,7 @@ set(pcsx2GSSources
 	GS/GSPerfMon.cpp
 	GS/GSPng.cpp
 	GS/GSRingHeap.cpp
+	GS/GSLateReads.cpp
 	GS/GSState.cpp
 	GS/GSTables.cpp
 	GS/GSUtil.cpp
@@ -901,6 +923,7 @@ set(pcsx2GSHeaders
 	GS/GSPng.h
 	GS/GSRingHeap.h
 	GS/GSSpriteCover.h
+	GS/GSLateReads.h
 	GS/GSState.h
 	GS/GSVertexKick.h
 	GS/GSVertexKickKernel.h
@@ -963,6 +986,7 @@ set(pcsx2GSHeaders
 	GS/Renderers/HW/GSDrawAlphaMask.h
 	GS/Renderers/HW/GSDrawLog.h
 	GS/Renderers/HW/GSHwHack.h
+	GS/Renderers/HW/GSDepthWindow.h
 	GS/Renderers/HW/GSLineRuns.h
 	GS/Renderers/HW/GSBurstMemo.h
 	GS/Renderers/HW/GSDrawRow.h

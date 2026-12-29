@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <string>
 #include <zlib.h>
 
 namespace GamePanels
@@ -36,6 +37,12 @@ namespace GamePanels
 		if (!read(extent.sector, bytes) || Checksum(bytes) != extent.crc)
 			return {};
 		return bytes;
+	}
+
+	bool PublishLetters(const Publish& publish, const char* name, int width, int height, const std::vector<u32>& image,
+		const std::vector<Letter>& letters)
+	{
+		return PublishNumbers(publish, (std::string(name) + " letters").c_str(), letters) && publish(name, width, height, -1, image);
 	}
 
 	bool PublishTim2(std::span<const u8> data, const char* name, const Publish& publish)
@@ -90,6 +97,52 @@ namespace GamePanels
 				return {};
 		}
 		return found;
+	}
+
+	std::vector<AfsFile> AfsFiles(const SectorReader& read, std::string_view path)
+	{
+		const DiscFile archive = FindFile(read, path);
+		constexpr u32 sector = 2048, limit = 8192;
+		Buffer table(8);
+		if (!archive.sector || archive.size < table.size() || !read(archive.sector, table) || std::memcmp(table.data(), "AFS\0", 4))
+			return {};
+		const u32 count = Word(table.data() + 4);
+		if (!count || count > limit || 16 + count * 8 > archive.size || archive.sector > ~0u - (archive.size - 1) / sector)
+			return {};
+		table.resize(16 + count * 8);
+		if (!read(archive.sector, table))
+			return {};
+		// The name directory follows the file data. Its address is after the list or just before the first file.
+		const u32 first = Word(&table[8]);
+		if (first < table.size() || first % sector || first > archive.size)
+			return {};
+		constexpr u32 row = 48;
+		Buffer tail(sector);
+		const u8* info = &table[8 + count * 8];
+		if (!Word(info))
+		{
+			if (!read(archive.sector + first / sector - 1, tail))
+				return {};
+			info = &tail[sector - 8];
+		}
+		const u32 names = Word(info);
+		if (names < first || names % sector || names > archive.size || count * row > archive.size - names || Word(info + 4) != count * row)
+			return {};
+		Buffer directory(count * row);
+		if (!read(archive.sector + names / sector, directory))
+			return {};
+		std::vector<AfsFile> files(count);
+		for (u32 i = 0; i < count; i++)
+		{
+			const u32 offset = Word(&table[8 + i * 8]), size = Word(&table[12 + i * 8]);
+			if (!size)
+				continue;
+			if (offset < first || offset % sector || offset > names || size > names - offset)
+				return {};
+			const char* name = reinterpret_cast<const char*>(&directory[i * row]);
+			files[i] = {archive.sector + offset / sector, size, std::string(name, std::find(name, name + 32, '\0'))};
+		}
+		return files;
 	}
 
 	int Position(int x, int y, int width, int depth)
@@ -182,7 +235,7 @@ namespace GamePanels
 		for (int i = 0; i < colours; i++)
 		{
 			// In a palette of 256 the GS swaps the second and the third 8 of every 32 colours.
-			int from = colours == 256 ? (i & ~24) | ((i & 8) << 1) | ((i & 16) >> 1) : i;
+			int from = colours == 256 && t.layout != Layout::Indexed ? (i & ~24) | ((i & 8) << 1) | ((i & 16) >> 1) : i;
 			const int stride = PaletteWidth(t);
 			if (PaletteInGraphics(t))
 				from = Position(from % stride, from / stride, stride, 32);
@@ -220,7 +273,7 @@ namespace GamePanels
 			for (int x = 0; x < t.width; x++)
 			{
 				int p = y * width + x;
-				if (t.layout != Layout::Linear)
+				if (t.layout != Layout::Linear && t.layout != Layout::Indexed)
 					p = Position(x, y, width, IsHigh(t) ? 32 : t.depth);
 				if (!sent.empty())
 				{

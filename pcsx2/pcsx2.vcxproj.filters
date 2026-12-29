@@ -656,6 +656,9 @@
     <ClCompile Include="GamePanels\GamePanels.cpp">
       <Filter>System</Filter>
     </ClCompile>
+    <ClCompile Include="GamePanels\Copies.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
     <ClCompile Include="GamePanels\GamePanelArt.cpp">
       <Filter>System</Filter>
     </ClCompile>
@@ -687,6 +690,63 @@
       <Filter>System</Filter>
     </ClCompile>
     <ClCompile Include="GamePanels\Katamari.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\Ultraman.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\Fifa.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\WarriorWithin.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\TekkenFour.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\HotPursuit.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\JustCause.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\GuitarHero.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\KungFuPanda.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\FatalFrame.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\SmackDown.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\Budokai.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\BurnoutRevenge.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\Nascar.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\Bully.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\Dokapon.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\WrathOfCortex.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\PaRappa.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\TekkenTag.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\Tenkaichi.cpp">
       <Filter>System</Filter>
     </ClCompile>
     <ClCompile Include="GamePanels\Sly3.cpp">
@@ -2228,6 +2288,9 @@
     <ClInclude Include="GamePanels\ModelPicture.h">
       <Filter>System</Filter>
     </ClInclude>
+    <ClInclude Include="GamePanels\GodOfWarLevel.h">
+      <Filter>System</Filter>
+    </ClInclude>
     <ClInclude Include="GamePanels\Snowblind.h">
       <Filter>System</Filter>
     </ClInclude>
@@ -3642,6 +3705,9 @@
       <Filter>System\Ps2\GS\Renderers\Hardware</Filter>
     </ClInclude>
     <ClInclude Include="GS\Renderers\HW\GSBurstMemo.h">
+      <Filter>System\Ps2\GS\Renderers\Hardware</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\HW\GSDepthWindow.h">
       <Filter>System\Ps2\GS\Renderers\Hardware</Filter>
     </ClInclude>
     <ClInclude Include="GS\Renderers\HW\GSDrawRow.h">
