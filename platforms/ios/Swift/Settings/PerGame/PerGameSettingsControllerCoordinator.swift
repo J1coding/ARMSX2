@@ -331,7 +331,7 @@ final class PerGameSettingsControllerCoordinator {
             return [
                 "per-game.fixes.core-fixes",
                 "per-game.fixes.graphics-fixes",
-            ] + (draft.coreFixesOn ? SettingsStore.gameFixOptions.map { "per-game.fixes.\($0.key)" } : [])
+            ] + SettingsStore.gameFixOptions.map { "per-game.fixes.\($0.key)" }
 
         case .textures:
             return textureControllerTargets + (editable ? [

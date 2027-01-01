@@ -63013,71 +63013,6 @@
         }
       }
     },
-    "Turn on GameDB Core Fixes to use these." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "فعّل إصلاحات النواة من GameDB لاستخدامها."
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "بۆ بەکارهێنانی ئەمانە چاکسازییەکانی ناوکی GameDB هەڵبکە."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aktiviere GameDB-Core-Fixes, um diese zu nutzen."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Activa los arreglos principales de GameDB para usarlos."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Activez les correctifs principaux GameDB pour les utiliser."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Attiva le correzioni core GameDB per usarle."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "使うにはGameDBコア修正をオンにしてください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "사용하려면 GameDB 코어 수정을 켜세요."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ative as correções principais do GameDB para usá-las."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "需开启 GameDB 核心修复才能使用。"
-          }
-        }
-      }
-    },
     "Last resort for videos. Can break interactive cutscenes." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -89143,67 +89078,67 @@
         }
       }
     },
-    "Turns on the fixes the game database lists for each game. Many games need them, and the Manual Fixes below need this on." : {
+    "Turns on the fixes the game database lists for each game. Many games need them." : {
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "يفعّل الإصلاحات التي تذكرها قاعدة بيانات الألعاب لكل لعبة. كثير من الألعاب يحتاجها، والإصلاحات اليدوية أدناه تحتاج إلى تفعيله."
+            "value" : "يفعّل الإصلاحات التي تذكرها قاعدة بيانات الألعاب لكل لعبة. كثير من الألعاب يحتاجها."
           }
         },
         "ckb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ئەو چاکسازییانە هەڵدەکات کە بنکەدراوەی یارییەکان بۆ هەر یارییەک لیستیان دەکات. زۆر یاری پێویستیان پێیانە، و چاکسازییە دەستییەکانی خوارەوە پێویستیان بەوەیە ئەمە هەڵکراو بێت."
+            "value" : "ئەو چاکسازییانە هەڵدەکات کە بنکەدراوەی یارییەکان بۆ هەر یارییەک لیستیان دەکات. زۆر یاری پێویستیان پێیانە."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Schaltet die Fixes ein, die die Spieledatenbank für jedes Spiel listet. Viele Spiele brauchen sie, und Manuelle Fixes unten brauchen dies eingeschaltet."
+            "value" : "Schaltet die Fixes ein, die die Spieledatenbank für jedes Spiel listet. Viele Spiele brauchen sie."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Activa los arreglos que la base de datos de juegos indica para cada juego. Muchos juegos los necesitan, y los Arreglos manuales de abajo necesitan esto activado."
+            "value" : "Activa los arreglos que la base de datos de juegos indica para cada juego. Muchos juegos los necesitan."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Active les correctifs que la base de données des jeux liste pour chaque jeu. Beaucoup de jeux en ont besoin, et les Correctifs manuels ci-dessous exigent qu'il soit activé."
+            "value" : "Active les correctifs que la base de données des jeux liste pour chaque jeu. Beaucoup de jeux en ont besoin."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Attiva le correzioni che il database dei giochi elenca per ogni gioco. Molti giochi ne hanno bisogno, e le Correzioni manuali qui sotto richiedono che sia attivo."
+            "value" : "Attiva le correzioni che il database dei giochi elenca per ogni gioco. Molti giochi ne hanno bisogno."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ゲームデータベースがゲームごとに挙げている修正をオンにします。多くのゲームで必要で、下の手動の修正もこれがオンでないと使えません。"
+            "value" : "ゲームデータベースがゲームごとに挙げている修正をオンにします。多くのゲームで必要です。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "게임 데이터베이스가 게임마다 정해 둔 수정을 켭니다. 많은 게임에 필요하며, 아래의 수동 수정도 이것이 켜져 있어야 합니다."
+            "value" : "게임 데이터베이스가 게임마다 정해 둔 수정을 켭니다. 많은 게임에 필요합니다."
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Liga as correções que o banco de dados de jogos lista para cada jogo. Muitos jogos precisam delas, e as Correções manuais abaixo precisam disto ligado."
+            "value" : "Liga as correções que o banco de dados de jogos lista para cada jogo. Muitos jogos precisam delas."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "开启游戏数据库为每个游戏列出的修复。许多游戏需要这些修复，下方的“手动修复”也需要开启此项。"
+            "value" : "开启游戏数据库为每个游戏列出的修复。许多游戏需要这些修复。"
           }
         }
       }

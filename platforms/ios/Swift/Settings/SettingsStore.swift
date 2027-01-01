@@ -218,8 +218,7 @@ final class SettingsStore {
     var autoTune: Bool = false { didSet { commit(Self._autoTuneConfig, autoTune) } }
 
     // ── Manual Game Fixes (EmuCore/Gamefixes/<key>) ──
-    // Dictionary-backed because the 17 fixes are alike; each writes only its own INI key,
-    // and they apply only while GameDB Core Fixes (enableGameFixes) is on.
+    // Dictionary-backed because the 17 fixes are alike; each writes only its own INI key.
     var gameFixes: [String: Bool] = [:]
 
     var renderer: Int = 17 { didSet { commit(Self._rendererConfig, renderer) } }

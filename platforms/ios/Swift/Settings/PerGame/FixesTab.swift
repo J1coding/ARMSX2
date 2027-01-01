@@ -18,9 +18,6 @@ struct FixesTab: View {
                 }
                 PerGameGroup("Manual Fixes", note: draft.restartNote) {
                     PerGameNote("Only for games that need them.", warning: true)
-                    if !draft.coreFixesOn {
-                        PerGameNote("Turn on GameDB Core Fixes to use these.", warning: true)
-                    }
                     ForEach(SettingsStore.gameFixOptions) { option in
                         PerGamePicker(option.label, id: "per-game.fixes.\(option.key)",
                                       selection: Binding(get: { draft.perGameFixes[option.key] ?? -1 },
@@ -30,7 +27,6 @@ struct FixesTab: View {
                             PerGameNote("Last resort for videos. Can break interactive cutscenes.")
                         }
                     }
-                    .disabled(!draft.coreFixesOn)
                 }
             }
             .disabled(!draft.hasGameSettingsIdentity)

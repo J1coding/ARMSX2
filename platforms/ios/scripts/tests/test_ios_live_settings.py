@@ -47,6 +47,14 @@ class CheatsDuringAGame(unittest.TestCase):
                       block(without_comments(bridge_text()), "+ (void)reloadPatches"))
 
 
+class ManualGameFixes(unittest.TestCase):
+    def test_the_game_database_switch_leaves_them_alone(self):
+        """The core applies them with that switch off too, so a greyed out fix kept working."""
+        for name in ("GameFixesSettingsView.swift", "FixesTab.swift"):
+            with self.subTest(name=name):
+                self.assertNotRegex(read(swift(name)), r"disabled\([^)]*(enableGameFixes|coreFixesOn)")
+
+
 class Layouts(unittest.TestCase):
     def test_reset_everything_drops_the_chosen_layout(self):
         reset = block(without_comments(read(swift("SettingsStore+Defaults.swift"))), "func resetAllDefaults(")

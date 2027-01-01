@@ -128,7 +128,7 @@ enum SettingsHelp {
 
         // Game Fixes
         "GameDB PNACH Patches": "Applies the compatibility patches the game database has for games known to need them. Leave it on.",
-        "GameDB Core Fixes": "Turns on the fixes the game database lists for each game. Many games need them, and the Manual Fixes below need this on.",
+        "GameDB Core Fixes": "Turns on the fixes the game database lists for each game. Many games need them.",
         "GameDB Graphics Fixes": "Turning this off drops all automatic graphics fixes. To change one value, use Upscaling Hacks or Hardware Fixes instead: the rest stays automatic. Only Skipdraw needs this off.",
         "VU Add-Sub Hack": "For Tri-Ace games: Star Ocean 3, Radiata Stories and Valkyrie Profile 2.",
         "Extra XGKICK Hack": "Exact timing for the VU's XGKICK. Slower.",

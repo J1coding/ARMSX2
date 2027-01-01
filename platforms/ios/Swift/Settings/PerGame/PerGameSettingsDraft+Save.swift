@@ -90,10 +90,6 @@ extension PerGameSettingsDraft {
         }.count
     }
 
-    var coreFixesOn: Bool {
-        enableGameFixes == -1 ? settings.enableGameFixes : enableGameFixes == 1
-    }
-
     var graphicsFixesOn: Bool {
         enableGameDBHardwareFixes == -1 ? settings.enableGameDBHardwareFixes : enableGameDBHardwareFixes == 1
     }

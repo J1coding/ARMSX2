@@ -12,8 +12,7 @@ struct GameFixesSettingsView: View {
             "settings.emulator.gamedb-core-fixes",
             "settings.emulator.gamedb-graphics-fixes",
             "settings.emulator.gamedb-pnach-patches",
-        ] + (settings.enableGameFixes
-            ? SettingsStore.gameFixOptions.map { "settings.emulator.game-fix.\($0.key)" } : [])
+        ] + SettingsStore.gameFixOptions.map { "settings.emulator.game-fix.\($0.key)" }
     }
 
     var body: some View {
@@ -42,9 +41,6 @@ struct GameFixesSettingsView: View {
 
             SettingsGroup("Manual Fixes", note: "Restart the game to apply.") {
                 SettingsNote("Only for games that need them.", warning: true)
-                if !settings.enableGameFixes {
-                    SettingsNote("Turn on GameDB Core Fixes to use these.", warning: true)
-                }
                 ForEach(SettingsStore.gameFixOptions) { option in
                     SettingsToggle(option.label, id: "settings.emulator.game-fix.\(option.key)",
                                    isOn: Binding(
@@ -55,7 +51,6 @@ struct GameFixesSettingsView: View {
                                        ? "Last resort for videos. Can break interactive cutscenes." : nil,
                                    default: false)
                 }
-                .disabled(!settings.enableGameFixes)
             }
         }
         .navigationTitle(settings.localized("Game Fixes"))
