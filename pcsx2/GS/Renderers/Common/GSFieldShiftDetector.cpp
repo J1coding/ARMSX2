@@ -136,7 +136,7 @@ void GSFieldShiftDetector::Update(
 		ProbeSlot* oldest = nullptr;
 		for (ProbeSlot& slot : m_slots)
 		{
-			if (slot.in_flight && slot.index == m_retire_index)
+			if (slot.in_flight && (!oldest || slot.index < oldest->index))
 				oldest = &slot;
 		}
 
@@ -150,8 +150,8 @@ void GSFieldShiftDetector::Update(
 		}
 
 		const bool ok = Retire(*oldest);
-		m_retire_index++;
-		if (!ok || !m_probing)
+		m_retire_index = oldest->index + 1;
+		if (!ok)
 		{
 			m_cpu_ticks += Common::Timer::GetCurrentValue() - start;
 			return;
@@ -277,8 +277,6 @@ bool GSFieldShiftDetector::Retire(ProbeSlot& slot)
 	slot.in_flight = false;
 
 	Compare(slot);
-	if (!m_probing)
-		return true;
 
 	m_prev.swap(m_cur);
 	m_prev_index = slot.index;
@@ -308,16 +306,10 @@ void GSFieldShiftDetector::Compare(const ProbeSlot& slot)
 		(vote == GSFieldShiftVote::NoShift) ? "no shift" :
 											  ((vote == GSFieldShiftVote::Shift) ? "shift" : "nothing"));
 
+	// One equal pair doesn't decide: a game that shifts can show the same picture twice too.
 	if (vote == GSFieldShiftVote::NoShift)
-	{
 		m_tally.noshift++;
-		// The fields are the same picture by a wide margin. One such pair decides, so a no-shift
-		// game corrects itself as early as possible.
-		if (GSFieldShiftMargin(sample) >= GS_FIELD_SHIFT_DECISIVE_MARGIN)
-			Decide(true, "both fields draw the same picture");
-	}
-	else if (vote == GSFieldShiftVote::Shift)
-	{
+	else if (vote == GSFieldShiftVote::Shift && !m_tally.after_equal)
 		m_tally.shift++;
-	}
+	m_tally.after_equal = vote == GSFieldShiftVote::NoShift;
 }

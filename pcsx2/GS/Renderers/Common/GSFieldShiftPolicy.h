@@ -38,17 +38,13 @@ enum class GSFieldShiftVote
 
 // Below this the frame carries no usable structure at all.
 inline constexpr float GS_FIELD_SHIFT_FLAT_MAD = 0.25f;
-// "No shift" means the fields are the same picture, so the aligned difference should collapse
-// towards zero. Demand a real gap.
+// Equal fields leave almost no aligned difference, so demand a real gap.
 inline constexpr float GS_FIELD_SHIFT_NOSHIFT_MARGIN = 1.5f;
 // A shift game keeps real motion in every alignment, so its margin is small by nature.
 inline constexpr float GS_FIELD_SHIFT_SHIFT_MARGIN = 1.02f;
-// One pair this lopsided decides on its own.
-inline constexpr float GS_FIELD_SHIFT_DECISIVE_MARGIN = 8.0f;
 
-/// Only opposite fields say anything about a between-field shift. Two instances of the same field
-/// are identical on a still screen, which would misread a shift title as no-shift. Dump replays do
-/// not always alternate parity.
+/// Only opposite fields show a shift: the same field twice is equal on a still screen. Dump replays
+/// do not always alternate parity.
 constexpr bool GSFieldShiftPairIsComparable(int prev_parity, int cur_parity)
 {
 	return prev_parity != cur_parity;
@@ -96,20 +92,6 @@ inline GSFieldShiftSample GSMeasureFieldShift(
 	return out;
 }
 
-/// How far ahead the winning alignment is. 1.0 means a tie; a large number means the winner is the
-/// only alignment that fits. Returns 0 for a pair with no usable structure.
-inline float GSFieldShiftMargin(const GSFieldShiftSample& s)
-{
-	const float shifted = std::min(s.mad_up, s.mad_down);
-	const float best = std::min(s.mad_aligned, shifted);
-	const float second = std::max(s.mad_aligned, shifted);
-	if (std::max({s.mad_aligned, s.mad_up, s.mad_down}) < GS_FIELD_SHIFT_FLAT_MAD)
-		return 0.0f;
-	if (best <= 0.0f)
-		return GS_FIELD_SHIFT_DECISIVE_MARGIN * 2.0f;
-	return second / best;
-}
-
 inline GSFieldShiftVote GSClassifyFieldShiftPair(const GSFieldShiftSample& s)
 {
 	if (std::max({s.mad_aligned, s.mad_up, s.mad_down}) < GS_FIELD_SHIFT_FLAT_MAD)
@@ -128,6 +110,8 @@ struct GSFieldShiftTally
 {
 	int shift = 0;
 	int noshift = 0;
+	/// The last pair was equal, so the next one may step to a new picture of a 30 fps game.
+	bool after_equal = false;
 
 	int informative() const { return shift + noshift; }
 };

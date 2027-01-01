@@ -79,16 +79,6 @@ TEST(GSFieldShiftPolicy, IdenticalFieldsVoteNoShift)
 	EXPECT_EQ(VoteFor(picture, picture, 0), GSFieldShiftVote::NoShift);
 }
 
-TEST(GSFieldShiftPolicy, IdenticalFieldsAreDecisive)
-{
-	// The margin is what lets a no-shift game correct itself on the first pair instead of waiting
-	// out the whole probe budget.
-	const std::vector<u8> picture = MakePicture(2);
-	const GSFieldShiftSample sample =
-		GSMeasureFieldShift(picture.data(), picture.data(), kCols, kRows, kStep, 0);
-	EXPECT_GE(GSFieldShiftMargin(sample), GS_FIELD_SHIFT_DECISIVE_MARGIN);
-}
-
 TEST(GSFieldShiftPolicy, FieldsOneNativeLineApartVoteShift)
 {
 	const std::vector<u8> prev = MakePicture(3);
