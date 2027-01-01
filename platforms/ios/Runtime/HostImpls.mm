@@ -40,6 +40,7 @@
 #import <UIKit/UIKit.h>
 
 #include "IconsFontAwesome.h"
+#import "ARMSX2Bridge.h"
 #include "IOSRuntime.h"
 #include "PadMacroPlayer.h"
 
@@ -262,7 +263,8 @@ namespace Host
     void RefreshGameListAsync(bool) {}
     bool RequestResetSettings(bool, bool, bool, bool, bool) { return false; }
     void CancelGameListRefresh() {}
-    void RequestVMShutdown(bool, bool, bool) {}
+    // A game that switches the console off ends up here.
+    void RequestVMShutdown(bool, bool, bool) { [ARMSX2Bridge requestVMStop]; }
     void RequestExitBigPicture() {}
     void OnInputDeviceConnected(std::string_view, std::string_view) {}
     void RequestExitApplication(bool) {}

@@ -2,7 +2,7 @@
 
 import unittest
 
-from ios_source import block, read, swift, without_comments
+from ios_source import RUNTIME_DIR, block, read, swift, without_comments
 
 
 APP_STATE = swift("AppState.swift")
@@ -38,6 +38,12 @@ class StopInTheLibrary(unittest.TestCase):
         stop, leaving = block(launch, "func scheduleStopRunningGame(").split("nowRunningRemovalResetTask = Task {")
         self.assertIn("session.stopGame()", stop)
         self.assertNotIn("session.stopGame()", leaving)
+
+
+class TheGameSwitchesTheConsoleOff(unittest.TestCase):
+    def test_it_ends_like_a_stop(self):
+        host = without_comments(read(RUNTIME_DIR / "HostImpls.mm"))
+        self.assertIn("[ARMSX2Bridge requestVMStop]", block(host, "void RequestVMShutdown("))
 
 
 if __name__ == "__main__":
