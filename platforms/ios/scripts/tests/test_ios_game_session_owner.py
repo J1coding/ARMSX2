@@ -2,7 +2,7 @@
 
 import unittest
 
-from ios_source import read, swift, without_comments
+from ios_source import block, read, swift, without_comments
 
 
 APP_STATE = swift("AppState.swift")
@@ -29,6 +29,15 @@ class GameSessionOwnsTheLifecycle(unittest.TestCase):
     def test_app_state_never_reaches_the_session(self):
         """The session calls AppState to change the screen, never the other way."""
         self.assertNotIn("GameSession", self.state)
+
+
+class StopInTheLibrary(unittest.TestCase):
+    def test_the_game_stops_before_the_card_leaves(self):
+        """A game opened while the card was leaving cancelled the stop."""
+        launch = without_comments(read(swift("GameLibraryControllerCoordinator+Launch.swift")))
+        stop, leaving = block(launch, "func scheduleStopRunningGame(").split("nowRunningRemovalResetTask = Task {")
+        self.assertIn("session.stopGame()", stop)
+        self.assertNotIn("session.stopGame()", leaving)
 
 
 if __name__ == "__main__":

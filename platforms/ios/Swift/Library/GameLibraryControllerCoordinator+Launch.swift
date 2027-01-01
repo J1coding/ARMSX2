@@ -474,6 +474,8 @@ extension GameLibraryControllerCoordinator {
         nowRunningCardScale = 1
         nowRunningStatusOpacity = 1
         departingRunningGameName = runningGameName
+        // Before the card leaves, or a game opened meanwhile would find this one still running.
+        session.stopGame()
         withAnimation(.smooth(duration: 0.42, extraBounce: 0.02)) {
             // Enter a visible stopping state immediately after confirmation:
             // play becomes stop, actions dissolve, and both labels morph into
@@ -500,11 +502,8 @@ extension GameLibraryControllerCoordinator {
             try? await Task.sleep(for: .milliseconds(700))
             guard !Task.isCancelled else { return }
 
-            // Stop the VM once the card's departure completes. The invisible
-            // placeholder stays while a drag or deceleration is active, so
-            // removing it cannot move the content under the user's finger.
-            session.stopGame()
-
+            // The invisible placeholder stays while a drag or deceleration is
+            // active, so removing it cannot move the content under the user's finger.
             while library.gameLibraryActivity.isScrolling {
                 try? await Task.sleep(for: .milliseconds(50))
                 guard !Task.isCancelled else { return }

@@ -8,7 +8,6 @@ import SwiftUI
 struct GameLibraryTouchRow: View {
     let game: ISOEntry
     let running: Bool
-    let stopping: Bool
     let style: GameLibraryCardStyle
     let favoriteBounce: Int
     let glowAllowed: Bool
@@ -32,7 +31,6 @@ struct GameLibraryTouchRow: View {
                     height: 87 * style.resolvedGameCardScale
                         * style.resolvedGameCardHeightScale,
                     running: running,
-                    stopping: stopping,
                     glowAllowed: glowAllowed
                 )
 
@@ -107,7 +105,6 @@ struct GameLibraryTouchRow: View {
 struct GameLibraryControllerRow: View {
     let game: ISOEntry
     let running: Bool
-    let stopping: Bool
     let style: GameLibraryCardStyle
     let favoriteBounce: Int
     let glowAllowed: Bool
@@ -136,7 +133,6 @@ struct GameLibraryControllerRow: View {
                     height: 87 * style.resolvedGameCardScale
                         * style.resolvedGameCardHeightScale,
                     running: running,
-                    stopping: stopping,
                     glowAllowed: glowAllowed,
                     visualEffectsEnabled: visualEffectsEnabled
                 )

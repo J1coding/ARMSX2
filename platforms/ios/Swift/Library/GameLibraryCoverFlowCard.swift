@@ -9,7 +9,6 @@ import SwiftUI
 struct GameLibraryCoverFlowCard: View {
     let game: ISOEntry
     let running: Bool
-    let stopping: Bool
     let style: GameLibraryCardStyle
     let favoriteBounce: Int
     let glowAllowed: Bool
@@ -64,7 +63,6 @@ struct GameLibraryCoverFlowCard: View {
                             width: metrics.coverWidth,
                             height: metrics.coverHeight,
                             running: running,
-                            stopping: stopping,
                             glowAllowed: glowAllowed,
                             visualEffectsEnabled: visualEffectsEnabled
                         )

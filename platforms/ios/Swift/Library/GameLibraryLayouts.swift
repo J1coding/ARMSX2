@@ -183,7 +183,6 @@ private struct GameLibraryListCard: View {
             GameLibraryTouchRow(
                 game: game,
                 running: running,
-                stopping: running && controller.nowRunningRemovalAnimationActive,
                 style: style,
                 favoriteBounce: controller.favoriteAnimationValues[game.id] ?? 0,
                 glowAllowed: !controller.controllerNavigationPresentationActive,
@@ -194,7 +193,6 @@ private struct GameLibraryListCard: View {
             GameLibraryControllerRow(
                 game: game,
                 running: running,
-                stopping: running && controller.nowRunningRemovalAnimationActive,
                 style: style,
                 favoriteBounce: controller.favoriteAnimationValues[game.id] ?? 0,
                 glowAllowed: !controller.controllerNavigationPresentationActive,
@@ -417,7 +415,6 @@ struct GameLibraryGridLayout: View {
             GameLibraryTouchGridCard(
                 game: game,
                 running: running,
-                stopping: running && controller.nowRunningRemovalAnimationActive,
                 style: style,
                 favoriteBounce: controller.favoriteAnimationValues[game.id] ?? 0,
                 glowAllowed: !controller.controllerNavigationPresentationActive,
@@ -428,7 +425,6 @@ struct GameLibraryGridLayout: View {
             GameLibraryControllerGridCard(
                 game: game,
                 running: running,
-                stopping: running && controller.nowRunningRemovalAnimationActive,
                 style: style,
                 favoriteBounce: controller.favoriteAnimationValues[game.id] ?? 0,
                 glowAllowed: !controller.controllerNavigationPresentationActive,

@@ -257,7 +257,6 @@ struct GameLibraryCoverFlowLayout: View {
         GameLibraryCoverFlowCard(
             game: game,
             running: running,
-            stopping: running && controller.nowRunningRemovalAnimationActive,
             style: style,
             favoriteBounce: controller.favoriteAnimationValues[game.id] ?? 0,
             glowAllowed: !controller.controllerNavigationPresentationActive,

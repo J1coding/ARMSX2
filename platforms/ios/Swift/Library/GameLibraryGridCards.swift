@@ -7,7 +7,6 @@ import SwiftUI
 struct GameLibraryTouchGridCard: View {
     let game: ISOEntry
     let running: Bool
-    let stopping: Bool
     let style: GameLibraryCardStyle
     let favoriteBounce: Int
     let glowAllowed: Bool
@@ -37,7 +36,6 @@ struct GameLibraryTouchGridCard: View {
                         height: 189 * style.resolvedGameCardScale
                             * style.resolvedGameCardHeightScale,
                         running: running,
-                        stopping: stopping,
                         glowAllowed: glowAllowed
                     )
                     .overlay(alignment: .topTrailing) {
@@ -170,7 +168,6 @@ struct GameLibraryTouchGridCard: View {
 struct GameLibraryControllerGridCard: View {
     let game: ISOEntry
     let running: Bool
-    let stopping: Bool
     let style: GameLibraryCardStyle
     let favoriteBounce: Int
     let glowAllowed: Bool
@@ -208,7 +205,6 @@ struct GameLibraryControllerGridCard: View {
                                 height: 189 * style.resolvedGameCardScale
                                     * style.resolvedGameCardHeightScale,
                                 running: running,
-                                stopping: stopping,
                                 glowAllowed: glowAllowed,
                                 visualEffectsEnabled: visualEffectsEnabled
                             )
@@ -441,7 +437,6 @@ struct GameLibraryCoverThumbnail: View {
     let width: CGFloat
     let height: CGFloat
     let running: Bool
-    let stopping: Bool
     let glowAllowed: Bool
     var visualEffectsEnabled = true
 
@@ -451,7 +446,6 @@ struct GameLibraryCoverThumbnail: View {
     var body: some View {
         let runningGlow = running
             && !style.hideRunningIndicator
-            && !stopping
         let favoriteGlow = game.isFavorite
             && style.favoriteGlowEnabled
         let themedGlow = favoriteGlow || runningGlow
