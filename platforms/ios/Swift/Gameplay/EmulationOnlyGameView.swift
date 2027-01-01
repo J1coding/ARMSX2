@@ -24,7 +24,7 @@ struct PadPlacement {
     /// The extra buttons that had no place of their own before the Duo's fit.
     var unplaced: Set<String> = []
 
-    /// Where the buttons are in a deck of `size`, with `v2` a full skin's own over a canvas that starts `deckTop` higher.
+    /// The buttons in a deck of `size`. With `v2` they are a full skin's, whose canvas starts `deckTop` higher.
     @MainActor
     func frames(size: CGSize, landscape: Bool, stickScale: Float, v2: SkinManifestRuntimeLayout?, deckTop: CGFloat) -> [CGRect] {
         guard let v2 else {

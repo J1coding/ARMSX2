@@ -6,17 +6,14 @@ import Foundation
 enum SaveStateImport {
     enum Outcome: Equatable { case slot(Int), full, failed }
 
-    /// "SLUS-21050 (BEBF8793)", the game and its version, from "SLUS-21050 (BEBF8793).01.p2s" or a copy such as "….01 2.p2s".
-    static func stem(of fileName: String) -> String? {
+    static func stem(of fileName: String) -> String? { // "SLUS-21050 (BEBF8793)" from "SLUS-21050 (BEBF8793).01 2.p2s"
         fileName.wholeMatch(of: /(.+ \([0-9A-Fa-f]{8}\))\.(?:\d{2}|autosave|resume)(?:\D.*)?\.p2s/.ignoresCase()).map { String($0.1) }
     }
 
     static func isState(_ url: URL) -> Bool {
-        guard let file = try? FileHandle(forReadingFrom: url) else {
-            return false
-        }
+        guard let file = try? FileHandle(forReadingFrom: url) else { return false }
         defer { try? file.close() }
-        return (try? file.read(upToCount: 4)) == Data([0x50, 0x4B, 3, 4])
+        return (try? file.read(upToCount: 4)) == Data([0x50, 0x4B, 3, 4]) // a zip
     }
 
     static func copy(_ url: URL, stem: String, to folder: URL) -> Outcome {

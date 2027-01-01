@@ -3,7 +3,7 @@
 
 import CoreGraphics
 
-/// The centre nearest `wanted` where a box of `size` stays in `area` and off every `taken` frame, or nil with no such place.
+/// The centre nearest `wanted` where a box of `size` stays in `area` and off every `taken` frame, or nil.
 func padClearSpot(near wanted: CGPoint, size: CGSize, in area: CGRect, taken: [CGRect]) -> CGPoint? {
     guard size.width <= area.width, size.height <= area.height else { return nil }
     let room = area.insetBy(dx: size.width / 2, dy: size.height / 2)

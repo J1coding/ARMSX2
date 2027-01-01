@@ -185,7 +185,7 @@ private struct PanelSmallPrintStyleKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    /// The colour of small print on a panel's glass, where `.secondary` is too faint in lists. The system's grey elsewhere.
+    /// The colour of small print: the system's grey, but on a panel's glass one that is less faint.
     var panelSmallPrintStyle: AnyShapeStyle {
         get { self[PanelSmallPrintStyleKey.self] }
         set { self[PanelSmallPrintStyleKey.self] = newValue }
@@ -223,7 +223,8 @@ extension View {
 }
 
 extension EnvironmentValues {
-    /// Increase Contrast and Reduce Transparency darken the glass and the background, where a light theme's dark text can't be read.
+    /// Increase Contrast and Reduce Transparency darken the glass and the background, so a light theme's
+    /// dark text can't be read there.
     var isBackgroundDarkened: Bool { accessibilityReduceTransparency || colorSchemeContrast == .increased }
 }
 

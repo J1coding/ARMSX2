@@ -98,6 +98,9 @@ final class PS2CardStage {
     private var glide: (from: SIMD2<Float>, to: SIMD2<Float>, since: Float) = (.zero, .zero, 0)
     private var orbSeen = Float.infinity
 
+    /// The frame Reduce Motion holds, with the open glow in the middle of its swing.
+    private static let stillFrame: Float = 976
+
     /// Once open the glow breathes, a swing every 209 frames, which it grows into.
     private static func glowSize(_ frame: Float) -> Float {
         let step = max(frame / 6, 0), whole = Int(step)
@@ -116,8 +119,7 @@ final class PS2CardStage {
         orbSeen = shown
         let isStill = UIAccessibility.isReduceMotionEnabled
         var at = isStill ? place : glided(shown)
-        // At frame 976 the open glow is in the middle of its swing.
-        var size = Self.glowSize(isStill ? 976 : shown)
+        var size = Self.glowSize(isStill ? Self.stillFrame : shown)
         var white = min(max(shown / 30, 0), 1)
         if let leaving, !isStill {
             let s = max(leaving - 6, 0), go = 1 - (1 + s / 24) * exp(-s / 24)

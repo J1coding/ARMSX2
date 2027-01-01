@@ -54,7 +54,7 @@ final class PS2Scene {
     static let fogIn: Float = 0.9
     /// When the menu's words and choices are up.
     static let menuFrame: Float = 555
-    /// The moment Reduce Motion holds: the boot long over, the ring open and its orbs evenly apart (10:58:17).
+    /// The picture Reduce Motion holds: the boot is over, the ring is open and its orbs are evenly apart.
     static let still: (seconds: Float, timeOfDay: Double) = (50, 39_497)
 
     /// Set with Reduce Motion: no flights, and `draw` is given `still`.

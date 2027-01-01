@@ -372,7 +372,7 @@ struct SkinManifestRuntimeLayout {
     }
 
     /// The skin's buttons and screen in the points of the deck, which starts at `deckTop` in the canvas.
-    /// Sideways the camera's edge of the phone counts as one, on both sides as the phone turns either way.
+    /// In landscape the edge with the camera counts as a button, on both sides, as the phone turns either way.
     @MainActor
     func fixedAreas(canvasSize: CGSize, deckTop: CGFloat, fitsDeck: Bool) -> PadFixedAreas {
         let t = transform(canvasSize: canvasSize, fitsDeck: fitsDeck), insets = Self.windowInsets
@@ -387,8 +387,7 @@ struct SkinManifestRuntimeLayout {
         )
     }
 
-    /// Resolves `screenFrame` into `canvasSize` coordinates clamped to
-    /// `[0, canvasSize.width] x [0, canvasSize.height]`, or nil when absent.
+    /// Where the game goes in the canvas, or nil when the skin has no cutout.
     func resolvedScreenRect(in canvasSize: CGSize, fitsDeck: Bool) -> CGRect? {
         guard let screenFrame else { return nil }
         let t = transform(canvasSize: canvasSize, fitsDeck: fitsDeck)

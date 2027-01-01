@@ -511,14 +511,18 @@ TEST_F(DmaConsole, AWaitingPath2DoesNotSetP2Q)
 	EXPECT_LT(last3, first2) << "path 2 got in before path 3's packet ended";
 }
 
-// Area 51 holds the GS with a second SIGNAL for most of a frame. Only the EE ends that, so EETimingHack's 8 cycles
-// are not for its retries; they stay for the other waits.
+struct ScopedEeTimingHack
+{
+	const bool saved = EmuConfig.Gamefixes.EETimingHack;
+	ScopedEeTimingHack() { EmuConfig.Gamefixes.EETimingHack = true; }
+	~ScopedEeTimingHack() { EmuConfig.Gamefixes.EETimingHack = saved; }
+};
+
+// EETimingHack shortens DMA retries to 8 cycles. A transfer held by a queued SIGNAL keeps its 128 cycles, because
+// only the EE can end that wait.
 TEST_F(DmaConsole, EeTimingHackDoesNotHurryAWaitForASignal)
 {
-	const auto put_back = [](const bool* was) { EmuConfig.Gamefixes.EETimingHack = *was; };
-	const bool was = EmuConfig.Gamefixes.EETimingHack;
-	const std::unique_ptr<const bool, decltype(put_back)> guard(&was, put_back);
-	EmuConfig.Gamefixes.EETimingHack = true;
+	const ScopedEeTimingHack hack;
 	const auto retry = [](void (*interrupt)(), u32 mfd, int event, bool signal) {
 		dmacRegs.ctrl.MFD = mfd;
 		gifUnit.gsSIGNAL.queued = signal;

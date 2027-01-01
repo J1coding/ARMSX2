@@ -64,6 +64,9 @@ final class PS2Stage {
         (flow, sheen) = (image("TEXCFLOW"), image("TEXCREFA"))
     }
 
+    /// The frame Reduce Motion holds.
+    private static let stillFrame: Float = 900
+
     /// How far the list's words have come up, `entered` fields after System Configuration opened.
     static func textShown(_ entered: Float) -> Float { min(max((entered - 80) / 10, 0), 1) }
 
@@ -74,14 +77,14 @@ final class PS2Stage {
     /// Below 0 the menu is back: no rods, and its tunnel fades to black by -30.
     ///
     /// `focus` is the item of the list's `count` the cursor is on; a list longer than the five cubes
-    /// lights them in turn. `orbs` draws the menu's orbs into the frame, then into the copy. `isStill`
-    /// holds the room and moves the clock once a minute.
+    /// lights them in turn. `orbs` draws the menu's orbs into the frame, then into the copy.
     func draw(_ f: Float, isStill: Bool, entered: Float, focus: Int, count: Int, date: Date, orbs: (_ intoCopy: Bool) -> Void) {
         let time = Calendar.current.dateComponents([.hour, .minute, .second, .nanosecond], from: date)
+        // Held still, the clock moves once a minute.
         let second = isStill ? 0 : Float(time.second ?? 0) + Float(time.nanosecond ?? 0) / 1e9
         let hour = (time.hour ?? 0) % 12, minutes = (Float(time.minute ?? 0) + second / 60) / 60
         ease(to: f, hour: hour, second: second, lit: max(focus, 0) % 5)
-        let f = isStill ? 900 : f
+        let f = isStill ? Self.stillFrame : f
 
         gl.bind(frame.texture, clear: true, alpha: 0)
         let dark = min(max(-entered / 30, 0), 1)

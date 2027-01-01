@@ -338,7 +338,7 @@ final class FileImportHandler {
         }
     }
 
-    /// Its name says which game it is of, so one with another name can't be placed.
+    /// The file name says which game the state belongs to, so a renamed one can't be placed.
     private func importSaveState(_ url: URL, progress: Progress) async -> ImportResult {
         let fileName = url.lastPathComponent, settings = SettingsStore.shared
         guard let stem = SaveStateImport.stem(of: fileName) else {
@@ -354,7 +354,7 @@ final class FileImportHandler {
             if case .delete(slot, String(format: "%@.%02d.p2s", stem, slot)) = undo.item?.action { undo.finish() }
             ImportFileCopier.discardCopy(url)
         }
-        // The open list of states would still call the slot empty.
+        // An open list of save states would still show the slot as empty.
         NotificationCenter.default.post(name: .ARMSX2iOSRuntimeMenuStateChanged, object: nil)
         let game = GameLibraryModel.shared.games.first { $0.metadata[.serial].map { stem.lowercased().hasPrefix($0.lowercased() + " (") } ?? false }
         let title = game?.displayName ?? stem

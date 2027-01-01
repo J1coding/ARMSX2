@@ -54,7 +54,7 @@ enum OverlayTheme {
 
     static let shellGlassTint: Double = 0.72
     static let cardGlassTint: Double = 0.28
-    /// Brings white text on a bright blue cover from 3.6:1 to 7.7:1, and the small print of most themes above 4.5:1.
+    /// Dark enough for white text and small print on a bright cover.
     static let panelGlassTint: Double = 0.5
     static let glassTopHighlight = Color.white.opacity(0.10)
     static let cardTopHighlight = Color.white.opacity(0.07)

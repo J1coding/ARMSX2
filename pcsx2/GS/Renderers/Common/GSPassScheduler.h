@@ -125,9 +125,9 @@ private:
 	u32 m_run_count = 0;
 	u32 m_queued = 0;
 
-	/// The two runs that share a depth buffer, if any. Area 51 draws each glowing object into the picture and again, as
-	/// its twin, into a mask. Twins can wait: a pixel one loses to a nearer object is one that object's twin replaces.
-	/// An object still without its twin is emitted after the twins.
+	/// The two runs that share a depth buffer, if any: a game draws an object into the picture (a base) and then again
+	/// into a mask (its twin). The twins can wait for all bases: where a nearer object now hides one, that object's own
+	/// twin would have replaced the pixel anyway. A base still without its twin is emitted after the twins.
 	Run* m_bases = nullptr;
 	Run* m_twins = nullptr;
 	static constexpr size_t NONE = static_cast<size_t>(-1);

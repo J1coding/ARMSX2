@@ -204,7 +204,7 @@ final class PadEditor {
     /// Nil drops a button's entry, so it follows its group again.
     func write(_ id: String, _ p: PadGroupPosition?) {
         let perButton = Self.isPerButton(id)
-        // The first edit of a DualShock's own piece, or of any on a full skin, stores every piece as drawn, and book's starts as a copy of landscape.
+        // The first edit of a DualShock's own piece, or of any on a full skin, stores all as drawn. Book's starts as landscape's copy.
         let extra = PadLayoutStore.isExtra(id) && area.fixed == nil
         let drawn = renderSnapshot
         // A step that changes nothing is no edit, but keeps a place a full skin left free.

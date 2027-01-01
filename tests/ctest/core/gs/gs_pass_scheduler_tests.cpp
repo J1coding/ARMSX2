@@ -229,7 +229,7 @@ TEST(GSPassScheduler, RunsMayNotShareADepthBuffer)
 	EXPECT_EQ(sched.TryEnqueue(second.config), GSPassScheduler::Disposition::NeedsFlush);
 }
 
-// Area 51 draws each object into the picture and again, as its twin, into a mask on the same depth buffer. The twins
+// A game may draw each object into the picture and again, as its twin, into a mask on the same depth buffer. The twins
 // wait and go together, and an object still without its twin comes after them.
 TEST(GSPassScheduler, TwinsShareTheDepthBufferAndGoTogether)
 {
