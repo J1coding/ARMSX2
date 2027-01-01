@@ -253,7 +253,7 @@
 
         EmuConfig.EmulationSpeed.TurboScalar = turboScalar;
         if (!enabled)
-            EmuConfig.EmulationSpeed.NominalScalar = 1.0f;
+            EmuConfig.EmulationSpeed.NominalScalar = std::max(1.0f, Host::GetFloatSettingValue("Framerate", "NominalScalar", 1.0f));
         VMManager::SetLimiterMode(
             enabled ? LimiterModeType::Turbo : LimiterModeType::Nominal);
         const LimiterModeType appliedMode = VMManager::GetLimiterMode();

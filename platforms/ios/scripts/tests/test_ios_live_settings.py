@@ -32,6 +32,15 @@ class EmulatorVolume(unittest.TestCase):
         self.assertNotRegex(text, r"ARMSX2ClampInt\([^;]*0,\s*ARMSX2DefaultAudioVolumePercent\)")
 
 
+class FastForward(unittest.TestCase):
+    def test_off_goes_back_to_the_players_speed(self):
+        """With the frame limiter off, that is not 100%."""
+        setter = block(without_comments(bridge_text()), "+ (void)setRuntimeFastForwardEnabled:")
+        self.assertRegex(setter, r'NominalScalar = [^;]*GetFloatSettingValue\("Framerate", "NominalScalar"')
+        store = block(without_comments(read(swift("SettingsStore+Runtime.swift"))), "func setRuntimeFastForwardEnabled(")
+        self.assertIn("if !enabled { GameSession.shared.runtimeShortcutSpeedPercent = nil }", store)
+
+
 class CheatsDuringAGame(unittest.TestCase):
     def test_the_games_settings_are_read_again(self):
         self.assertIn("ARMSX2RequestPerGameSettingsReload();",

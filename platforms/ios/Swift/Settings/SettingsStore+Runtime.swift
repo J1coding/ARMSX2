@@ -162,6 +162,8 @@ extension SettingsStore {
     /// `percent` runs at another speed than the player's own, which stays stored.
     func setRuntimeFastForwardEnabled(_ enabled: Bool, percent: Int? = nil) {
         fastForwardRuntimeEnabled = enabled
+        // Off goes back to the normal speed, not to a shortcut's.
+        if !enabled { GameSession.shared.runtimeShortcutSpeedPercent = nil }
         let speedPercent = Int32(percent ?? Int((fastForwardScalar * 100).rounded()))
         ARMSX2Bridge.setRuntimeFastForward(
             enabled: enabled,

@@ -46,9 +46,8 @@ final class GameplayShortcutCoordinator {
             settings.setRuntimeFastForwardEnabled(true, percent: 1_000)
             feedback.presentStatusMessage(settings.localized("Fast Forward: ON (1000%)"))
         case .disableFastForward:
-            session.runtimeShortcutSpeedPercent = 100
             settings.setRuntimeFastForwardEnabled(false)
-            feedback.presentStatusMessage(settings.localized("Fast Forward: OFF (100%)"))
+            feedback.presentStatusMessage("\(settings.localized("Fast Forward")): \(settings.localized("Off"))")
         case .undoSaveState:
             undoSaveStateAction()
         }
